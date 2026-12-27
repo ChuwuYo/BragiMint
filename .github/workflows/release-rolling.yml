@@ -1,0 +1,112 @@
+name: Rolling Release
+
+# Publishes the `nightly` pre-release once both platform CI workflows have
+# succeeded for the same main-branch commit.
+on:
+  workflow_run:
+    workflows: ["Windows CI", "Linux CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: rolling-prerelease
+  cancel-in-progress: false
+
+env:
+  ROLLING_TAG: nightly
+  WINDOWS_ARCHIVE: BragiMint-windows-x64-nightly.zip
+
+jobs:
+  publish:
+    name: Publish Rolling Pre-release
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Check that this is the latest main commit and both builds passed
+        id: gate
+        run: |
+          ready=false
+          if [ "$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)" = "$SHA" ]; then
+            find_run() {
+              gh run list --repo "$GITHUB_REPOSITORY" --workflow "$1" --commit "$SHA" --status success \
+                --json databaseId,event \
+                --jq '[.[] | select(.event != "pull_request")][0].databaseId // empty'
+            }
+            WIN="$(find_run ci-windows.yml)"
+            LIN="$(find_run ci-linux.yml)"
+            if [ -n "$WIN" ] && [ -n "$LIN" ]; then
+              ready=true
+              echo "win=$WIN" >> "$GITHUB_OUTPUT"
+              echo "lin=$LIN" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+          echo "ready=$ready"
+
+      - name: Checkout repository
+        if: steps.gate.outputs.ready == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+
+      - name: Download build artifacts
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          gh run download "${{ steps.gate.outputs.win }}" --repo "$GITHUB_REPOSITORY" -n bragimint-windows-x64 -D dist
+          gh run download "${{ steps.gate.outputs.lin }}" --repo "$GITHUB_REPOSITORY" -n bragimint-linux-x64 -D dist
+          ls -l dist
+
+      - name: Update rolling tag to current commit
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          git tag -f "${ROLLING_TAG}" "${SHA}"
+          git push -f origin "refs/tags/${ROLLING_TAG}"
+
+      - name: Generate release notes
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          SHORT_SHA="${SHA::7}"
+          BUILD_TIME="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          CHECKSUMS="$(cd dist && for f in *; do echo "- \`$f\`: \`$(sha256sum "$f" | awk '{print $1}')\`"; done)"
+          COMMIT_MSG="$(git log -1 --pretty='%s')"
+
+          cat <<EOF > release_notes.md
+          ## Rolling Pre-release (Nightly)
+
+          This is an automated rolling build from the \`main\` branch. It may contain unreleased or experimental changes. For stable releases, please see the [latest stable release](https://github.com/${GITHUB_REPOSITORY}/releases/latest).
+
+          - **Commit**: \`${SHORT_SHA}\` — ${COMMIT_MSG}
+          - **Built at**: ${BUILD_TIME}
+          - **SHA-256**:
+          ${CHECKSUMS}
+
+          **Windows x64**: download \`${WINDOWS_ARCHIVE}\`, extract it and run \`bragimint.exe\` (portable, no installer). FFmpeg/FFprobe are downloaded on demand.
+
+          **Linux x64** (FFmpeg/FFprobe bundled):
+          - \`BragiMint-linux-x64-nightly.deb\`: \`sudo apt install ./BragiMint-linux-x64-nightly.deb\`
+          - \`BragiMint-linux-x64-nightly.AppImage\`: \`chmod +x\` and run (needs \`libfuse2\`).
+          - \`BragiMint-linux-x64-nightly.tar.gz\`: extract and run \`BragiMint/bragimint\`.
+          EOF
+
+      - name: Create or update rolling pre-release
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          if gh release view "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release edit "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" \
+              --title "Rolling Pre-release (Nightly)" --notes-file release_notes.md \
+              --prerelease --latest=false
+            gh release upload "${ROLLING_TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            gh release create "${ROLLING_TAG}" dist/* --repo "${GITHUB_REPOSITORY}" \
+              --title "Rolling Pre-release (Nightly)" --notes-file release_notes.md \
+              --prerelease --latest=false
+          fi
