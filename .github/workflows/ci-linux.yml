@@ -4,20 +4,14 @@ permissions:
   contents: read
 
 on:
-  push:
-    branches: [main, pre]
-  pull_request:
-    branches: [main, pre]
+  workflow_call:
   workflow_dispatch:
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
 env:
-  ROLLING_TAG: nightly
-  FFMPEG_ASSET: ffmpeg-master-latest-linux64-lgpl.tar.xz
-  FFMPEG_BASE_URL: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest
+  # Pinned BtbN build (LGPL, static, FFmpeg 8.1). Bump tag, asset and SHA-256 together.
+  FFMPEG_TAG: autobuild-2026-12-27-12-42
+  FFMPEG_ASSET: ffmpeg-n8.1.4-49-gaa9f7a5289-linux64-lgpl-8.1.tar.xz
+  FFMPEG_SHA256: e20bc4f94aee6605ae0a3e510cb4616f60fe47b4732a36655d9a500b7278ae9c
 
 jobs:
   build:
@@ -71,9 +65,8 @@ jobs:
       - name: Fetch bundled FFmpeg (LGPL static)
         run: |
           mkdir -p ffmpeg_dl && cd ffmpeg_dl
-          curl -fsSL -O "$FFMPEG_BASE_URL/$FFMPEG_ASSET"
-          curl -fsSL -O "$FFMPEG_BASE_URL/checksums.sha256"
-          grep " $FFMPEG_ASSET\$" checksums.sha256 | sha256sum -c -
+          curl -fsSL -O "https://github.com/BtbN/FFmpeg-Builds/releases/download/$FFMPEG_TAG/$FFMPEG_ASSET"
+          echo "$FFMPEG_SHA256  $FFMPEG_ASSET" | sha256sum -c -
           tar -xJf "$FFMPEG_ASSET" --strip-components=1
           cd ..
           mkdir -p tools/ffmpeg/linux
@@ -110,28 +103,3 @@ jobs:
           path: dist/*
           retention-days: 14
           if-no-files-found: error
-
-  publish-rolling:
-    name: Upload Linux assets to rolling pre-release
-    needs: build
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    permissions:
-      contents: write
-    concurrency:
-      group: rolling-prerelease
-      cancel-in-progress: false
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: bragimint-linux-x64
-          path: dist
-      - name: Upload assets (release notes and tag are managed by the Windows workflow)
-        run: |
-          if ! gh release view "$ROLLING_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$ROLLING_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Rolling Pre-release (Nightly)" --notes "Rolling build" --prerelease --latest=false || true
-          fi
-          gh release upload "$ROLLING_TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
