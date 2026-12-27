@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <b>一款适用于 Windows 桌面的音频文件管理工具，集批量重命名、标签与封面管理、在线元数据/歌词匹配及音频转码于一体</b>
+  <b>一款适用于 Windows 与 Linux 桌面的音频文件管理工具，集批量重命名、标签与封面管理、在线元数据/歌词匹配及音频转码于一体</b>
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/ChuwuYo/BragiMint/releases/latest"><img src="https://img.shields.io/github/v/release/ChuwuYo/BragiMint" alt="最新版本"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="许可证：MIT"></a>
-  <img src="https://img.shields.io/badge/Platform-Windows-blue" alt="平台：Windows">
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue" alt="平台：Windows | Linux">
   <img src="https://img.shields.io/badge/Flutter-%3E%3D3.38.6-blue" alt="Flutter &gt;= 3.38.6">
 </p>
 
@@ -23,7 +23,7 @@
 
 ## 项目简介
 
-**BragiMint** 是一款基于 Flutter 的 Windows 桌面端音频文件管理工具，围绕本地曲库整理场景提供基于元数据的批量重命名、单曲标签与内嵌/外挂封面管理、按需单曲在线元数据匹配、多源歌词匹配与离线编辑（支持逐字与翻译排版），以及基于 FFmpeg 的音频降采样与格式转码。
+**BragiMint** 是一款基于 Flutter 的桌面端（Windows 与 Linux x64）音频文件管理工具，围绕本地曲库整理场景提供基于元数据的批量重命名、单曲标签与内嵌/外挂封面管理、按需单曲在线元数据匹配、多源歌词匹配与离线编辑（支持逐字与翻译排版），以及基于 FFmpeg 的音频降采样与格式转码。
 
 ## 界面预览
 
@@ -51,25 +51,46 @@
 
 ## 下载与使用
 
+### Windows
+
 从 [GitHub Releases](https://github.com/ChuwuYo/BragiMint/releases/latest) 下载最新便携版，解压后运行 `bragimint.exe` 即可，无需安装。
 
 转码需要 `ffmpeg.exe` 与 `ffprobe.exe`。如果 `ffmpeg.exe` 与 `ffprobe.exe` 均已在系统 `PATH` 中，无需任何额外操作；否则转码页面会提示缺少的文件，并提供下载页面和存放文件夹的入口。
 
+### Linux x64
+
+Linux x64 安装包（已在 `tools/ffmpeg/linux/` 内置 `ffmpeg` 与 `ffprobe`）发布在 [rolling nightly 预发布版](https://github.com/ChuwuYo/BragiMint/releases/tag/nightly)：
+
+*   **`.deb`**：`sudo apt install ./BragiMint-linux-x64-nightly.deb`（包内 `Version` 保留 Flutter build number，便于 `apt` 直接升级新构建）
+*   **`.AppImage`**：`chmod +x BragiMint-linux-x64-nightly.AppImage` 后直接运行（需要 `libfuse2`）
+*   **`.tar.gz`**：解压后运行 `BragiMint/bragimint`
+
+可选运行依赖：`fontconfig`（枚举系统字体）、`libc-gconv-modules-extra`（通过 `iconv` 解码 GB18030/GBK 歌词）。
+
 ## 快速开始 (Getting Started)
 
-需要 Flutter ≥3.38.6 与 Visual Studio C++ 工具（Windows 桌面）。
+需要 Flutter ≥3.38.6。
+
+*   **Windows**：Visual Studio C++ 工具（Windows 桌面）。
+*   **Linux**：`clang`、`cmake`、`ninja-build`、`pkg-config`、`libgtk-3-dev`、`libstdc++-12-dev`（运行时建议安装 `fontconfig` 与 `xdg-utils`）。
 
 ```bash
 git clone https://github.com/ChuwuYo/BragiMint.git
 cd BragiMint
 flutter pub get
-flutter run -d windows
+flutter run -d windows   # 或：flutter run -d linux
 ```
 
-发布构建（完整参数见 [build.ps1](../../build.ps1) 文件头注释）：
+发布构建（Windows，完整参数见 [build.ps1](../../build.ps1) 文件头注释）：
 
 ```powershell
 .\build.ps1 -Version "<version>" -PackageZip
+```
+
+Linux 打包（先执行 `flutter build linux --release`，脚本见 [packaging/linux/package.sh](../../packaging/linux/package.sh)）：
+
+```bash
+packaging/linux/package.sh build/linux/x64/release/bundle dist "<version>" linux-x64
 ```
 
 参与贡献请先阅读 [AGENTS.md](../../AGENTS.md)（架构规则与必需检查：`dart format .`、`flutter analyze`、`flutter test`）。
