@@ -67,36 +67,6 @@ jobs:
           flutter analyze
           flutter test
 
-      - name: Fetch bundled FFmpeg (latest stable LGPL static build)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # Newest stable-branch static LGPL build published by BtbN; digest comes from the release API.
-          ASSET="$(gh api repos/BtbN/FFmpeg-Builds/releases/tags/latest --jq '.assets[].name' \
-            | grep -E '^ffmpeg-n[0-9.]+-latest-linux64-lgpl-[0-9.]+\.tar\.xz$' | sort -V | tail -1)"
-          test -n "$ASSET"
-          SHA256="$(gh api repos/BtbN/FFmpeg-Builds/releases/tags/latest \
-            --jq ".assets[] | select(.name==\"$ASSET\") | .digest" | sed 's/^sha256://')"
-          test -n "$SHA256"
-          echo "Using $ASSET ($SHA256)"
-          mkdir -p ffmpeg_dl && cd ffmpeg_dl
-          curl -fsSL -O "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$ASSET"
-          echo "$SHA256  $ASSET" | sha256sum -c -
-          tar -xJf "$ASSET" --strip-components=1
-          cd ..
-          mkdir -p tools/ffmpeg/linux
-          install -m 0755 ffmpeg_dl/bin/ffmpeg ffmpeg_dl/bin/ffprobe tools/ffmpeg/linux/
-          cp ffmpeg_dl/LICENSE.txt tools/ffmpeg/linux/FFMPEG_LICENSE.txt 2>/dev/null || true
-          {
-            echo "### Bundled FFmpeg"
-            echo "- Asset: \`$ASSET\`"
-            echo "- SHA-256: \`$SHA256\`"
-            echo "- $(tools/ffmpeg/linux/ffmpeg -version | head -1)"
-          } >> "$GITHUB_STEP_SUMMARY"
-          for enc in flac alac libmp3lame pcm_s16le pcm_s24le mjpeg; do
-            tools/ffmpeg/linux/ffmpeg -hide_banner -encoders | grep -qw "$enc" \
-              || { echo "Bundled FFmpeg lacks required encoder: $enc"; exit 1; }
-          done
       - name: Build release bundle
         run: flutter build linux --release
 
@@ -110,16 +80,13 @@ jobs:
         run: |
           B=build/linux/x64/release/bundle
           test -x "$B/bragimint"
-          "$B/tools/ffmpeg/linux/ffmpeg" -version | head -1
-          "$B/tools/ffmpeg/linux/ffprobe" -version | head -1
           for f in "$B/bragimint" "$B"/lib/libaudiotags.so; do
             if ldd "$f" | grep "not found"; then echo "Missing libs in $f"; exit 1; fi
           done
-          dpkg-deb -I dist/*.deb && dpkg-deb -c dist/*.deb | grep -E 'usr/bin/bragimint|\.desktop|opt/bragimint/tools/ffmpeg/linux/ffmpeg'
+          dpkg-deb -I dist/*.deb && dpkg-deb -c dist/*.deb | grep -E 'usr/bin/bragimint|\.desktop'
           desktop-file-validate packaging/linux/io.github.chuwuyo.bragimint.desktop
           rm -rf squashfs-root && chmod +x dist/*.AppImage && dist/*.AppImage --appimage-extract >/dev/null
-          test -x squashfs-root/AppRun && test -x squashfs-root/usr/bin/bragimint \
-            && test -x squashfs-root/usr/bin/tools/ffmpeg/linux/ffmpeg
+          test -x squashfs-root/AppRun && test -x squashfs-root/usr/bin/bragimint
           timeout 8s xvfb-run -a "$B/bragimint" || test $? -eq 124
 
       - uses: actions/upload-artifact@v4

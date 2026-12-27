@@ -73,11 +73,13 @@
 
 ### Linux x64
 
-Linux x64 安装包（已在 `tools/ffmpeg/linux/` 内置 `ffmpeg` 与 `ffprobe`）发布在 [rolling nightly 预发布版](https://github.com/ChuwuYo/BragiMint/releases/tag/nightly)：
+Linux x64 安装包发布在 [rolling nightly 预发布版](https://github.com/ChuwuYo/BragiMint/releases/tag/nightly)：
 
-*   **`.deb`**：`sudo apt install ./BragiMint-linux-x64-nightly.deb`（包内 `Version` 保留 Flutter build number，便于 `apt` 直接升级新构建）
+*   **`.deb`**：`sudo apt install ./BragiMint-linux-x64-nightly.deb`（包内 `Version` 保留 Flutter build number，便于 `apt` 直接升级新构建；推荐安装 `ffmpeg`）
 *   **`.AppImage`**：`chmod +x BragiMint-linux-x64-nightly.AppImage` 后直接运行（需要 `libfuse2`）
 *   **`.tar.gz`**：解压后运行 `BragiMint/bragimint`
+
+Windows 与 Linux 发行包均**不内置** FFmpeg（仅音频转码功能需要）。Linux 上请通过包管理器安装 `ffmpeg`（如 `sudo apt install ffmpeg`），或将 `ffmpeg` 与 `ffprobe` 放入 FFmpeg 文件夹并在设置中手动指定路径。
 
 可选运行依赖：`fontconfig`（枚举系统字体）、`libc-gconv-modules-extra`（通过 `iconv` 解码 GB18030/GBK 歌词）。
 

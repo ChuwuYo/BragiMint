@@ -89,10 +89,10 @@ jobs:
           - **SHA-256**:
           ${CHECKSUMS}
 
-          **Windows x64**: download \`${WINDOWS_ARCHIVE}\`, extract it and run \`bragimint.exe\` (portable, no installer). FFmpeg/FFprobe are downloaded on demand.
+          **Windows x64**: download \`${WINDOWS_ARCHIVE}\`, extract it and run \`bragimint.exe\` (portable, no installer). FFmpeg/FFprobe are not bundled; install them on \`PATH\` or place them in the FFmpeg folder for transcoding.
 
-          **Linux x64** (FFmpeg/FFprobe bundled):
-          - \`BragiMint-linux-x64-nightly.deb\`: \`sudo apt install ./BragiMint-linux-x64-nightly.deb\`
+          **Linux x64** (FFmpeg/FFprobe are not bundled; install \`ffmpeg\` for transcoding):
+          - \`BragiMint-linux-x64-nightly.deb\`: \`sudo apt install ./BragiMint-linux-x64-nightly.deb\` (recommends \`ffmpeg\`).
           - \`BragiMint-linux-x64-nightly.AppImage\`: \`chmod +x\` and run (needs \`libfuse2\`).
           - \`BragiMint-linux-x64-nightly.tar.gz\`: extract and run \`BragiMint/bragimint\`.
           EOF

@@ -1070,6 +1070,18 @@ abstract class AppLocalizations {
   /// **'FFmpeg binaries are missing'**
   String get transcodeSkipBinaryMissing;
 
+  /// No description provided for @transcodeBinaryMissingHintWindows.
+  ///
+  /// In en, this message translates to:
+  /// **'Install ffmpeg and ffprobe onto PATH, or place ffmpeg.exe and ffprobe.exe in the FFmpeg folder.'**
+  String get transcodeBinaryMissingHintWindows;
+
+  /// No description provided for @transcodeBinaryMissingHintLinux.
+  ///
+  /// In en, this message translates to:
+  /// **'Install FFmpeg via your package manager (for example: sudo apt install ffmpeg), or place ffmpeg and ffprobe in the FFmpeg folder.'**
+  String get transcodeBinaryMissingHintLinux;
+
   /// No description provided for @transcodeCustomFfmpegInvalid.
   ///
   /// In en, this message translates to:
@@ -1097,7 +1109,7 @@ abstract class AppLocalizations {
   /// No description provided for @transcodeBinaryPathsHelp.
   ///
   /// In en, this message translates to:
-  /// **'Leave unset to detect automatically from the bundled tools folder or system PATH. Invalid custom paths report an error instead of falling back silently.'**
+  /// **'Leave unset to detect automatically from system PATH or the local tools folder. Invalid custom paths report an error instead of falling back silently.'**
   String get transcodeBinaryPathsHelp;
 
   /// No description provided for @transcodeBinarySourceCustom.
@@ -1109,7 +1121,7 @@ abstract class AppLocalizations {
   /// No description provided for @transcodeBinarySourceBundled.
   ///
   /// In en, this message translates to:
-  /// **'Bundled'**
+  /// **'Tools folder'**
   String get transcodeBinarySourceBundled;
 
   /// No description provided for @transcodeBinarySourceSystemPath.

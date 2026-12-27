@@ -33,7 +33,7 @@ Architecture: amd64
 Maintainer: ChuwuYo <noreply@github.com>
 Installed-Size: $(du -sk "$D/opt" | cut -f1)
 Depends: libgtk-3-0, libblkid1, liblzma5, libfontconfig1, xdg-utils
-Recommends: xdg-desktop-portal, xdg-desktop-portal-gtk | xdg-desktop-portal-kde | xdg-desktop-portal-gnome, fontconfig, libc-gconv-modules-extra
+Recommends: ffmpeg, xdg-desktop-portal, xdg-desktop-portal-gtk | xdg-desktop-portal-kde | xdg-desktop-portal-gnome, fontconfig, libc-gconv-modules-extra
 Description: Audio metadata, lyrics and transcoding toolbox
  BragiMint edits audio tags, matches lyrics and converts audio files.
 EOF

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -159,6 +161,15 @@ class TranscodeControlPanel extends StatelessWidget {
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
+                            if (state.binaryError ==
+                                AppConstants.transcodeSkipBinaryMissing)
+                              Text(
+                                Platform.isWindows
+                                    ? l10n.transcodeBinaryMissingHintWindows
+                                    : l10n.transcodeBinaryMissingHintLinux,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: colorScheme.error),
+                              ),
                             if (state.binaryErrorPath != null)
                               Tooltip(
                                 message: state.binaryErrorPath!,

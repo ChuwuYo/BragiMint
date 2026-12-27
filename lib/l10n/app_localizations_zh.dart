@@ -520,6 +520,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get transcodeSkipBinaryMissing => '缺少 FFmpeg 二进制文件';
 
   @override
+  String get transcodeBinaryMissingHintWindows =>
+      '请将 ffmpeg.exe 与 ffprobe.exe 添加到系统 PATH，或放入 FFmpeg 文件夹中。';
+
+  @override
+  String get transcodeBinaryMissingHintLinux =>
+      '请通过包管理器安装 FFmpeg（如 sudo apt install ffmpeg），或将 ffmpeg 与 ffprobe 放入 FFmpeg 文件夹中。';
+
+  @override
   String get transcodeCustomFfmpegInvalid => '自定义的 FFmpeg 路径无效或文件不存在';
 
   @override
@@ -533,13 +541,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get transcodeBinaryPathsHelp =>
-      '留空时将自动从内置工具目录或系统 PATH 查找。若自定义路径无效会直接报错，不会静默回退到其他版本。';
+      '留空时将自动从系统 PATH 或本地工具目录查找。若自定义路径无效会直接报错，不会静默回退到其他版本。';
 
   @override
   String get transcodeBinarySourceCustom => '自定义';
 
   @override
-  String get transcodeBinarySourceBundled => '内置目录';
+  String get transcodeBinarySourceBundled => '工具目录';
 
   @override
   String get transcodeBinarySourceSystemPath => '系统 PATH';
