@@ -27,14 +27,28 @@
 
 ## Preview
 
-<p align="center">
-  <img src="assets/images/previews/preview01.png" width="100%" alt="BragiMint home page with an empty file list and naming-pattern bar">
-</p>
-<p align="center"><sub>Home page (empty list)</sub></p>
-<p align="center">
-  <img src="assets/images/previews/preview02.png" width="100%" alt="BragiMint settings page in dark theme with appearance and rename options">
-</p>
-<p align="center"><sub>Settings page (dark theme)</sub></p>
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/images/previews/en_home.png" alt="BragiMint home page (light mode) with naming-pattern bar"><br>
+      <sub>Home (Light Mode)</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/images/previews/en_trans.png" alt="BragiMint transcode page (light mode) with format, preset, and concurrency controls"><br>
+      <sub>Transcode (Light Mode)</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/images/previews/en_ly.png" alt="BragiMint lyrics page (light mode) with save target, output format, and translation layout"><br>
+      <sub>Lyrics (Light Mode)</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/images/previews/en_setting.png" alt="BragiMint settings page (dark mode) showing appearance options"><br>
+      <sub>Settings (Dark Mode)</sub>
+    </td>
+  </tr>
+</table>
 
 ## Features
 

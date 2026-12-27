@@ -27,14 +27,28 @@
 
 ## 界面预览
 
-<p align="center">
-  <img src="../../assets/images/previews/preview01.png" width="100%" alt="BragiMint 主页（空文件列表与命名模板栏）">
-</p>
-<p align="center"><sub>主页（空列表）</sub></p>
-<p align="center">
-  <img src="../../assets/images/previews/preview02.png" width="100%" alt="BragiMint 设置页深色主题（外观与重命名设置）">
-</p>
-<p align="center"><sub>设置页（深色主题）</sub></p>
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="../../assets/images/previews/zh_home.png" alt="BragiMint 主页（浅色模式，含命名模式栏）"><br>
+      <sub>主页（浅色模式）</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="../../assets/images/previews/zh_trans.png" alt="BragiMint 转码页（浅色模式，含输出格式、预设与并发数控制）"><br>
+      <sub>转码（浅色模式）</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="../../assets/images/previews/zh_ly.png" alt="BragiMint 歌词页（浅色模式，含保存方式、导出格式与翻译排版）"><br>
+      <sub>歌词（浅色模式）</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="../../assets/images/previews/zh_setting.png" alt="BragiMint 设置页（深色模式，外观设置）"><br>
+      <sub>设置（深色模式）</sub>
+    </td>
+  </tr>
+</table>
 
 ## 主要功能
 

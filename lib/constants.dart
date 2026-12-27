@@ -630,7 +630,7 @@ class AppConstants {
     '/tmp/.mount_',
   ];
   static const String appName = 'BragiMint';
-  static const String appVersion = '0.3.2';
+  static const String appVersion = '0.3.3';
 
   /// UI 尺寸常量
   static const double defaultMenuWidth = 260.0;
