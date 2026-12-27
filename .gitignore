@@ -47,3 +47,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Bundled Linux FFmpeg
+tools/ffmpeg/linux/ffmpeg
+tools/ffmpeg/linux/ffprobe
