@@ -20,13 +20,16 @@ class SystemFontService {
     Duration timeout = AppConstants.systemFontLoadTimeout,
     Duration killGracePeriod = AppConstants.shortProcessKillGracePeriod,
     @visibleForTesting SystemFontProcessStarter? processStarter,
+    @visibleForTesting bool? isLinux,
   }) : _timeout = timeout,
        _killGracePeriod = killGracePeriod,
-       _processStarter = processStarter;
+       _processStarter = processStarter,
+       _isLinux = isLinux;
 
   final Duration _timeout;
   final Duration _killGracePeriod;
   final SystemFontProcessStarter? _processStarter;
+  final bool? _isLinux;
 
   static Future<Process> _defaultProcessStarter(
     String executable,
@@ -41,11 +44,16 @@ class SystemFontService {
 
   /// 读取系统字体族列表；任何失败均返回空列表（调用方回退到内置字体）。
   Future<List<String>> loadFamilies() async {
-    if (_processStarter == null && !Platform.isWindows) return const [];
+    final linux = _isLinux ?? Platform.isLinux;
+    if (_processStarter == null && !linux && !Platform.isWindows) {
+      return const [];
+    }
     try {
       final result = await runProcessWithTimeout(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-Command', _enumerateScript],
+        linux ? 'fc-list' : 'powershell.exe',
+        linux
+            ? const [':', 'family']
+            : ['-NoProfile', '-NonInteractive', '-Command', _enumerateScript],
         timeout: _timeout,
         killGracePeriod: _killGracePeriod,
         captureStdout: true,
@@ -56,22 +64,26 @@ class SystemFontService {
       final stdout = const Utf8Decoder(
         allowMalformed: true,
       ).convert(result.stdoutBytes);
-      return parseFamilies(stdout);
+      return parseFamilies(stdout, splitCommas: linux);
     } on Object {
       return const [];
     }
   }
 
   /// 解析枚举输出：去空白、去 BOM、去竖排字体（`@` 前缀）、大小写不敏感去重并排序。
-  static List<String> parseFamilies(String output) {
+  ///
+  /// [splitCommas] 用于 `fc-list : family`：同一字体的多个别名以逗号分隔。
+  static List<String> parseFamilies(String output, {bool splitCommas = false}) {
     final seen = <String>{};
     final families = <String>[];
     for (final line in const LineSplitter().convert(
       output.replaceAll('\uFEFF', ''),
     )) {
-      final name = line.trim();
-      if (name.isEmpty || name.startsWith('@')) continue;
-      if (seen.add(name.toLowerCase())) families.add(name);
+      for (final part in splitCommas ? line.split(',') : [line]) {
+        final name = part.trim();
+        if (name.isEmpty || name.startsWith('@')) continue;
+        if (seen.add(name.toLowerCase())) families.add(name);
+      }
     }
     families.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     return List.unmodifiable(families);

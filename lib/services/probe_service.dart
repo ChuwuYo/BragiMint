@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../constants.dart';
 import '../models/audio_probe_info.dart';
+import 'platform_paths.dart';
 import 'process_utils.dart';
 
 typedef ProbeCommandRunner =
@@ -268,11 +269,33 @@ class ProbeService {
         p.basename(trimmed) != trimmed) {
       return null;
     }
-    final logDir = Directory(
+    var logDir = Directory(
       p.join(Directory.current.path, AppConstants.logsDirectoryName),
     );
+    final stateBase = Platform.isLinux
+        ? PlatformPaths.xdgDir('XDG_STATE_HOME', '.local/state')
+        : null;
+    final fallbackDir = stateBase == null
+        ? null
+        : Directory(
+            p.join(
+              stateBase,
+              AppConstants.appName,
+              AppConstants.logsDirectoryName,
+            ),
+          );
     if (ensureDir && !logDir.existsSync()) {
-      logDir.createSync(recursive: true);
+      try {
+        logDir.createSync(recursive: true);
+      } on FileSystemException {
+        if (fallbackDir == null) rethrow;
+        fallbackDir.createSync(recursive: true);
+        logDir = fallbackDir;
+      }
+    } else if (!logDir.existsSync() &&
+        fallbackDir != null &&
+        fallbackDir.existsSync()) {
+      logDir = fallbackDir;
     }
     return File(p.join(logDir.path, trimmed));
   }

@@ -24,16 +24,22 @@ void main() {
       final events = <String>[];
       final firstGate = Completer<void>();
 
-      final first = coordinator.withFileLock('C:/Music/Track.flac', () async {
+      final lockPath = Platform.isWindows
+          ? 'C:/Music/Track.flac'
+          : '/music/sub/../Track.flac';
+      final altPath = Platform.isWindows
+          ? r'c:\music\track.flac'
+          : '/music/Track.flac';
+      final first = coordinator.withFileLock(lockPath, () async {
         events.add('first-start');
         await firstGate.future;
         events.add('first-end');
       });
 
       await Future<void>.delayed(Duration.zero);
-      expect(coordinator.isFileLocked(r'c:\music\track.flac'), isTrue);
+      expect(coordinator.isFileLocked(altPath), isTrue);
 
-      final second = coordinator.withFileLock(r'c:\music\track.flac', () async {
+      final second = coordinator.withFileLock(altPath, () async {
         events.add('second-start');
         events.add('second-end');
       });
@@ -49,7 +55,7 @@ void main() {
         'second-start',
         'second-end',
       ]);
-      expect(coordinator.isFileLocked('C:/Music/Track.flac'), isFalse);
+      expect(coordinator.isFileLocked(lockPath), isFalse);
     });
 
     test(
