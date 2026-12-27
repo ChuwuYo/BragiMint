@@ -263,6 +263,8 @@ class ProbeService {
     if (trimmed.isEmpty ||
         trimmed == '.' ||
         trimmed == '..' ||
+        trimmed.contains('/') ||
+        trimmed.contains(r'\') ||
         p.basename(trimmed) != trimmed) {
       return null;
     }
