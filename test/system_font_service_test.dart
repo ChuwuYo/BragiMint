@@ -66,6 +66,34 @@ void main() {
   });
 
   group('SystemFontService.loadFamilies process handling', () {
+    test('uses fc-list and splits aliases on Linux', () async {
+      final stdoutController = StreamController<List<int>>();
+      final exitCompleter = Completer<int>();
+      String? executable;
+      List<String>? arguments;
+      final service = SystemFontService(
+        isLinux: true,
+        timeout: const Duration(milliseconds: 200),
+        processStarter: (exe, args) async {
+          executable = exe;
+          arguments = args;
+          return FakeProcess(
+            stdoutStream: stdoutController.stream,
+            exitCodeCompleter: exitCompleter,
+          );
+        },
+      );
+
+      final future = service.loadFamilies();
+      stdoutController.add(utf8.encode('Noto Sans CJK SC,思源黑体\nDejaVu Sans\n'));
+      await stdoutController.close();
+      exitCompleter.complete(0);
+
+      expect(await future, ['DejaVu Sans', 'Noto Sans CJK SC', '思源黑体']);
+      expect(executable, 'fc-list');
+      expect(arguments, [':', 'family']);
+    });
+
     test('parses sorted unique families on zero exit code', () async {
       final stdoutController = StreamController<List<int>>();
       final exitCompleter = Completer<int>();
