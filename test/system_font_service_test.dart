@@ -28,6 +28,26 @@ void main() {
       expect(fonts, ['Arial', 'Segoe UI', '微软雅黑']);
     });
 
+    test('unescapes fontconfig names and splits only unescaped commas', () {
+      final fonts = SystemFontService.parseFamilies(
+        r'D\-DIN,Foo\, Bar'
+        '\n'
+        r'Slash\\Font,Trail\\,Next'
+        '\n',
+        splitCommas: true,
+      );
+      expect(fonts, ['D-DIN', 'Foo, Bar', 'Next', r'Slash\Font', r'Trail\']);
+
+      // Windows output is not fontconfig-escaped and must be left verbatim.
+      final windowsFonts = SystemFontService.parseFamilies(
+        r'D\-DIN,Foo'
+        '\n'
+        r'Slash\\Font'
+        '\n',
+      );
+      expect(windowsFonts, [r'D\-DIN,Foo', r'Slash\\Font']);
+    });
+
     test('filter is case-insensitive and ignores surrounding spaces', () {
       const fonts = ['Arial', 'Segoe UI', '微软雅黑'];
       expect(SystemFontService.filter(fonts, ' SEGOE '), ['Segoe UI']);

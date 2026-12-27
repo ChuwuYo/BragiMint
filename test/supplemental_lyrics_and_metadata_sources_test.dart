@@ -1179,6 +1179,50 @@ void main() {
         );
         expect(singleQuotedDoc!.lines.single.originalText, 'Fallback');
 
+        const quotedGtTtml =
+            '<tt xmlns="http://www.w3.org/ns/ttml" '
+            'x:note="A > B" itunes:timing="none"><body><div>'
+            '<p><span begin="0:01.000" end="0:02.000">Untimed</span></p>'
+            '</div></body></tt>';
+        final quotedGtSource = LrcApiLyricsSource(
+          client: MockClient(
+            (_) async => jsonHttpResponse([
+              {
+                'id': 'quoted-gt',
+                'title': 'Plain Song',
+                'lrc_ttml': quotedGtTtml,
+                'lrc': '[00:01.00]Fallback',
+              },
+            ]),
+          ),
+        );
+        addTearDown(quotedGtSource.close);
+        final quotedGtResults = await quotedGtSource.search(
+          const LyricSearchQuery(title: 'Plain Song'),
+        );
+        expect(quotedGtResults.single.hasVerbatimHint, isFalse);
+        final quotedGtDoc = await quotedGtSource.fetchLyrics(
+          quotedGtResults.single,
+        );
+        expect(quotedGtDoc!.lines.single.originalText, 'Fallback');
+
+        final singleQuotedGtDoc = await source.fetchLyrics(
+          const LyricCandidate(
+            sourceId: LyricSourceId.lrcapi,
+            id: 'single-quoted-gt',
+            title: 'Plain Song',
+            artists: [],
+            extra: {
+              'lrcTtml':
+                  "<tt x:note='A > B' itunes:timing='none'><body><div>"
+                  '<p><span begin="0:01.000" end="0:02.000">Untimed</span></p>'
+                  '</div></body></tt>',
+              'lrc': '[00:01.00]Fallback',
+            },
+          ),
+        );
+        expect(singleQuotedGtDoc!.lines.single.originalText, 'Fallback');
+
         const commentedTtml =
             "<!-- itunes:timing='none' -->"
             '<tt itunes:timing="Word"><body><div>'

@@ -259,7 +259,10 @@ class ProbeService {
         .replaceAll(RegExp(r'([\[{])\s*,'), r'$1');
   }
 
-  static File? _diagnosticLogFile(String fileName, {bool ensureDir = false}) {
+  static List<File> _diagnosticLogCandidates(
+    String fileName, {
+    Directory? fallbackDirectory,
+  }) {
     final trimmed = fileName.trim();
     if (trimmed.isEmpty ||
         trimmed == '.' ||
@@ -267,37 +270,33 @@ class ProbeService {
         trimmed.contains('/') ||
         trimmed.contains(r'\') ||
         p.basename(trimmed) != trimmed) {
-      return null;
+      return const [];
     }
-    var logDir = Directory(
-      p.join(Directory.current.path, AppConstants.logsDirectoryName),
+    final primary = File(
+      p.join(Directory.current.path, AppConstants.logsDirectoryName, trimmed),
     );
-    final stateBase = Platform.isLinux
+    final candidates = <File>[primary];
+    final stateBase = fallbackDirectory == null && Platform.isLinux
         ? PlatformPaths.xdgDir('XDG_STATE_HOME', '.local/state')
         : null;
-    final fallbackDir = stateBase == null
-        ? null
-        : Directory(
-            p.join(
-              stateBase,
-              AppConstants.appName,
-              AppConstants.logsDirectoryName,
-            ),
-          );
-    if (ensureDir && !logDir.existsSync()) {
-      try {
-        logDir.createSync(recursive: true);
-      } on FileSystemException {
-        if (fallbackDir == null) rethrow;
-        fallbackDir.createSync(recursive: true);
-        logDir = fallbackDir;
+    final fallbackDir =
+        fallbackDirectory ??
+        (stateBase == null
+            ? null
+            : Directory(
+                p.join(
+                  stateBase,
+                  AppConstants.appName,
+                  AppConstants.logsDirectoryName,
+                ),
+              ));
+    if (fallbackDir != null) {
+      final fallback = File(p.join(fallbackDir.path, trimmed));
+      if (!p.equals(primary.path, fallback.path)) {
+        candidates.add(fallback);
       }
-    } else if (!logDir.existsSync() &&
-        fallbackDir != null &&
-        fallbackDir.existsSync()) {
-      logDir = fallbackDir;
     }
-    return File(p.join(logDir.path, trimmed));
+    return candidates;
   }
 
   /// Appends a diagnostic entry under `logs/<fileName>` when [fileName] is a
@@ -308,38 +307,56 @@ class ProbeService {
     required Map<String, String> fields,
     required String rawOutput,
     required int maxPreviewChars,
+    @visibleForTesting Directory? fallbackDirectory,
   }) {
-    try {
-      final logFile = _diagnosticLogFile(fileName, ensureDir: true);
-      if (logFile == null) return;
-      final timestamp = DateTime.now().toIso8601String();
-      final preview = rawOutput.length > maxPreviewChars
-          ? '${rawOutput.substring(0, maxPreviewChars)}\n...[truncated]'
-          : rawOutput;
-      final content = StringBuffer()..writeln('[$timestamp] stage=$stage');
-      for (final entry in fields.entries) {
-        content.writeln('${entry.key}=${entry.value}');
+    final candidates = _diagnosticLogCandidates(
+      fileName,
+      fallbackDirectory: fallbackDirectory,
+    );
+    if (candidates.isEmpty) return;
+    final timestamp = DateTime.now().toIso8601String();
+    final preview = rawOutput.length > maxPreviewChars
+        ? '${rawOutput.substring(0, maxPreviewChars)}\n...[truncated]'
+        : rawOutput;
+    final content = StringBuffer()..writeln('[$timestamp] stage=$stage');
+    for (final entry in fields.entries) {
+      content.writeln('${entry.key}=${entry.value}');
+    }
+    content
+      ..writeln('output=')
+      ..writeln(preview)
+      ..writeln('---');
+    final payload = content.toString();
+    for (final logFile in candidates) {
+      try {
+        if (!logFile.parent.existsSync()) {
+          logFile.parent.createSync(recursive: true);
+        }
+        logFile.writeAsStringSync(payload, mode: FileMode.append);
+        return;
+      } catch (_) {
+        // Retry with the fallback directory on Linux when primary is unwritable.
       }
-      content
-        ..writeln('output=')
-        ..writeln(preview)
-        ..writeln('---');
-      logFile.writeAsStringSync(content.toString(), mode: FileMode.append);
-    } catch (_) {
-      // Keep caller resilient; logging must never break user flow.
     }
   }
 
   /// Truncates `logs/<fileName>` when [fileName] is a plain filename and the
-  /// file exists.
-  static void resetDiagnosticLog(String fileName) {
-    try {
-      final logFile = _diagnosticLogFile(fileName);
-      if (logFile != null && logFile.existsSync()) {
-        logFile.writeAsStringSync('');
+  /// file exists (including fallback entries on Linux).
+  static void resetDiagnosticLog(
+    String fileName, {
+    @visibleForTesting Directory? fallbackDirectory,
+  }) {
+    for (final logFile in _diagnosticLogCandidates(
+      fileName,
+      fallbackDirectory: fallbackDirectory,
+    )) {
+      try {
+        if (logFile.existsSync()) {
+          logFile.writeAsStringSync('');
+        }
+      } catch (_) {
+        // Best effort only; continue so fallback logs are still cleared.
       }
-    } catch (_) {
-      // Best effort only.
     }
   }
 

@@ -23,7 +23,7 @@ class LrcApiLyricsSource extends HttpLyricsSource {
   );
   static final RegExp _xmlComment = RegExp(r'<!--[\s\S]*?-->');
   static final RegExp _ttmlRootTag = RegExp(
-    r'<\s*(?:[a-z0-9_-]+:)?tt\b([^>]*)>',
+    r'''<\s*(?:[a-z0-9_-]+:)?tt\b((?:"[^"]*"|'[^']*'|[^>"'])*)>''',
     caseSensitive: false,
   );
   static final RegExp _untimedTtmlAttr = RegExp(

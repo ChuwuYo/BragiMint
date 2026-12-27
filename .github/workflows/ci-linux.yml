@@ -102,7 +102,8 @@ jobs:
 
       - name: Package tar.gz, deb and AppImage
         run: |
-          VERSION="$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)"
+          VERSION="$(sed -n 's/^version: *\([0-9][0-9A-Za-z.+~-]*\).*/\1/p' pubspec.yaml)"
+          test -n "$VERSION"
           packaging/linux/package.sh build/linux/x64/release/bundle dist "$VERSION" linux-x64-nightly
 
       - name: Smoke test packages

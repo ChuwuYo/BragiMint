@@ -470,6 +470,70 @@ void main() {
           ),
           1.0,
         );
+
+        // Tied maximum exact matchings must choose the pairing maximizing
+        // remaining fuzzy similarity regardless of candidate artist order.
+        const tiedQuery = LyricSearchQuery(
+          title: 'Duet',
+          artists: ['Aster (Birch)', 'Aster', 'Birchh'],
+        );
+        final scoreOrderA = LyricsMatcher.score(
+          tiedQuery,
+          candidate(
+            title: 'Duet',
+            artists: ['Aster', 'Birch', 'Aster (Cedar)'],
+            album: '',
+            durationMs: null,
+          ),
+        );
+        final scoreOrderB = LyricsMatcher.score(
+          tiedQuery,
+          candidate(
+            title: 'Duet',
+            artists: ['Aster', 'Aster (Cedar)', 'Birch'],
+            album: '',
+            durationMs: null,
+          ),
+        );
+        final scoreOrderC = LyricsMatcher.score(
+          tiedQuery,
+          candidate(
+            title: 'Duet',
+            artists: ['Birch', 'Aster (Cedar)', 'Aster'],
+            album: '',
+            durationMs: null,
+          ),
+        );
+        expect(scoreOrderA, closeTo(scoreOrderB, 1e-12));
+        expect(scoreOrderA, closeTo(scoreOrderC, 1e-12));
+        expect(scoreOrderA, greaterThan(0.89));
+
+        // Also cover queryArtists.length > candidateArtists.length (transposed),
+        // keeping 'Extra' first so joined-string prefix similarity does not mask
+        // the exact+fuzzy setScore comparison.
+        const longerQuery = LyricSearchQuery(
+          title: 'Duet',
+          artists: ['Extra', 'Aster (Birch)', 'Aster', 'Birchh'],
+        );
+        final longerA = LyricsMatcher.score(
+          longerQuery,
+          candidate(
+            title: 'Duet',
+            artists: ['Aster', 'Birch', 'Aster (Cedar)'],
+            album: '',
+            durationMs: null,
+          ),
+        );
+        final longerB = LyricsMatcher.score(
+          longerQuery,
+          candidate(
+            title: 'Duet',
+            artists: ['Aster', 'Aster (Cedar)', 'Birch'],
+            album: '',
+            durationMs: null,
+          ),
+        );
+        expect(longerA, closeTo(longerB, 1e-12));
       },
     );
   });

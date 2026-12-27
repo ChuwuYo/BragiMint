@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/l10n/app_localizations_en.dart';
 import 'package:bragimint/services/error_message_mapper.dart';
+import 'package:bragimint/services/lyrics/kuwo_lrcx_decryptor.dart';
 import 'package:bragimint/services/lyrics/lyrics_io_service.dart';
 
 void main() {
@@ -74,7 +75,9 @@ void main() {
         expect(bomLoaded.text, '[00:01.00]你好');
         expect(bomLoaded.hasDecodingWarning, isFalse);
 
-        // Legacy GBK bytes for "[00:02.00]你好": decoded cleanly via the platform GB18030 converter (Windows/Linux).
+        // Legacy GBK bytes for "[00:02.00]你好": decoded cleanly when the
+        // platform GB18030 converter is available (Windows, or Linux with
+        // glibc's GB18030 gconv module); otherwise falls back with a warning.
         final gbkAudio = p.join(dir.path, 'gbk.mp3');
         await File(
           p.join(dir.path, 'gbk.lrc'),
@@ -85,7 +88,15 @@ void main() {
         );
         expect(gbkResult.syncType, LyricSyncType.line);
         expect(gbkResult.sidecarPath, p.join(dir.path, 'gbk.lrc'));
-        if (Platform.isWindows || Platform.isLinux) {
+        final hasGb18030Converter =
+            KuwoLrcxDecryptor.decodeGb18030(const [
+              0x41,
+            ], allowMalformed: false) !=
+            null;
+        if (Platform.isWindows) {
+          expect(hasGb18030Converter, isTrue);
+        }
+        if (hasGb18030Converter) {
           expect(gbkResult.sidecarText, '[00:02.00]你好');
           expect(gbkResult.hasDecodingWarning, isFalse);
         } else {

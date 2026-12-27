@@ -316,6 +316,49 @@ void main() {
       expect(logFile.readAsStringSync(), isEmpty);
     });
 
+    test('falls back on log write failures and resets fallback entries', () {
+      final previousCwd = Directory.current;
+      final tempDir = Directory.systemTemp.createTempSync('bragimint-log-fb-');
+      final fallbackDir = Directory(p.join(tempDir.path, 'xdg-logs'));
+      final primaryDir = Directory(
+        p.join(tempDir.path, AppConstants.logsDirectoryName),
+      );
+      Directory.current = tempDir;
+      addTearDown(() {
+        Directory.current = previousCwd;
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      // Simulate existing primary logs directory where creating/appending the
+      // log file fails (same failure path as a read-only dir or file on Linux).
+      Directory(
+        p.join(primaryDir.path, AppConstants.probeErrorLogFileName),
+      ).createSync(recursive: true);
+
+      ProbeService.appendDiagnosticLog(
+        fileName: AppConstants.probeErrorLogFileName,
+        stage: 'fallback_stage',
+        fields: const {'file': 'track.flac'},
+        rawOutput: 'detail',
+        maxPreviewChars: 100,
+        fallbackDirectory: fallbackDir,
+      );
+
+      final fallbackFile = File(
+        p.join(fallbackDir.path, AppConstants.probeErrorLogFileName),
+      );
+      expect(fallbackFile.existsSync(), isTrue);
+      expect(fallbackFile.readAsStringSync(), contains('stage=fallback_stage'));
+
+      ProbeService.resetDiagnosticLog(
+        AppConstants.probeErrorLogFileName,
+        fallbackDirectory: fallbackDir,
+      );
+      expect(fallbackFile.readAsStringSync(), isEmpty);
+    });
+
     test('rejects invalid and traversal log filenames', () {
       final previousCwd = Directory.current;
       final tempDir = Directory.systemTemp.createTempSync('bragimint-log-sec-');

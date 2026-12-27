@@ -6,4 +6,4 @@ Exec=bragimint
 Icon=io.github.chuwuyo.bragimint
 Terminal=false
 Categories=AudioVideo;Audio;Music;
-StartupWMClass=bragimint
+StartupWMClass=io.github.chuwuyo.bragimint

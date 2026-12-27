@@ -72,14 +72,15 @@ class SystemFontService {
 
   /// 解析枚举输出：去空白、去 BOM、去竖排字体（`@` 前缀）、大小写不敏感去重并排序。
   ///
-  /// [splitCommas] 用于 `fc-list : family`：同一字体的多个别名以逗号分隔。
+  /// [splitCommas] 用于 `fc-list : family`：按未转义逗号拆分别名并反转义 fontconfig 特殊字符。
   static List<String> parseFamilies(String output, {bool splitCommas = false}) {
     final seen = <String>{};
     final families = <String>[];
     for (final line in const LineSplitter().convert(
       output.replaceAll('\uFEFF', ''),
     )) {
-      for (final part in splitCommas ? line.split(',') : [line]) {
+      final parts = splitCommas ? _splitAndUnescapeFontconfig(line) : [line];
+      for (final part in parts) {
         final name = part.trim();
         if (name.isEmpty || name.startsWith('@')) continue;
         if (seen.add(name.toLowerCase())) families.add(name);
@@ -87,6 +88,29 @@ class SystemFontService {
     }
     families.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     return List.unmodifiable(families);
+  }
+
+  static List<String> _splitAndUnescapeFontconfig(String line) {
+    final parts = <String>[];
+    final buffer = StringBuffer();
+    final units = line.codeUnits;
+    for (var i = 0; i < units.length; i++) {
+      final unit = units[i];
+      if (unit == 0x5C /* \ */ ) {
+        if (i + 1 < units.length) {
+          buffer.writeCharCode(units[++i]);
+        } else {
+          buffer.writeCharCode(unit);
+        }
+      } else if (unit == 0x2C /* , */ ) {
+        parts.add(buffer.toString());
+        buffer.clear();
+      } else {
+        buffer.writeCharCode(unit);
+      }
+    }
+    parts.add(buffer.toString());
+    return parts;
   }
 
   /// 按关键字（大小写不敏感）过滤字体族。
