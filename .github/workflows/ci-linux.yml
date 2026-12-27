@@ -7,12 +7,6 @@ on:
   workflow_call:
   workflow_dispatch:
 
-env:
-  # Pinned BtbN build (LGPL, static, FFmpeg 8.1). Bump tag, asset and SHA-256 together.
-  FFMPEG_TAG: autobuild-2026-12-27-12-42
-  FFMPEG_ASSET: ffmpeg-n8.1.4-49-gaa9f7a5289-linux64-lgpl-8.1.tar.xz
-  FFMPEG_SHA256: e20bc4f94aee6605ae0a3e510cb4616f60fe47b4732a36655d9a500b7278ae9c
-
 jobs:
   build:
     name: Check & Build Linux x64
@@ -62,17 +56,36 @@ jobs:
           flutter analyze
           flutter test
 
-      - name: Fetch bundled FFmpeg (LGPL static)
+      - name: Fetch bundled FFmpeg (latest stable LGPL static build)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # Newest stable-branch static LGPL build published by BtbN; digest comes from the release API.
+          ASSET="$(gh api repos/BtbN/FFmpeg-Builds/releases/tags/latest --jq '.assets[].name' \
+            | grep -E '^ffmpeg-n[0-9.]+-latest-linux64-lgpl-[0-9.]+\.tar\.xz$' | sort -V | tail -1)"
+          test -n "$ASSET"
+          SHA256="$(gh api repos/BtbN/FFmpeg-Builds/releases/tags/latest \
+            --jq ".assets[] | select(.name==\"$ASSET\") | .digest" | sed 's/^sha256://')"
+          test -n "$SHA256"
+          echo "Using $ASSET ($SHA256)"
           mkdir -p ffmpeg_dl && cd ffmpeg_dl
-          curl -fsSL -O "https://github.com/BtbN/FFmpeg-Builds/releases/download/$FFMPEG_TAG/$FFMPEG_ASSET"
-          echo "$FFMPEG_SHA256  $FFMPEG_ASSET" | sha256sum -c -
-          tar -xJf "$FFMPEG_ASSET" --strip-components=1
+          curl -fsSL -O "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$ASSET"
+          echo "$SHA256  $ASSET" | sha256sum -c -
+          tar -xJf "$ASSET" --strip-components=1
           cd ..
           mkdir -p tools/ffmpeg/linux
           install -m 0755 ffmpeg_dl/bin/ffmpeg ffmpeg_dl/bin/ffprobe tools/ffmpeg/linux/
           cp ffmpeg_dl/LICENSE.txt tools/ffmpeg/linux/FFMPEG_LICENSE.txt 2>/dev/null || true
-
+          {
+            echo "### Bundled FFmpeg"
+            echo "- Asset: \`$ASSET\`"
+            echo "- SHA-256: \`$SHA256\`"
+            echo "- $(tools/ffmpeg/linux/ffmpeg -version | head -1)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for enc in flac alac libmp3lame pcm_s16le pcm_s24le mjpeg; do
+            tools/ffmpeg/linux/ffmpeg -hide_banner -encoders | grep -qw "$enc" \
+              || { echo "Bundled FFmpeg lacks required encoder: $enc"; exit 1; }
+          done
       - name: Build release bundle
         run: flutter build linux --release
 

@@ -196,9 +196,10 @@ class LyricsIoService {
     try {
       text = utf8.decode(bytes, allowMalformed: false);
     } on FormatException {
-      final gbDecoded = Platform.isWindows
-          ? KuwoLrcxDecryptor.decodeWindowsGb18030(bytes, allowMalformed: false)
-          : null;
+      final gbDecoded = KuwoLrcxDecryptor.decodeGb18030(
+        bytes,
+        allowMalformed: false,
+      );
       text = gbDecoded ?? utf8.decode(bytes, allowMalformed: true);
     }
     if (text.startsWith('\uFEFF')) {
