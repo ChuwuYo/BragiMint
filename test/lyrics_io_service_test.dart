@@ -74,7 +74,7 @@ void main() {
         expect(bomLoaded.text, '[00:01.00]你好');
         expect(bomLoaded.hasDecodingWarning, isFalse);
 
-        // Legacy GBK bytes for "[00:02.00]你好": decoded cleanly on Windows via GB18030.
+        // Legacy GBK bytes for "[00:02.00]你好": decoded cleanly via the platform GB18030 converter (Windows/Linux).
         final gbkAudio = p.join(dir.path, 'gbk.mp3');
         await File(
           p.join(dir.path, 'gbk.lrc'),
@@ -85,7 +85,7 @@ void main() {
         );
         expect(gbkResult.syncType, LyricSyncType.line);
         expect(gbkResult.sidecarPath, p.join(dir.path, 'gbk.lrc'));
-        if (Platform.isWindows) {
+        if (Platform.isWindows || Platform.isLinux) {
           expect(gbkResult.sidecarText, '[00:02.00]你好');
           expect(gbkResult.hasDecodingWarning, isFalse);
         } else {

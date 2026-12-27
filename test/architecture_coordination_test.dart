@@ -141,7 +141,9 @@ void main() {
 
         // 2. Metadata change updates lyrics item metadata.
         coordinator.notifyMetadataChanged(
-          filePath: r'c:\music\01.flac',
+          filePath: Platform.isWindows
+              ? r'c:\music\01.flac'
+              : 'C:/Music/01.flac',
           title: 'New Title',
           artists: ['Artist X / Artist Y'],
           rawArtists: ['Artist X / Artist Y'],
@@ -169,7 +171,9 @@ void main() {
 
         // 4. Canonical path lookup in LyricsProvider handles slash/case variants.
         final saved = await lyricsProvider.saveRawLyricsToItem(
-          r'c:\music\new title.flac',
+          Platform.isWindows
+              ? r'c:\music\new title.flac'
+              : 'C:/Music/New Title.flac',
           '[00:01.00]Synced',
           saveTarget: LyricSaveTarget.embedded,
         );
