@@ -11,12 +11,21 @@ class AppConfigsStore {
   AppConfigsStore({
     @visibleForTesting List<File>? currentConfigFiles,
     @visibleForTesting List<File>? legacyConfigFiles,
+    @visibleForTesting File? exeConfigFile,
+    @visibleForTesting File? userConfigFile,
+    @visibleForTesting bool? isSystemLocationOverride,
   }) : _currentConfigFiles = currentConfigFiles,
-       _legacyConfigFiles = legacyConfigFiles;
+       _legacyConfigFiles = legacyConfigFiles,
+       _exeConfigFile = exeConfigFile,
+       _userConfigFile = userConfigFile,
+       _isSystemLocationOverride = isSystemLocationOverride;
 
   static const _fileName = AppConstants.settingsFileName;
   final List<File>? _currentConfigFiles;
   final List<File>? _legacyConfigFiles;
+  final File? _exeConfigFile;
+  final File? _userConfigFile;
+  final bool? _isSystemLocationOverride;
   AppConfigs? _lastQueued;
   AppConfigs? _lastSaved;
   Timer? _debounce;
@@ -27,12 +36,14 @@ class AppConfigsStore {
   }
 
   Future<AppConfigs?> load() async {
+    final isInstalled = _isSystemLocation();
+    final exeFile = _exeConfigFile ?? File(_exeConfigPath(_fileName));
+    final userFile =
+        _userConfigFile ??
+        File(_userConfigPath(AppConstants.appName, _fileName));
     final currentCandidates =
         _currentConfigFiles ??
-        [
-          File(_exeConfigPath(_fileName)),
-          File(_userConfigPath(AppConstants.appName, _fileName)),
-        ];
+        (isInstalled ? [userFile, exeFile] : [exeFile, userFile]);
     var hasCurrentFile = false;
     for (final file in currentCandidates) {
       try {
@@ -54,17 +65,20 @@ class AppConfigsStore {
     if (hasCurrentFile) return null;
 
     // Read-only migration fallback for users upgrading from ReMusic.
+    final legacyExeFile = File(
+      _exeConfigPath(AppConstants.legacySettingsFileName),
+    );
+    final legacyUserFile = File(
+      _userConfigPath(
+        AppConstants.legacyAppName,
+        AppConstants.legacySettingsFileName,
+      ),
+    );
     final legacyCandidates =
         _legacyConfigFiles ??
-        [
-          File(_exeConfigPath(AppConstants.legacySettingsFileName)),
-          File(
-            _userConfigPath(
-              AppConstants.legacyAppName,
-              AppConstants.legacySettingsFileName,
-            ),
-          ),
-        ];
+        (isInstalled
+            ? [legacyUserFile, legacyExeFile]
+            : [legacyExeFile, legacyUserFile]);
     for (final file in legacyCandidates) {
       final settings = await _tryRead(file);
       if (settings != null) return settings;
@@ -96,18 +110,24 @@ class AppConfigsStore {
     }
   }
 
+  @visibleForTesting
+  Future<bool> saveForTesting(AppConfigs settings) => _save(settings);
+
   Future<bool> _save(AppConfigs settings) async {
     final content = const JsonEncoder.withIndent(
       AppConstants.jsonIndent,
     ).convert(settings.toJson());
-    final exeFile = File(_exeConfigPath(_fileName));
-    final userFile = File(_userConfigPath(AppConstants.appName, _fileName));
+    final exeFile = _exeConfigFile ?? File(_exeConfigPath(_fileName));
+    final userFile =
+        _userConfigFile ??
+        File(_userConfigPath(AppConstants.appName, _fileName));
 
-    // 如果 exe 目录下的配置文件已存在，或者当前不在系统受限目录且用户配置不存在
-    // 则优先保存到 exe 目录（便携模式）
+    // In portable (non-installed) directories, prefer the exe directory when
+    // its config already exists or no per-user config exists yet. Installed
+    // builds (including custom Setup.exe directories) always prefer user data.
     final preferExe =
-        exeFile.existsSync() ||
-        (!_isSystemLocation() && !userFile.existsSync());
+        !_isSystemLocation() &&
+        (exeFile.existsSync() || !userFile.existsSync());
 
     if (preferExe) {
       if (await _tryWrite(exeFile, content)) return true;
@@ -132,10 +152,12 @@ class AppConfigsStore {
     return p.join(PlatformPaths.executableDir(), 'configs', fileName);
   }
 
-  bool _isSystemLocation() => PlatformPaths.isSystemLocation(
-    PlatformPaths.executableDir(),
-    isLinux: Platform.isLinux,
-  );
+  bool _isSystemLocation() =>
+      _isSystemLocationOverride ??
+      PlatformPaths.isSystemLocation(
+        PlatformPaths.executableDir(),
+        isLinux: Platform.isLinux,
+      );
 
   String _userConfigPath(String appFolder, String fileName) {
     return userConfigPath(appFolder, fileName);
@@ -153,7 +175,7 @@ class AppConfigsStore {
     final env = environment ?? Platform.environment;
     final base = (isLinux ?? Platform.isLinux)
         ? PlatformPaths.xdgDir('XDG_CONFIG_HOME', '.config', environment: env)
-        : env['LOCALAPPDATA'] ?? env['APPDATA'];
+        : PlatformPaths.windowsUserDataDir(environment: env);
     return p.join(base ?? Directory.current.path, appFolder, fileName);
   }
 }

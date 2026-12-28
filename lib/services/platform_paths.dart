@@ -35,9 +35,21 @@ class PlatformPaths {
     return p.join(home, homeSubdir);
   }
 
-  /// Whether [exeDir] is a read-only or standard install location (e.g.
-  /// Windows `Program Files`, `WindowsApps`, or `%LOCALAPPDATA%\Programs`;
-  /// Linux system prefixes and AppImage mounts).
+  /// Resolves the Windows per-user app data directory (`%LOCALAPPDATA%` with
+  /// `%APPDATA%` fallback), or `null` when neither is set.
+  static String? windowsUserDataDir({Map<String, String>? environment}) {
+    final env = environment ?? Platform.environment;
+    final localAppData = env['LOCALAPPDATA'];
+    if (localAppData != null && localAppData.isNotEmpty) return localAppData;
+    final appData = env['APPDATA'];
+    if (appData != null && appData.isNotEmpty) return appData;
+    return null;
+  }
+
+  /// Whether [exeDir] is a read-only or installed application location (e.g.
+  /// Windows `Program Files`, `WindowsApps`, `%LOCALAPPDATA%\Programs`, or a
+  /// custom Inno Setup directory containing `unins000.exe`; Linux system
+  /// prefixes and AppImage mounts).
   static bool isSystemLocation(
     String exeDir, {
     required bool isLinux,
@@ -71,6 +83,11 @@ class PlatformPaths {
             '${AppConstants.windowsLocalProgramsPath}\\',
           ) ||
           normalizedWin.endsWith(AppConstants.windowsLocalProgramsPath)) {
+        return true;
+      }
+      if (File(
+        p.join(exeDir, AppConstants.windowsUninstallerFileName),
+      ).existsSync()) {
         return true;
       }
       return false;

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bragimint/models/app_configs.dart';
 import 'package:bragimint/services/configs_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -96,5 +97,55 @@ void main() {
         expect(await store.load(), isNull);
       },
     );
+  });
+
+  group('AppConfigsStore installed vs portable precedence', () {
+    test(
+      'installed mode prefers user config on load and migrates saves from exe config',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('configs_inst_');
+        addTearDown(() => dir.delete(recursive: true));
+        final exeFile = File(p.join(dir.path, 'exe.json'));
+        final userFile = File(p.join(dir.path, 'user.json'));
+        await exeFile.writeAsString(jsonEncode({'sidebarExpanded': false}));
+
+        final store = AppConfigsStore(
+          exeConfigFile: exeFile,
+          userConfigFile: userFile,
+          legacyConfigFiles: const [],
+          isSystemLocationOverride: true,
+        );
+
+        // Falls back to existing exe config when user config does not exist yet.
+        expect((await store.load())?.sidebarExpanded, isFalse);
+
+        // Writes new settings to user config even though exe config exists.
+        final saved = await store.saveForTesting(AppConfigs.defaults());
+        expect(saved, isTrue);
+        expect(userFile.existsSync(), isTrue);
+
+        // Subsequent loads prefer user config over stale exe config.
+        expect((await store.load())?.sidebarExpanded, isTrue);
+      },
+    );
+
+    test('portable mode prefers exe config on save and load', () async {
+      final dir = await Directory.systemTemp.createTemp('configs_port_');
+      addTearDown(() => dir.delete(recursive: true));
+      final exeFile = File(p.join(dir.path, 'exe.json'));
+      final userFile = File(p.join(dir.path, 'user.json'));
+
+      final store = AppConfigsStore(
+        exeConfigFile: exeFile,
+        userConfigFile: userFile,
+        legacyConfigFiles: const [],
+        isSystemLocationOverride: false,
+      );
+
+      final saved = await store.saveForTesting(AppConfigs.defaults());
+      expect(saved, isTrue);
+      expect(exeFile.existsSync(), isTrue);
+      expect(userFile.existsSync(), isFalse);
+    });
   });
 }

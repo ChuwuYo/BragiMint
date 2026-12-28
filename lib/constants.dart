@@ -624,6 +624,7 @@ class AppConstants {
   static const String windowsAppsPath = 'windowsapps';
   static const String windowsLocalProgramsPath = r'\appdata\local\programs';
   static const String windowsProgramsFolder = 'Programs';
+  static const String windowsUninstallerFileName = 'unins000.exe';
   static const List<String> linuxSystemPathPrefixes = [
     '/usr/',
     '/opt/',

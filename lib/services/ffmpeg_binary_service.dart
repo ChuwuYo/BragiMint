@@ -294,10 +294,10 @@ class FfmpegBinaryService {
   String? _userWritableBinaryFolderPath() {
     final platformDir = platformDirectoryName();
     if (Platform.isWindows) {
-      final localAppData = Platform.environment['LOCALAPPDATA'];
-      if (localAppData != null && localAppData.isNotEmpty) {
+      final dataBase = PlatformPaths.windowsUserDataDir();
+      if (dataBase != null) {
         return p.join(
-          localAppData,
+          dataBase,
           AppConstants.appName,
           AppConstants.bundledToolsDirectory,
           AppConstants.bundledFfmpegDirectory,

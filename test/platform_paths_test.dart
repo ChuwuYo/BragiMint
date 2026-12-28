@@ -87,6 +87,28 @@ void main() {
         }),
         isFalse,
       );
+
+      final customDir = Directory.systemTemp.createTempSync('custom_install_');
+      addTearDown(() => customDir.deleteSync(recursive: true));
+      expect(sys(customDir.path), isFalse);
+      File(p.join(customDir.path, 'unins000.exe')).writeAsStringSync('');
+      expect(sys(customDir.path), isTrue);
+    });
+
+    test('windowsUserDataDir prefers LOCALAPPDATA over APPDATA', () {
+      expect(
+        PlatformPaths.windowsUserDataDir(
+          environment: {'LOCALAPPDATA': r'C:\Local', 'APPDATA': r'C:\Roaming'},
+        ),
+        r'C:\Local',
+      );
+      expect(
+        PlatformPaths.windowsUserDataDir(
+          environment: {'LOCALAPPDATA': '', 'APPDATA': r'C:\Roaming'},
+        ),
+        r'C:\Roaming',
+      );
+      expect(PlatformPaths.windowsUserDataDir(environment: const {}), isNull);
     });
 
     test('isSystemLocation detects Linux read-only installs', () {
