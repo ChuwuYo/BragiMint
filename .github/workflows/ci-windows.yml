@@ -113,16 +113,16 @@ jobs:
         run: |
           $zipPath = "dist\BragiMint-windows-x64-$env:ASSET_SUFFIX.zip"
           $installerPath = "dist\BragiMint-windows-x64-$env:ASSET_SUFFIX-setup.exe"
-          $buildArgs = @(
-            "-SkipVersionBump",
-            "-CheckFormatOnly",
-            "-PackageZip",
-            "-ZipPath", $zipPath,
-            "-PackageInstaller",
-            "-InstallerPath", $installerPath
-          )
+          $buildArgs = @{
+            SkipVersionBump  = $true
+            CheckFormatOnly  = $true
+            PackageZip       = $true
+            ZipPath          = $zipPath
+            PackageInstaller = $true
+            InstallerPath    = $installerPath
+          }
           if (-not [string]::IsNullOrWhiteSpace($env:DISPLAY_VERSION)) {
-            $buildArgs += @("-DisplayVersion", $env:DISPLAY_VERSION)
+            $buildArgs.DisplayVersion = $env:DISPLAY_VERSION
           }
           .\build.ps1 @buildArgs
           if (-not (Test-Path $zipPath) -or (Get-Item $zipPath).Length -le 0) {

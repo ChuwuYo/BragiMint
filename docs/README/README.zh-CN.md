@@ -69,7 +69,7 @@
 
 从 [GitHub Releases](https://github.com/ChuwuYo/BragiMint/releases/latest)（或 [rolling nightly 预发布版](https://github.com/ChuwuYo/BragiMint/releases/tag/nightly)）下载：
 
-*   **安装版（`*-windows-x64-setup.exe`，推荐）**：支持英文与简体中文，默认用户级安装到 `%LOCALAPPDATA%\Programs\BragiMint`（无需管理员权限），支持可选桌面快捷方式与卸载/覆盖升级。由于安装包未签名，若触发 Windows SmartScreen 提示，点击 **更多信息 → 仍要运行** 即可。覆盖升级会保留配置；卸载会一并清理 `%LOCALAPPDATA%\BragiMint` 下的配置、日志与内置目录中的 FFmpeg 副本（系统 `PATH` 上的 FFmpeg 不受影响）。
+*   **安装版（`*-windows-x64-setup.exe`，推荐）**：支持英文与简体中文，默认用户级安装到 `%LOCALAPPDATA%\Programs\BragiMint`（无需管理员权限），支持可选桌面快捷方式与卸载/覆盖升级。由于安装包未签名，若触发 Windows SmartScreen 提示，点击 **更多信息 → 仍要运行** 即可。覆盖升级会保留配置；卸载会一并清理执行卸载账户的 `%LOCALAPPDATA%\BragiMint` 下的配置、日志与内置目录中的 FFmpeg 副本（系统 `PATH` 上的 FFmpeg 不受影响；多用户管理员安装不会删除其他账户的本地数据）。
 *   **便携版（`*-windows-x64.zip`）**：解压后直接运行 `bragimint.exe`，无需安装。
 
 转码（及 WebP 封面压缩）需要 `ffmpeg.exe` 与 `ffprobe.exe`。如果 `ffmpeg.exe` 与 `ffprobe.exe` 均已在系统 `PATH` 中，无需任何额外操作；否则转码页面会提示缺少的文件，并提供下载页面和存放文件夹的入口。

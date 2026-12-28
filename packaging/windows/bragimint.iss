@@ -96,5 +96,7 @@ Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Description: "{cm:Launch
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\{#MyAppName}"
 Type: filesandordirs; Name: "{userappdata}\{#MyAppName}"
+Type: files; Name: "{%TEMP|{localappdata}\Temp}\bragimint_amll_ttml_index.jsonl"
+Type: files; Name: "{%TMP|{localappdata}\Temp}\bragimint_amll_ttml_index.jsonl"
 Type: files; Name: "{localappdata}\Temp\bragimint_amll_ttml_index.jsonl"
 Type: dirifempty; Name: "{app}"

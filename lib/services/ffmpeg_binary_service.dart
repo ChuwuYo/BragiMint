@@ -358,6 +358,21 @@ class FfmpegBinaryService {
     ];
   }
 
+  @visibleForTesting
+  static Future<String?> resolveWritableBinaryFolder(
+    List<String> candidates,
+  ) async {
+    for (final candidate in candidates) {
+      try {
+        await Directory(candidate).create(recursive: true);
+        return candidate;
+      } on FileSystemException {
+        // Try the next candidate when the current directory is read-only.
+      }
+    }
+    return null;
+  }
+
   String? _userWritableBinaryFolderPath() => userWritableBinaryFolderPath(
     isWindows: Platform.isWindows,
     isMacOS: Platform.isMacOS,
@@ -376,16 +391,8 @@ class FfmpegBinaryService {
           isLinux: Platform.isLinux,
         ),
       );
-      String folderPath = primaryPath;
-      for (final candidate in candidates) {
-        try {
-          await Directory(candidate).create(recursive: true);
-          folderPath = candidate;
-          break;
-        } on FileSystemException {
-          // Try the next candidate when the current directory is read-only.
-        }
-      }
+      final folderPath = await resolveWritableBinaryFolder(candidates);
+      if (folderPath == null) return false;
 
       if (Platform.isWindows) {
         final result = await Process.run('explorer', [folderPath]);

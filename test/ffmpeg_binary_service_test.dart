@@ -303,5 +303,30 @@ void main() {
         ['/opt/bragimint/tools/ffmpeg/linux'],
       );
     });
+
+    test(
+      'resolveWritableBinaryFolder returns null when all candidates fail',
+      () async {
+        // Place a regular file where a directory is expected so create() throws
+        // FileSystemException portably across Windows and Linux.
+        final blockingFile = File(p.join(tempDir.path, 'blocker'))
+          ..writeAsStringSync('x');
+        final unwritable = p.join(blockingFile.path, 'child');
+        expect(
+          await FfmpegBinaryService.resolveWritableBinaryFolder([unwritable]),
+          isNull,
+        );
+
+        final fallback = p.join(tempDir.path, 'writable');
+        expect(
+          await FfmpegBinaryService.resolveWritableBinaryFolder([
+            unwritable,
+            fallback,
+          ]),
+          fallback,
+        );
+        expect(Directory(fallback).existsSync(), isTrue);
+      },
+    );
   });
 }

@@ -69,7 +69,7 @@
 
 Download from [GitHub Releases](https://github.com/ChuwuYo/BragiMint/releases/latest) (or the [rolling nightly pre-release](https://github.com/ChuwuYo/BragiMint/releases/tag/nightly)):
 
-*   **Installer (`*-windows-x64-setup.exe`, recommended)**: supports English and Simplified Chinese, defaults to per-user install (`%LOCALAPPDATA%\Programs\BragiMint`, no admin required) with optional desktop shortcut and clean uninstall/upgrade. Because the installer is unsigned, if Windows SmartScreen warns, click **More info → Run anyway**. In-place upgrades preserve your settings; uninstalling removes app settings, logs, and app-local FFmpeg files under `%LOCALAPPDATA%\BragiMint` (FFmpeg on system `PATH` is untouched).
+*   **Installer (`*-windows-x64-setup.exe`, recommended)**: supports English and Simplified Chinese, defaults to per-user install (`%LOCALAPPDATA%\Programs\BragiMint`, no admin required) with optional desktop shortcut and clean uninstall/upgrade. Because the installer is unsigned, if Windows SmartScreen warns, click **More info → Run anyway**. In-place upgrades preserve your settings; uninstalling removes app settings, logs, and app-local FFmpeg files under `%LOCALAPPDATA%\BragiMint` for the account running the uninstaller (FFmpeg on system `PATH` is untouched).
 *   **Portable (`*-windows-x64.zip`)**: extract and run `bragimint.exe` (no installer required).
 
 Transcoding (and WebP cover compression) needs `ffmpeg.exe` and `ffprobe.exe`. If both `ffmpeg.exe` and `ffprobe.exe` are already on your `PATH`, nothing else is required. Otherwise the transcoding page tells you what is missing and links to the download page and the folder to put the two files in.
