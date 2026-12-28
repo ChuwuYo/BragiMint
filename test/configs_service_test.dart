@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -204,6 +205,52 @@ void main() {
         expect(dir.listSync().map((e) => p.basename(e.path)).toList(), [
           'exe.json',
         ]);
+      },
+    );
+
+    test(
+      'flush waits for concurrent scheduleSave queued during in-flight write',
+      () async {
+        final firstWrite = Completer<bool>();
+        final secondWrite = Completer<bool>();
+        final written = <String>[];
+        final dir = await Directory.systemTemp.createTemp('configs_conc_');
+        addTearDown(() => dir.delete(recursive: true));
+
+        final store = AppConfigsStore(
+          exeConfigFile: File(p.join(dir.path, 'exe.json')),
+          userConfigFile: File(p.join(dir.path, 'user.json')),
+          legacyConfigFiles: const [],
+          isSystemLocationOverride: false,
+          writeOverride: (file, content) {
+            written.add(content);
+            return written.length == 1 ? firstWrite.future : secondWrite.future;
+          },
+        );
+
+        final firstConfig = AppConfigs.fromJson({
+          ...AppConfigs.defaults().toJson(),
+          'sidebarExpanded': false,
+        });
+        final secondConfig = AppConfigs.fromJson({
+          ...AppConfigs.defaults().toJson(),
+          'sidebarExpanded': false,
+          'autoCheckUpdates': false,
+        });
+
+        store.scheduleSave(firstConfig);
+        final flushFuture = store.flush();
+        await Future<void>.delayed(Duration.zero);
+        expect(written, hasLength(1));
+
+        store.scheduleSave(secondConfig);
+        firstWrite.complete(true);
+        await Future<void>.delayed(Duration.zero);
+        expect(written, hasLength(2));
+        expect(jsonDecode(written.last)['autoCheckUpdates'], isFalse);
+
+        secondWrite.complete(true);
+        expect(await flushFuture, isTrue);
       },
     );
   });

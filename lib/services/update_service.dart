@@ -153,11 +153,17 @@ class UpdateService {
     DateTime Function()? clock,
     @visibleForTesting InstallChannel? channelOverride,
     @visibleForTesting String? appImagePathOverride,
+    @visibleForTesting Map<String, String>? environmentOverride,
+    @visibleForTesting bool? isWindowsOverride,
+    @visibleForTesting bool? isLinuxOverride,
   }) : _client = client ?? http.Client(),
        _ownsClient = client == null,
        _clock = clock ?? DateTime.now,
        _channelOverride = channelOverride,
-       _appImagePathOverride = appImagePathOverride;
+       _appImagePathOverride = appImagePathOverride,
+       _environmentOverride = environmentOverride,
+       _isWindowsOverride = isWindowsOverride,
+       _isLinuxOverride = isLinuxOverride;
 
   final http.Client _client;
   final bool _ownsClient;
@@ -165,6 +171,9 @@ class UpdateService {
   final DateTime Function() _clock;
   final InstallChannel? _channelOverride;
   final String? _appImagePathOverride;
+  final Map<String, String>? _environmentOverride;
+  final bool? _isWindowsOverride;
+  final bool? _isLinuxOverride;
   InstallChannel? _cachedInstallChannel;
 
   static final RegExp _sha256DigestPattern = RegExp(
@@ -470,25 +479,31 @@ class UpdateService {
       }
     }
 
+    final env = _environmentOverride ?? Platform.environment;
+    final isWindows = _isWindowsOverride ?? Platform.isWindows;
+    final isLinux = _isLinuxOverride ?? Platform.isLinux;
+
     if (channel == InstallChannel.windowsInstaller) {
-      final dataBase = PlatformPaths.windowsUserDataDir();
-      final base = dataBase != null
-          ? p.join(
-              dataBase,
-              AppConstants.appName,
-              AppConstants.updateCacheFolderName,
+      final dataBase = PlatformPaths.windowsUserDataDir(environment: env);
+      final dir = dataBase != null
+          ? await _ensureDirectory(
+              Directory(
+                p.join(
+                  dataBase,
+                  AppConstants.appName,
+                  AppConstants.updateCacheFolderName,
+                ),
+              ),
             )
-          : p.join(
-              Directory.systemTemp.path,
-              AppConstants.appName,
-              AppConstants.updateCacheFolderName,
-            );
-      final dir = Directory(base);
-      await dir.create(recursive: true);
+          : await _createPrivateTempDir(Directory.systemTemp);
       return (directory: dir, canDirectApplyAppImage: false);
     }
 
-    final downloads = userDownloadsDirectory();
+    final downloads = PlatformPaths.userDownloadsDirectory(
+      isWindows: isWindows,
+      isLinux: isLinux,
+      environment: env,
+    );
     if (downloads != null) {
       try {
         final dir = Directory(downloads);
@@ -496,18 +511,47 @@ class UpdateService {
           return (directory: dir, canDirectApplyAppImage: false);
         }
       } on FileSystemException {
-        // Fall back to temp directory below.
+        // Fall back to private cache/temp directory below.
       }
     }
-    final fallback = Directory(
-      p.join(
-        Directory.systemTemp.path,
-        AppConstants.appName,
-        AppConstants.updateCacheFolderName,
-      ),
-    );
-    await fallback.create(recursive: true);
+    if (isLinux) {
+      final cacheBase = PlatformPaths.xdgDir(
+        'XDG_CACHE_HOME',
+        '.cache',
+        environment: env,
+      );
+      if (cacheBase != null) {
+        final cacheDir = await _ensureDirectory(
+          Directory(
+            p.join(
+              cacheBase,
+              AppConstants.appName,
+              AppConstants.updateCacheFolderName,
+            ),
+          ),
+        );
+        return (directory: cacheDir, canDirectApplyAppImage: false);
+      }
+    }
+    final fallback = await _createPrivateTempDir(Directory.systemTemp);
     return (directory: fallback, canDirectApplyAppImage: false);
+  }
+
+  static Future<Directory> _ensureDirectory(Directory dir) async {
+    try {
+      await dir.create(recursive: true);
+      return dir;
+    } on FileSystemException catch (e) {
+      throw UpdateException(UpdateErrorKind.fileSystem, e.message);
+    }
+  }
+
+  static Future<Directory> _createPrivateTempDir(Directory tempBase) async {
+    try {
+      return await tempBase.createTemp('bragimint_update_');
+    } on FileSystemException catch (e) {
+      throw UpdateException(UpdateErrorKind.fileSystem, e.message);
+    }
   }
 
   /// Best-effort lookup of the OS Downloads folder on supported desktop platforms.
@@ -516,24 +560,11 @@ class UpdateService {
     bool? isWindows,
     bool? isLinux,
     Map<String, String>? environment,
-  }) {
-    final env = environment ?? Platform.environment;
-    if (isWindows ?? Platform.isWindows) {
-      final profile = env['USERPROFILE'];
-      if (profile != null && profile.isNotEmpty) {
-        return p.join(profile, 'Downloads');
-      }
-      return null;
-    }
-    if (isLinux ?? Platform.isLinux) {
-      return PlatformPaths.xdgDir(
-        'XDG_DOWNLOAD_DIR',
-        'Downloads',
-        environment: env,
-      );
-    }
-    return null;
-  }
+  }) => PlatformPaths.userDownloadsDirectory(
+    isWindows: isWindows,
+    isLinux: isLinux,
+    environment: environment,
+  );
 
   /// Streams [asset] to [targetDirectory], verifying SHA-256 while writing.
   ///
@@ -562,11 +593,7 @@ class UpdateService {
       throw const UpdateException(UpdateErrorKind.tooLarge);
     }
 
-    try {
-      await targetDirectory.create(recursive: true);
-    } on FileSystemException catch (e) {
-      throw UpdateException(UpdateErrorKind.fileSystem, e.message);
-    }
+    await _ensureDirectory(targetDirectory);
 
     final finalPath = p.join(targetDirectory.path, safeName);
     final partFile = File('$finalPath${AppConstants.updatePartFileSuffix}');
@@ -632,6 +659,14 @@ class UpdateService {
     StreamSubscription<List<int>>? sub;
     Timer? timer;
     void Function()? detachCancel;
+
+    if (FileSystemEntity.isLinkSync(partFile.path)) {
+      await HttpSourceSupport.cancelStream(response.stream);
+      throw const UpdateException(
+        UpdateErrorKind.fileSystem,
+        'Refusing to write through symbolic link',
+      );
+    }
 
     try {
       sink = partFile.openWrite();

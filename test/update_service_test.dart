@@ -11,6 +11,8 @@ import 'package:path/path.dart' as p;
 
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/app_update_info.dart';
+import 'package:bragimint/services/platform_launcher.dart';
+import 'package:bragimint/services/platform_paths.dart';
 import 'package:bragimint/services/update_service.dart';
 
 void main() {
@@ -178,6 +180,125 @@ void main() {
         isNull,
       );
     });
+
+    test('parses Linux user-dirs.dirs for localized Downloads path', () async {
+      final homeDir = await Directory.systemTemp.createTemp('bragimint_home_');
+      addTearDown(() => homeDir.delete(recursive: true));
+      final configDir = Directory(p.join(homeDir.path, 'xdg_config'));
+      await configDir.create(recursive: true);
+      final userDirsFile = File(p.join(configDir.path, 'user-dirs.dirs'));
+      await userDirsFile.writeAsString(
+        [
+          '# XDG_DOWNLOAD_DIR="\$HOME/ignored"',
+          'XDG_DOWNLOAD_DIR="\$HOME/下载"',
+        ].join('\n'),
+      );
+
+      expect(
+        PlatformPaths.userDownloadsDirectory(
+          isWindows: false,
+          isLinux: true,
+          environment: {
+            'HOME': homeDir.path,
+            'XDG_CONFIG_HOME': configDir.path,
+          },
+        ),
+        p.join(homeDir.path, '下载'),
+      );
+      // Explicit environment variable wins over user-dirs.dirs.
+      expect(
+        PlatformPaths.userDownloadsDirectory(
+          isWindows: false,
+          isLinux: true,
+          environment: {
+            'HOME': homeDir.path,
+            'XDG_CONFIG_HOME': configDir.path,
+            'XDG_DOWNLOAD_DIR': '/custom/dl',
+          },
+        ),
+        '/custom/dl',
+      );
+      // ${HOME}/ expansion works as well; relative values are rejected.
+      await userDirsFile.writeAsString(r'XDG_DOWNLOAD_DIR="${HOME}/CustomDL"');
+      expect(
+        PlatformPaths.userDownloadsDirectory(
+          isWindows: false,
+          isLinux: true,
+          environment: {
+            'HOME': homeDir.path,
+            'XDG_CONFIG_HOME': configDir.path,
+          },
+        ),
+        p.join(homeDir.path, 'CustomDL'),
+      );
+      await userDirsFile.writeAsString('XDG_DOWNLOAD_DIR="relative/dir"');
+      expect(
+        PlatformPaths.userDownloadsDirectory(
+          isWindows: false,
+          isLinux: true,
+          environment: {
+            'HOME': homeDir.path,
+            'XDG_CONFIG_HOME': configDir.path,
+          },
+        ),
+        p.join(homeDir.path, 'Downloads'),
+      );
+    });
+
+    test(
+      'PlatformLauncher and UpdatePlatformLauncher enforce URL boundaries',
+      () async {
+        final calls = <(String, List<String>)>[];
+        Future<ProcessResult> fakeRun(String exe, List<String> args) async {
+          calls.add((exe, args));
+          return ProcessResult(0, 0, '', '');
+        }
+
+        expect(
+          await PlatformLauncher.openExternalUrl(
+            Uri.parse('file:///C:/evil.exe'),
+            isWindows: true,
+            runProcess: fakeRun,
+          ),
+          isFalse,
+        );
+        expect(
+          await PlatformLauncher.openExternalUrl(
+            Uri.parse('javascript:alert(1)'),
+            isWindows: false,
+            runProcess: fakeRun,
+          ),
+          isFalse,
+        );
+        expect(calls, isEmpty);
+
+        expect(
+          await PlatformLauncher.openExternalUrl(
+            Uri.parse('https://github.com/ChuwuYo/BragiMint/releases'),
+            isWindows: true,
+            runProcess: fakeRun,
+          ),
+          isTrue,
+        );
+        expect(calls.single.$1, 'rundll32');
+        expect(calls.single.$2, [
+          'url.dll,FileProtocolHandler',
+          'https://github.com/ChuwuYo/BragiMint/releases',
+        ]);
+
+        const updaterLauncher = UpdatePlatformLauncher();
+        expect(
+          await updaterLauncher.openUrl(Uri.parse('https://evil.example/a')),
+          isFalse,
+        );
+        expect(
+          await updaterLauncher.openUrl(
+            Uri.parse('http://github.com/ChuwuYo/BragiMint'),
+          ),
+          isFalse,
+        );
+      },
+    );
 
     test('parses release JSON, filters unsafe assets, and picks channel asset', () {
       final digest = 'a' * 64;
@@ -481,6 +602,258 @@ void main() {
         expect(
           p.normalize(destination.directory.path),
           p.normalize(tempDir.path),
+        );
+      },
+    );
+
+    test(
+      'resolveDownloadDirectory handles Windows cache, Linux XDG fallbacks, and fileSystem errors',
+      () async {
+        final root = await Directory.systemTemp.createTemp('bragimint_dl_res_');
+        addTearDown(() => root.delete(recursive: true));
+
+        // Windows installer uses %LOCALAPPDATA%\BragiMint\updates.
+        final localAppData = Directory(p.join(root.path, 'local_appdata'));
+        final winService = UpdateService(
+          isWindowsOverride: true,
+          isLinuxOverride: false,
+          environmentOverride: {'LOCALAPPDATA': localAppData.path},
+        );
+        final winDest = await winService.resolveDownloadDirectory(
+          channel: InstallChannel.windowsInstaller,
+        );
+        expect(winDest.canDirectApplyAppImage, isFalse);
+        expect(
+          p.normalize(winDest.directory.path),
+          p.normalize(
+            p.join(
+              localAppData.path,
+              AppConstants.appName,
+              AppConstants.updateCacheFolderName,
+            ),
+          ),
+        );
+
+        // Windows cache create failure throws UpdateErrorKind.fileSystem, not network.
+        final blockingWinFile = File(p.join(root.path, 'win_blocker'));
+        await blockingWinFile.writeAsString('not a directory');
+        final badWinService = UpdateService(
+          isWindowsOverride: true,
+          isLinuxOverride: false,
+          environmentOverride: {'LOCALAPPDATA': blockingWinFile.path},
+        );
+        await expectLater(
+          badWinService.resolveDownloadDirectory(
+            channel: InstallChannel.windowsInstaller,
+          ),
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.fileSystem,
+            ),
+          ),
+        );
+
+        // Linux .deb uses localized folder from user-dirs.dirs when present.
+        final linuxHome = Directory(p.join(root.path, 'linux_home'));
+        final localizedDl = Directory(p.join(linuxHome.path, '下载'));
+        final linuxConfig = Directory(p.join(linuxHome.path, '.config'));
+        await localizedDl.create(recursive: true);
+        await linuxConfig.create(recursive: true);
+        await File(
+          p.join(linuxConfig.path, 'user-dirs.dirs'),
+        ).writeAsString(r'XDG_DOWNLOAD_DIR="$HOME/下载"');
+        final linuxDlService = UpdateService(
+          isWindowsOverride: false,
+          isLinuxOverride: true,
+          environmentOverride: {'HOME': linuxHome.path},
+        );
+        final linuxDlDest = await linuxDlService.resolveDownloadDirectory(
+          channel: InstallChannel.linuxDeb,
+        );
+        expect(
+          p.normalize(linuxDlDest.directory.path),
+          p.normalize(localizedDl.path),
+        );
+
+        // When Downloads is absent, Linux falls back to XDG_CACHE_HOME private dir.
+        final missingHome = Directory(p.join(root.path, 'empty_home'));
+        await missingHome.create();
+        final cacheHome = Directory(p.join(root.path, 'xdg_cache'));
+        final linuxCacheService = UpdateService(
+          isWindowsOverride: false,
+          isLinuxOverride: true,
+          environmentOverride: {
+            'HOME': missingHome.path,
+            'XDG_CACHE_HOME': cacheHome.path,
+          },
+        );
+        final cacheDest = await linuxCacheService.resolveDownloadDirectory(
+          channel: InstallChannel.linuxDeb,
+        );
+        expect(
+          p.normalize(cacheDest.directory.path),
+          p.normalize(
+            p.join(
+              cacheHome.path,
+              AppConstants.appName,
+              AppConstants.updateCacheFolderName,
+            ),
+          ),
+        );
+
+        // Cache creation failure throws UpdateErrorKind.fileSystem.
+        final blockingCacheFile = File(p.join(root.path, 'cache_blocker'));
+        await blockingCacheFile.writeAsString('file');
+        final badCacheService = UpdateService(
+          isWindowsOverride: false,
+          isLinuxOverride: true,
+          environmentOverride: {
+            'HOME': missingHome.path,
+            'XDG_CACHE_HOME': blockingCacheFile.path,
+          },
+        );
+        await expectLater(
+          badCacheService.resolveDownloadDirectory(
+            channel: InstallChannel.linuxDeb,
+          ),
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.fileSystem,
+            ),
+          ),
+        );
+
+        // Without HOME or Downloads, falls back to a unique private temp dir.
+        final noHomeService = UpdateService(
+          isWindowsOverride: false,
+          isLinuxOverride: true,
+          environmentOverride: const {},
+        );
+        final tempDest = await noHomeService.resolveDownloadDirectory(
+          channel: InstallChannel.linuxDeb,
+        );
+        addTearDown(() async {
+          if (await tempDest.directory.exists()) {
+            await tempDest.directory.delete(recursive: true);
+          }
+        });
+        expect(
+          p.basename(tempDest.directory.path),
+          startsWith('bragimint_update_'),
+        );
+      },
+    );
+
+    test(
+      'downloadAsset reports stream errors, deadline timeouts, and cleans part files',
+      () async {
+        final asset = UpdateAsset(
+          name: 'BragiMint-linux-x64-0.4.0.deb',
+          downloadUrl: Uri.parse(
+            'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/app.deb',
+          ),
+          size: 10,
+        );
+
+        // Mid-stream socket error removes partial file and surfaces network error.
+        final failingStream = Stream<List<int>>.multi((controller) {
+          controller.add([1, 2, 3]);
+          controller.addError(const SocketException('dropped'));
+        });
+        final failingService = UpdateService(
+          client: MockClient.streaming(
+            (_, _) async =>
+                http.StreamedResponse(failingStream, 200, contentLength: 10),
+          ),
+        );
+        await expectLater(
+          failingService.downloadAsset(
+            asset,
+            targetDirectory: tempDir,
+            requireSha256: false,
+          ),
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.network,
+            ),
+          ),
+        );
+        expect(await tempDir.list().toList(), isEmpty);
+
+        // Expired deadline cancels response stream and throws timeout error.
+        var now = DateTime.utc(2026, 12, 28, 12);
+        var streamCancelled = false;
+        final timeoutController = StreamController<List<int>>(
+          onCancel: () {
+            streamCancelled = true;
+          },
+        );
+        addTearDown(timeoutController.close);
+        final timeoutService = UpdateService(
+          clock: () => now,
+          client: MockClient.streaming((_, _) async {
+            now = now.add(
+              AppConstants.updateDownloadTimeout + const Duration(seconds: 1),
+            );
+            return http.StreamedResponse(
+              timeoutController.stream,
+              200,
+              contentLength: 10,
+            );
+          }),
+        );
+        await expectLater(
+          timeoutService.downloadAsset(
+            asset,
+            targetDirectory: tempDir,
+            requireSha256: false,
+          ),
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.timeout,
+            ),
+          ),
+        );
+        expect(streamCancelled, isTrue);
+
+        // Pre-existing directory at .part path surfaces fileSystem error cleanly.
+        final partDir = Directory(
+          p.join(
+            tempDir.path,
+            '${asset.name}${AppConstants.updatePartFileSuffix}',
+          ),
+        );
+        await partDir.create();
+        final blockedPartService = UpdateService(
+          client: MockClient.streaming(
+            (_, _) async => http.StreamedResponse(
+              Stream.value(List<int>.filled(10, 1)),
+              200,
+              contentLength: 10,
+            ),
+          ),
+        );
+        await expectLater(
+          blockedPartService.downloadAsset(
+            asset,
+            targetDirectory: tempDir,
+            requireSha256: false,
+          ),
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.fileSystem,
+            ),
+          ),
         );
       },
     );

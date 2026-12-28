@@ -15,11 +15,14 @@ class AppConfigsStore {
     @visibleForTesting File? exeConfigFile,
     @visibleForTesting File? userConfigFile,
     @visibleForTesting bool? isSystemLocationOverride,
+    @visibleForTesting
+    Future<bool> Function(File file, String content)? writeOverride,
   }) : _currentConfigFiles = currentConfigFiles,
        _legacyConfigFiles = legacyConfigFiles,
        _exeConfigFile = exeConfigFile,
        _userConfigFile = userConfigFile,
-       _isSystemLocationOverride = isSystemLocationOverride;
+       _isSystemLocationOverride = isSystemLocationOverride,
+       _writeOverride = writeOverride;
 
   static const _fileName = AppConstants.settingsFileName;
   final List<File>? _currentConfigFiles;
@@ -27,6 +30,7 @@ class AppConfigsStore {
   final File? _exeConfigFile;
   final File? _userConfigFile;
   final bool? _isSystemLocationOverride;
+  final Future<bool> Function(File file, String content)? _writeOverride;
   AppConfigs? _lastQueued;
   AppConfigs? _lastSaved;
   Timer? _debounce;
@@ -188,6 +192,8 @@ class AppConfigsStore {
   static int _tempFileCounter = 0;
 
   Future<bool> _tryWrite(File file, String content) async {
+    final override = _writeOverride;
+    if (override != null) return override(file, content);
     File? tempFile;
     try {
       await file.parent.create(recursive: true);
