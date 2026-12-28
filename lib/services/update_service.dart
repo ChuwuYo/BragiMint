@@ -330,7 +330,11 @@ class UpdateService {
       (m) => m.group(1) ?? '',
     );
     text = text.replaceAll(
-      RegExp(r'^>\s*Unsigned Windows installer.*$', multiLine: true),
+      RegExp(
+        r'^>\s*(?:-\s*)?(?:Unsigned Windows installer|Windows installer is unsigned|FFmpeg is not bundled).*$',
+        multiLine: true,
+        caseSensitive: false,
+      ),
       '',
     );
     text = text.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
@@ -830,6 +834,31 @@ class UpdateService {
       if (!completed) {
         await _tryDelete(partFile);
       }
+    }
+  }
+
+  /// Verifies a cached file's SHA-256 digest before reusing it.
+  ///
+  /// Returns `true` when the regular file matches [expectedSha256], `false`
+  /// when the path is a symbolic link or fails verification (removing a
+  /// mismatched regular file), and `null` when the file no longer exists.
+  Future<bool?> verifyCachedFileSha256(
+    String filePath,
+    String expectedSha256,
+  ) async {
+    if (FileSystemEntity.isLinkSync(filePath)) return false;
+    final file = File(filePath);
+    try {
+      if (!await file.exists()) return null;
+      final digest = await sha256.bind(file.openRead()).first;
+      final matches =
+          digest.toString().toLowerCase() == expectedSha256.toLowerCase();
+      if (!matches) {
+        await _tryDelete(file);
+      }
+      return matches;
+    } on FileSystemException {
+      return null;
     }
   }
 
