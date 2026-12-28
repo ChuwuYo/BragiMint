@@ -669,6 +669,9 @@ class AppConstants {
   static const String updateCacheFolderName = 'updates';
   static const String updatePartFileSuffix = '.part';
   static const String updateAppImageStagingSuffix = '.download';
+  static const String windowsInternetSettingsRegKey =
+      r'HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings';
+  static const Duration windowsProxyQueryTimeout = Duration(seconds: 2);
   static const String windowsInstallerRelaunchArg = '/RELAUNCH=1';
   static const List<String> windowsInstallerSilentArgs = [
     '/SP-',

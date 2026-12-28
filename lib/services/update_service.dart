@@ -14,6 +14,7 @@ import 'file_service.dart';
 import 'http_source_support.dart';
 import 'platform_launcher.dart';
 import 'platform_paths.dart';
+import 'system_proxy_resolver.dart';
 
 /// Structured failure kinds surfaced by [UpdateService].
 enum UpdateErrorKind {
@@ -151,21 +152,27 @@ class UpdateService {
     http.Client? client,
     this.launcher = const UpdatePlatformLauncher(),
     DateTime Function()? clock,
+    SystemProxyResolver? proxyResolver,
     @visibleForTesting InstallChannel? channelOverride,
     @visibleForTesting String? appImagePathOverride,
     @visibleForTesting Map<String, String>? environmentOverride,
     @visibleForTesting bool? isWindowsOverride,
     @visibleForTesting bool? isLinuxOverride,
-  }) : _client = client ?? http.Client(),
+  }) : _proxyResolver = client == null
+           ? (proxyResolver ?? SystemProxyResolver())
+           : null,
        _ownsClient = client == null,
        _clock = clock ?? DateTime.now,
        _channelOverride = channelOverride,
        _appImagePathOverride = appImagePathOverride,
        _environmentOverride = environmentOverride,
        _isWindowsOverride = isWindowsOverride,
-       _isLinuxOverride = isLinuxOverride;
+       _isLinuxOverride = isLinuxOverride {
+    _client = client ?? _proxyResolver!.createHttpClient();
+  }
 
-  final http.Client _client;
+  late final http.Client _client;
+  final SystemProxyResolver? _proxyResolver;
   final bool _ownsClient;
   final UpdatePlatformLauncher launcher;
   final DateTime Function() _clock;
@@ -430,6 +437,7 @@ class UpdateService {
 
   /// Fetches metadata for the latest published GitHub Release.
   Future<AppUpdateRelease> fetchLatestRelease() async {
+    await _proxyResolver?.refresh();
     final uri = Uri.parse(AppConstants.githubLatestReleaseApiUrl);
     final result = await HttpSourceSupport.fetchBoundedHttps(
       _client,
@@ -605,6 +613,11 @@ class UpdateService {
 
     final finalPath = p.join(targetDirectory.path, safeName);
     final partFile = File('$finalPath${AppConstants.updatePartFileSuffix}');
+
+    await _proxyResolver?.refresh();
+    if (cancelToken?.isCancelled == true) {
+      throw const UpdateException(UpdateErrorKind.cancelled);
+    }
 
     final opened = await HttpSourceSupport.openBoundedHttpsStream(
       _client,
