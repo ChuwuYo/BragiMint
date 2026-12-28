@@ -58,7 +58,7 @@ void main() async {
   final themeController = ThemeController();
   final navigationController = NavigationController();
   final updateProvider = UpdateProvider(
-    service: UpdateService(client: sharedHttpClient),
+    service: UpdateService(),
     beforeExit: configsStore.flush,
     hasActiveTasks: () =>
         audioProvider.isBusy ||
