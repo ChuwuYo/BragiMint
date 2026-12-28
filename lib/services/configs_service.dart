@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 import '../models/app_configs.dart';
 import '../constants.dart';
+import 'file_service.dart';
 import 'platform_paths.dart';
 
 class AppConfigsStore {
@@ -184,33 +185,17 @@ class AppConfigsStore {
     return _tryWrite(exeFile, content);
   }
 
+  static int _tempFileCounter = 0;
+
   Future<bool> _tryWrite(File file, String content) async {
     File? tempFile;
     try {
       await file.parent.create(recursive: true);
-      tempFile = File(
-        '${file.path}.tmp.${DateTime.now().microsecondsSinceEpoch}',
-      );
+      final id =
+          '${pid}_${DateTime.now().microsecondsSinceEpoch}_${_tempFileCounter++}';
+      tempFile = File('${file.path}.tmp.$id');
       await tempFile.writeAsString(content, flush: true);
-      if (Platform.isWindows && await file.exists()) {
-        final backup = File(
-          '${file.path}.bak.${DateTime.now().microsecondsSinceEpoch}',
-        );
-        await file.rename(backup.path);
-        try {
-          await tempFile.rename(file.path);
-        } on Object {
-          if (await backup.exists()) await backup.rename(file.path);
-          rethrow;
-        }
-        try {
-          await backup.delete();
-        } on FileSystemException {
-          // Best-effort cleanup.
-        }
-      } else {
-        await tempFile.rename(file.path);
-      }
+      await FileService.replaceFileAtomically(tempFile.path, file.path);
       return true;
     } catch (_) {
       if (tempFile != null) {

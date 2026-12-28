@@ -13,15 +13,18 @@ class UpdateProvider extends ChangeNotifier {
     String currentVersion = AppConstants.appVersion,
     DateTime Function()? clock,
     Future<bool> Function()? beforeExit,
+    bool Function()? hasActiveTasks,
   }) : _service = service ?? UpdateService(),
        _currentVersionRaw = currentVersion,
        _clock = clock ?? DateTime.now,
-       _beforeExit = beforeExit;
+       _beforeExit = beforeExit,
+       _hasActiveTasks = hasActiveTasks;
 
   final UpdateService _service;
   final String _currentVersionRaw;
   final DateTime Function() _clock;
   final Future<bool> Function()? _beforeExit;
+  final bool Function()? _hasActiveTasks;
 
   bool _autoCheckUpdates = AppConstants.defaultAutoCheckUpdates;
   String? _lastUpdateCheckAt;
@@ -37,9 +40,10 @@ class UpdateProvider extends ChangeNotifier {
   int _downloadedBytes = 0;
   int _totalBytes = 0;
   String? _downloadedFilePath;
-  String? _installedAppImageVersion;
+  AppUpdateRelease? _installedAppImageRelease;
   UpdateErrorKind? _errorKind;
   bool _isRestarting = false;
+  int _downloadGeneration = 0;
   UpdateCancelToken? _activeCancelToken;
   DateTime? _lastProgressNotifyAt;
   double _lastNotifiedProgress = 0;
@@ -181,6 +185,7 @@ class UpdateProvider extends ChangeNotifier {
 
   Future<void> _performCheck({required bool manual}) async {
     if (_disposed || isActionBusy) return;
+    final generationAtStart = _downloadGeneration;
     _status = UpdateCheckStatus.checking;
     _errorKind = null;
     if (manual && _actionState != UpdateActionState.readyToRestart) {
@@ -198,8 +203,21 @@ class UpdateProvider extends ChangeNotifier {
 
     try {
       final release = await _service.fetchLatestRelease();
-      if (_disposed) return;
+      if (_disposed ||
+          isActionBusy ||
+          generationAtStart != _downloadGeneration) {
+        return;
+      }
       _lastUpdateCheckAt = _clock().toUtc().toIso8601String();
+
+      if (_actionState == UpdateActionState.readyToRestart &&
+          _installedAppImageRelease != null) {
+        _setAvailableRelease(_installedAppImageRelease);
+        _status = UpdateCheckStatus.available;
+        _errorKind = null;
+        _notifySafely();
+        return;
+      }
 
       if (release.version.isNewerThan(current)) {
         final channel = installChannel;
@@ -212,18 +230,16 @@ class UpdateProvider extends ChangeNotifier {
             p.dirname(appImagePath),
           );
         }
-        if (_disposed) return;
+        if (_disposed ||
+            isActionBusy ||
+            generationAtStart != _downloadGeneration) {
+          return;
+        }
         _setAvailableRelease(release);
         _targetAsset = UpdateService.resolveTargetAsset(release, channel);
         _canAutoApplyAppImage = writableAppImage;
         _status = UpdateCheckStatus.available;
         _errorKind = null;
-        if (_installedAppImageVersion != null &&
-            release.version.normalized == _installedAppImageVersion &&
-            appImagePath != null) {
-          _downloadedFilePath = appImagePath;
-          _actionState = UpdateActionState.readyToRestart;
-        }
       } else {
         _setAvailableRelease(null);
         _targetAsset = null;
@@ -236,7 +252,11 @@ class UpdateProvider extends ChangeNotifier {
         _errorKind = null;
       }
     } on UpdateException catch (e) {
-      if (_disposed) return;
+      if (_disposed ||
+          isActionBusy ||
+          generationAtStart != _downloadGeneration) {
+        return;
+      }
       if (manual) {
         _status = UpdateCheckStatus.error;
         _errorKind = e.kind;
@@ -247,7 +267,11 @@ class UpdateProvider extends ChangeNotifier {
             : UpdateCheckStatus.idle;
       }
     } on Object {
-      if (_disposed) return;
+      if (_disposed ||
+          isActionBusy ||
+          generationAtStart != _downloadGeneration) {
+        return;
+      }
       if (manual) {
         _status = UpdateCheckStatus.error;
         _errorKind = UpdateErrorKind.network;
@@ -277,6 +301,7 @@ class UpdateProvider extends ChangeNotifier {
             _canAutoApplyAppImage &&
             appImagePath != null);
 
+    _downloadGeneration++;
     final cancelToken = UpdateCancelToken();
     _activeCancelToken = cancelToken;
     _lastProgressNotifyAt = null;
@@ -286,8 +311,13 @@ class UpdateProvider extends ChangeNotifier {
     _downloadedBytes = 0;
     _totalBytes = asset.size;
     _downloadedFilePath = null;
-    _installedAppImageVersion = null;
+    _installedAppImageRelease = null;
     _actionState = UpdateActionState.downloading;
+    if (_status == UpdateCheckStatus.checking) {
+      _status = _availableRelease != null
+          ? UpdateCheckStatus.available
+          : UpdateCheckStatus.idle;
+    }
     _notifySafely();
 
     try {
@@ -305,7 +335,7 @@ class UpdateProvider extends ChangeNotifier {
       final requireSha256 =
           channel == InstallChannel.windowsInstaller || effectiveDirectAppImage;
       final stagingFileName = effectiveDirectAppImage
-          ? '${asset.name}.download'
+          ? UpdateService.appImageStagingFileName(asset.name)
           : null;
 
       final filePath = await _service.downloadAsset(
@@ -331,6 +361,12 @@ class UpdateProvider extends ChangeNotifier {
       _downloadedFilePath = filePath;
 
       if (channel == InstallChannel.windowsInstaller) {
+        if (_hasActiveTasks?.call() == true) {
+          _actionState = UpdateActionState.error;
+          _errorKind = UpdateErrorKind.busyTasks;
+          _notifySafely();
+          return;
+        }
         _actionState = UpdateActionState.installing;
         _notifySafely();
         final flushed = await (_beforeExit?.call() ?? Future.value(true));
@@ -361,7 +397,7 @@ class UpdateProvider extends ChangeNotifier {
           appImagePath: appImagePath,
         );
         if (_disposed) return;
-        _installedAppImageVersion = _availableRelease?.version.normalized;
+        _installedAppImageRelease = _availableRelease;
         _downloadedFilePath = appImagePath;
         _actionState = UpdateActionState.readyToRestart;
         _notifySafely();
@@ -439,6 +475,11 @@ class UpdateProvider extends ChangeNotifier {
 
   Future<bool> relaunchAppImage() async {
     if (isActionBusy || _actionState != UpdateActionState.readyToRestart) {
+      return false;
+    }
+    if (_hasActiveTasks?.call() == true) {
+      _errorKind = UpdateErrorKind.busyTasks;
+      _notifySafely();
       return false;
     }
     final path = _downloadedFilePath ?? _service.currentAppImagePath();

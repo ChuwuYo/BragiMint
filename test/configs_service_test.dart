@@ -181,6 +181,7 @@ void main() {
         addTearDown(() => dir.delete(recursive: true));
         final exeFile = File(p.join(dir.path, 'exe.json'));
         final userFile = File(p.join(dir.path, 'user.json'));
+        await exeFile.writeAsString(jsonEncode(AppConfigs.defaults().toJson()));
         final updated = AppConfigs.fromJson({
           ...AppConfigs.defaults().toJson(),
           'sidebarExpanded': false,
@@ -195,11 +196,14 @@ void main() {
         );
 
         store.scheduleSave(updated);
-        expect(exeFile.existsSync(), isFalse);
+        expect(await store.load(), AppConfigs.defaults());
 
-        await store.flush();
+        expect(await store.flush(), isTrue);
         expect(exeFile.existsSync(), isTrue);
         expect(await store.load(), updated);
+        expect(dir.listSync().map((e) => p.basename(e.path)).toList(), [
+          'exe.json',
+        ]);
       },
     );
   });

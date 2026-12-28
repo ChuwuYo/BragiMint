@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 
 import '../constants.dart';
 import '../models/app_update_info.dart';
+import 'file_service.dart';
 import 'http_source_support.dart';
 import 'platform_launcher.dart';
 import 'platform_paths.dart';
@@ -27,6 +28,7 @@ enum UpdateErrorKind {
   checksumMismatch,
   fileSystem,
   launchFailed,
+  busyTasks,
   cancelled,
 }
 
@@ -163,10 +165,14 @@ class UpdateService {
   final DateTime Function() _clock;
   final InstallChannel? _channelOverride;
   final String? _appImagePathOverride;
+  InstallChannel? _cachedInstallChannel;
 
   static final RegExp _sha256DigestPattern = RegExp(
     r'^sha256:([0-9a-fA-F]{64})$',
   );
+
+  static String appImageStagingFileName(String assetName) =>
+      '$assetName${AppConstants.updateAppImageStagingSuffix}';
 
   void dispose() {
     if (_ownsClient) {
@@ -183,10 +189,20 @@ class UpdateService {
     bool? hasUninstaller,
   }) {
     if (_channelOverride != null) return _channelOverride;
+    final useCache =
+        isWindows == null &&
+        isLinux == null &&
+        exeDir == null &&
+        environment == null &&
+        hasUninstaller == null;
+    if (useCache && _cachedInstallChannel != null) {
+      return _cachedInstallChannel!;
+    }
     final windows = isWindows ?? Platform.isWindows;
     final linux = isLinux ?? Platform.isLinux;
     final env = environment ?? Platform.environment;
 
+    final InstallChannel resolved;
     if (windows) {
       final dir = exeDir ?? PlatformPaths.executableDir();
       final uninstallerExists =
@@ -194,28 +210,27 @@ class UpdateService {
           File(
             p.join(dir, AppConstants.windowsUninstallerFileName),
           ).existsSync();
-      return uninstallerExists
+      resolved = uninstallerExists
           ? InstallChannel.windowsInstaller
           : InstallChannel.windowsPortable;
-    }
-
-    if (linux) {
+    } else if (linux) {
       final appImage = env['APPIMAGE'];
       if (appImage != null && appImage.trim().isNotEmpty) {
-        return InstallChannel.linuxAppImage;
+        resolved = InstallChannel.linuxAppImage;
+      } else {
+        final dir = exeDir ?? PlatformPaths.executableDir();
+        resolved =
+            PlatformPaths.isSystemLocation(dir, isLinux: true, environment: env)
+            ? InstallChannel.linuxDeb
+            : InstallChannel.linuxTarGz;
       }
-      final dir = exeDir ?? PlatformPaths.executableDir();
-      if (PlatformPaths.isSystemLocation(
-        dir,
-        isLinux: true,
-        environment: env,
-      )) {
-        return InstallChannel.linuxDeb;
-      }
-      return InstallChannel.linuxTarGz;
+    } else {
+      resolved = InstallChannel.unsupported;
     }
-
-    return InstallChannel.unsupported;
+    if (useCache) {
+      _cachedInstallChannel = resolved;
+    }
+    return resolved;
   }
 
   /// Returns the exact AppImage file path when running as an AppImage.
@@ -607,9 +622,13 @@ class UpdateService {
 
     IOSink? sink;
     var received = 0;
-    final digestSink = _DigestSink();
-    final hasher = sha256.startChunkedConversion(digestSink);
+    final shouldVerifySha256 = asset.hasSha256;
+    final digestSink = shouldVerifySha256 ? _DigestSink() : null;
+    final hasher = shouldVerifySha256
+        ? sha256.startChunkedConversion(digestSink!)
+        : null;
     var completed = false;
+    var streamSubscribed = false;
     StreamSubscription<List<int>>? sub;
     Timer? timer;
     void Function()? detachCancel;
@@ -655,6 +674,7 @@ class UpdateService {
       );
 
       if (!completer.isCompleted) {
+        streamSubscribed = true;
         sub = response.stream.listen(
           (chunk) {
             if (completer.isCompleted) return;
@@ -671,7 +691,7 @@ class UpdateService {
               finishError(const UpdateException(UpdateErrorKind.tooLarge));
               return;
             }
-            hasher.add(chunk);
+            hasher?.add(chunk);
             sink!.add(chunk);
             onProgress?.call(received, totalBytes);
           },
@@ -707,17 +727,19 @@ class UpdateService {
         throw const UpdateException(UpdateErrorKind.cancelled);
       }
 
-      onVerifying?.call();
-      hasher.close();
-      final actualHex = digestSink.value!.toString().toLowerCase();
-      if (asset.hasSha256 && actualHex != asset.sha256) {
-        throw const UpdateException(UpdateErrorKind.checksumMismatch);
-      }
-      if (cancelToken?.isCancelled == true) {
-        throw const UpdateException(UpdateErrorKind.cancelled);
+      if (shouldVerifySha256) {
+        onVerifying?.call();
+        hasher!.close();
+        final actualHex = digestSink!.value!.toString().toLowerCase();
+        if (actualHex != asset.sha256) {
+          throw const UpdateException(UpdateErrorKind.checksumMismatch);
+        }
+        if (cancelToken?.isCancelled == true) {
+          throw const UpdateException(UpdateErrorKind.cancelled);
+        }
       }
 
-      await _replaceFileSafely(partFile, File(finalPath));
+      await FileService.replaceFileAtomically(partFile.path, finalPath);
       completed = true;
       return finalPath;
     } on UpdateException {
@@ -731,6 +753,8 @@ class UpdateService {
       detachCancel?.call();
       if (sub != null) {
         unawaited(sub.cancel().catchError((Object _) {}));
+      } else if (!streamSubscribed) {
+        unawaited(HttpSourceSupport.cancelStream(response.stream));
       }
       if (sink != null) {
         try {
@@ -794,26 +818,6 @@ class UpdateService {
     }
   }
 
-  static Future<void> _replaceFileSafely(File source, File target) async {
-    if (!Platform.isWindows || !await target.exists()) {
-      await source.rename(target.path);
-      return;
-    }
-    final backup = File(
-      '${target.path}.bak.${DateTime.now().microsecondsSinceEpoch}',
-    );
-    await target.rename(backup.path);
-    try {
-      await source.rename(target.path);
-    } on Object {
-      if (await backup.exists()) {
-        await backup.rename(target.path);
-      }
-      rethrow;
-    }
-    await _tryDelete(backup);
-  }
-
   static UpdateException _httpErrorToException(int statusCode) {
     if (statusCode == 403 || statusCode == 429) {
       return UpdateException(UpdateErrorKind.rateLimited, '$statusCode');
@@ -835,6 +839,9 @@ class UpdateService {
     ),
     BoundedFetchFailure.tooLarge => const UpdateException(
       UpdateErrorKind.tooLarge,
+    ),
+    BoundedFetchFailure.cancelled => const UpdateException(
+      UpdateErrorKind.cancelled,
     ),
     BoundedFetchFailure.redirectFailed || BoundedFetchFailure.streamError =>
       const UpdateException(UpdateErrorKind.network),

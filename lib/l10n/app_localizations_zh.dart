@@ -1634,4 +1634,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get updateErrorLaunchFailed => '无法启动安装程序或新版应用，请手动打开下载的文件。';
+
+  @override
+  String get updateErrorBusyTasks => '请等待当前音频、歌词或转码任务完成或取消后再安装或重启。';
 }

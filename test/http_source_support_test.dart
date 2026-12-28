@@ -62,6 +62,7 @@ void main() {
     DateTime? deadline,
     bool returnRedirectWithoutLocationAsHttpError = false,
     bool swallowStreamErrors = false,
+    bool swallowSendErrors = false,
     FutureOr<bool> Function(Uri, DateTime, DateTime Function())? validateUri,
   }) {
     addTearDown(client.close);
@@ -76,6 +77,7 @@ void main() {
       returnRedirectWithoutLocationAsHttpError:
           returnRedirectWithoutLocationAsHttpError,
       swallowStreamErrors: swallowStreamErrors,
+      swallowSendErrors: swallowSendErrors,
       validateUri: validateUri,
     );
   }
@@ -350,7 +352,118 @@ void main() {
         await fetch(errorClient(), swallowStreamErrors: true),
         BoundedFetchFailure.streamError,
       );
+
+      http.Client sendErrorClient() => MockClient.streaming(
+        (_, _) async => throw const SocketException('dns'),
+      );
+      await expectLater(
+        fetch(sendErrorClient(), swallowStreamErrors: true),
+        throwsA(isA<SocketException>()),
+      );
+      expectRejected(
+        await fetch(sendErrorClient(), swallowSendErrors: true),
+        BoundedFetchFailure.streamError,
+      );
     });
+
+    test(
+      'openBoundedHttpsStream cancels pending send, cleans late response, and skips send when cancelled during validateUri',
+      () async {
+        var cancelledDuringValidate = false;
+        var sendCalled = false;
+        final validateClient = MockClient.streaming((_, _) async {
+          sendCalled = true;
+          return http.StreamedResponse(const Stream.empty(), 200);
+        });
+        addTearDown(validateClient.close);
+        final skipped = await HttpSourceSupport.openBoundedHttpsStream(
+          validateClient,
+          Uri.parse('https://example.test/start'),
+          timeout: const Duration(seconds: 5),
+          isCancelled: () => cancelledDuringValidate,
+          validateUri: (_, _, _) async {
+            cancelledDuringValidate = true;
+            return true;
+          },
+        );
+        expect(
+          skipped,
+          isA<BoundedStreamRejected>().having(
+            (r) => r.reason,
+            'reason',
+            BoundedFetchFailure.cancelled,
+          ),
+        );
+        expect(sendCalled, isFalse);
+
+        final sendCompleter = Completer<http.StreamedResponse>();
+        final cancelCompleter = Completer<void>();
+        var cancelled = false;
+        final pendingClient = MockClient.streaming(
+          (_, _) => sendCompleter.future,
+        );
+        addTearDown(pendingClient.close);
+        final openFuture = HttpSourceSupport.openBoundedHttpsStream(
+          pendingClient,
+          Uri.parse('https://example.test/start'),
+          timeout: const Duration(seconds: 5),
+          isCancelled: () => cancelled,
+          cancelFuture: cancelCompleter.future,
+        );
+        await Future<void>.delayed(Duration.zero);
+        cancelled = true;
+        cancelCompleter.complete();
+        final opened = await openFuture;
+        expect(
+          opened,
+          isA<BoundedStreamRejected>().having(
+            (r) => r.reason,
+            'reason',
+            BoundedFetchFailure.cancelled,
+          ),
+        );
+        var lateCancelled = false;
+        final lateController = StreamController<List<int>>(
+          onCancel: () {
+            lateCancelled = true;
+          },
+        );
+        addTearDown(lateController.close);
+        sendCompleter.complete(
+          http.StreamedResponse(lateController.stream, 200),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(lateCancelled, isTrue);
+
+        final errorSendCompleter = Completer<http.StreamedResponse>();
+        final errorCancelCompleter = Completer<void>();
+        var errorCancelled = false;
+        final errorPendingClient = MockClient.streaming(
+          (_, _) => errorSendCompleter.future,
+        );
+        addTearDown(errorPendingClient.close);
+        final errorOpenFuture = HttpSourceSupport.openBoundedHttpsStream(
+          errorPendingClient,
+          Uri.parse('https://example.test/start'),
+          timeout: const Duration(seconds: 5),
+          isCancelled: () => errorCancelled,
+          cancelFuture: errorCancelCompleter.future,
+        );
+        await Future<void>.delayed(Duration.zero);
+        errorCancelled = true;
+        errorCancelCompleter.complete();
+        expect(
+          await errorOpenFuture,
+          isA<BoundedStreamRejected>().having(
+            (r) => r.reason,
+            'reason',
+            BoundedFetchFailure.cancelled,
+          ),
+        );
+        errorSendCompleter.completeError(const SocketException('late failure'));
+        await Future<void>.delayed(Duration.zero);
+      },
+    );
 
     test('cancelStream swallows stream errors and onCancel failures', () async {
       final controller = StreamController<List<int>>(

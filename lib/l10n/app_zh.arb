@@ -888,6 +888,7 @@
   "updateErrorChecksumMissing": "缺少 SHA-256 校验值，已阻止自动安装。",
   "updateErrorChecksumMismatch": "SHA-256 校验失败，已删除损坏文件。",
   "updateErrorFileSystem": "写入更新文件失败，请检查目录权限。",
-  "updateErrorLaunchFailed": "无法启动安装程序或新版应用，请手动打开下载的文件。"
+  "updateErrorLaunchFailed": "无法启动安装程序或新版应用，请手动打开下载的文件。",
+  "updateErrorBusyTasks": "请等待当前音频、歌词或转码任务完成或取消后再安装或重启。"
 }
 

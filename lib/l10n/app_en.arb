@@ -888,6 +888,7 @@
   "updateErrorChecksumMissing": "SHA-256 checksum is missing, so automatic installation was blocked.",
   "updateErrorChecksumMismatch": "SHA-256 verification failed. The downloaded file was deleted.",
   "updateErrorFileSystem": "Failed to write update files. Check folder permissions.",
-  "updateErrorLaunchFailed": "Failed to start the updater or new binary. Try opening the downloaded file manually."
+  "updateErrorLaunchFailed": "Failed to start the updater or new binary. Try opening the downloaded file manually.",
+  "updateErrorBusyTasks": "Finish or cancel ongoing audio, lyrics, or transcode tasks before installing or restarting."
 }
 

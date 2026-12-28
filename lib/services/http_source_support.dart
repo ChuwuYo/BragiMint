@@ -30,6 +30,7 @@ enum BoundedFetchFailure {
   tooLarge,
   timeout,
   streamError,
+  cancelled,
 }
 
 /// Outcome of a bounded manual-redirect HTTPS GET request.
@@ -162,7 +163,7 @@ abstract final class HttpSourceSupport {
 
     for (var redirects = 0; redirects <= maxRedirects; redirects++) {
       if (isCancelled?.call() == true) {
-        return const BoundedStreamRejected(BoundedFetchFailure.streamError);
+        return const BoundedStreamRejected(BoundedFetchFailure.cancelled);
       }
       final preCheckRemaining = effectiveDeadline.difference(now());
       if (preCheckRemaining <= Duration.zero) {
@@ -174,6 +175,9 @@ abstract final class HttpSourceSupport {
       if (validateUri != null &&
           !await validateUri(currentUri, effectiveDeadline, now)) {
         return const BoundedStreamRejected(BoundedFetchFailure.unsafeUri);
+      }
+      if (isCancelled?.call() == true) {
+        return const BoundedStreamRejected(BoundedFetchFailure.cancelled);
       }
       final sendRemaining = effectiveDeadline.difference(now());
       if (sendRemaining <= Duration.zero) {
@@ -198,7 +202,7 @@ abstract final class HttpSourceSupport {
             onError: (Object _, StackTrace _) {},
           ),
         );
-        return const BoundedStreamRejected(BoundedFetchFailure.streamError);
+        return const BoundedStreamRejected(BoundedFetchFailure.cancelled);
       } on TimeoutException {
         unawaited(
           sendFuture.then(
@@ -390,12 +394,20 @@ abstract final class HttpSourceSupport {
       timer.cancel();
       return Future.error(const _SendCancelledException());
     }
-    cancelFuture.then((_) {
-      if (!completer.isCompleted) {
-        timer.cancel();
-        completer.completeError(const _SendCancelledException());
-      }
-    });
+    cancelFuture.then(
+      (_) {
+        if (!completer.isCompleted) {
+          timer.cancel();
+          completer.completeError(const _SendCancelledException());
+        }
+      },
+      onError: (Object _, StackTrace _) {
+        if (!completer.isCompleted) {
+          timer.cancel();
+          completer.completeError(const _SendCancelledException());
+        }
+      },
+    );
     sendFuture.then(
       (response) {
         if (!completer.isCompleted) {

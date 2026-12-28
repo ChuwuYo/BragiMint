@@ -50,6 +50,7 @@ class ErrorMessageMapper {
     UpdateErrorKind.checksumMismatch => l10n.updateErrorChecksumMismatch,
     UpdateErrorKind.fileSystem => l10n.updateErrorFileSystem,
     UpdateErrorKind.launchFailed => l10n.updateErrorLaunchFailed,
+    UpdateErrorKind.busyTasks => l10n.updateErrorBusyTasks,
     UpdateErrorKind.cancelled => l10n.updateDownloadCancelled,
   };
 

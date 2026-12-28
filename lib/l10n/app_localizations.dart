@@ -3103,6 +3103,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Failed to start the updater or new binary. Try opening the downloaded file manually.'**
   String get updateErrorLaunchFailed;
+
+  /// No description provided for @updateErrorBusyTasks.
+  ///
+  /// In en, this message translates to:
+  /// **'Finish or cancel ongoing audio, lyrics, or transcode tasks before installing or restarting.'**
+  String get updateErrorBusyTasks;
 }
 
 class _AppLocalizationsDelegate

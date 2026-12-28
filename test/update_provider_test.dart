@@ -80,6 +80,7 @@ class _FakeUpdateService extends UpdateService {
   bool appImageDirWritable;
   bool destinationWritableAtDownload = true;
   Completer<String>? pendingDownload;
+  Completer<AppUpdateRelease>? pendingFetch;
   bool cancelBeforeReturn = false;
   int fetchCount = 0;
   bool appliedAppImage = false;
@@ -96,6 +97,7 @@ class _FakeUpdateService extends UpdateService {
   @override
   Future<AppUpdateRelease> fetchLatestRelease() async {
     fetchCount++;
+    if (pendingFetch != null) return await pendingFetch!.future;
     if (errorToThrow != null) throw errorToThrow!;
     return releaseToReturn!;
   }
@@ -370,9 +372,11 @@ void main() {
       expect(service.appliedAppImage, isTrue);
       expect(provider.actionState, UpdateActionState.readyToRestart);
 
-      // Re-checking the same release keeps the readyToRestart state.
+      // Re-checking even when a newer release appears keeps readyToRestart on 0.4.0.
+      service.releaseToReturn = _makeRelease('0.5.0');
       await provider.checkForUpdates(manual: true);
       expect(provider.actionState, UpdateActionState.readyToRestart);
+      expect(provider.availableRelease?.version.normalized, '0.4.0');
 
       // Launch failure retains readyToRestart so user can retry.
       launcher.launchExecutableResult = false;
@@ -427,6 +431,65 @@ void main() {
       );
       expect(await provider.openDownloadedLocation(), isTrue);
       expect(launcher.revealedPath, '/tmp/BragiMint-linux-x64-0.4.0.deb');
+    },
+  );
+
+  test(
+    'stale check completing mid-download does not clobber download and busy tasks block install',
+    () async {
+      final launcher = _FakeLauncher();
+      var tasksBusy = true;
+      final service = _FakeUpdateService(
+        channel: InstallChannel.windowsInstaller,
+        launcherFake: launcher,
+        releaseToReturn: _makeRelease('0.4.0'),
+      );
+      final provider = UpdateProvider(
+        service: service,
+        currentVersion: '0.3.3',
+        hasActiveTasks: () => tasksBusy,
+        beforeExit: () async {
+          launcher.events.add('flush');
+          return true;
+        },
+      );
+
+      await provider.checkForUpdates(manual: true);
+      expect(provider.availableRelease?.version.normalized, '0.4.0');
+
+      final staleFetch = Completer<AppUpdateRelease>();
+      final pendingDownload = Completer<String>();
+      service.pendingFetch = staleFetch;
+      service.pendingDownload = pendingDownload;
+
+      final staleCheck = provider.checkForUpdates(manual: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(provider.status, UpdateCheckStatus.checking);
+
+      final downloadFuture = provider.startDownloadAndApply();
+      await Future<void>.delayed(Duration.zero);
+      expect(provider.actionState, UpdateActionState.downloading);
+      expect(provider.status, isNot(UpdateCheckStatus.checking));
+
+      // Stale check returns up-to-date while download is running.
+      staleFetch.complete(_makeRelease('0.3.3'));
+      await staleCheck;
+      expect(provider.status, isNot(UpdateCheckStatus.upToDate));
+      expect(provider.actionState, UpdateActionState.downloading);
+      expect(provider.availableRelease?.version.normalized, '0.4.0');
+
+      pendingDownload.complete('/tmp/BragiMint-windows-x64-0.4.0-setup.exe');
+      await downloadFuture;
+      expect(provider.actionState, UpdateActionState.error);
+      expect(provider.errorKind, UpdateErrorKind.busyTasks);
+      expect(launcher.launchedInstaller, isNull);
+      expect(launcher.exited, isFalse);
+
+      tasksBusy = false;
+      service.pendingDownload = null;
+      await provider.startDownloadAndApply();
+      expect(launcher.events, ['flush', 'launchInstaller', 'exitApp']);
+      expect(launcher.exited, isTrue);
     },
   );
 

@@ -60,6 +60,10 @@ void main() async {
   final updateProvider = UpdateProvider(
     service: UpdateService(client: sharedHttpClient),
     beforeExit: configsStore.flush,
+    hasActiveTasks: () =>
+        audioProvider.isBusy ||
+        transcodeProvider.isBusy ||
+        lyricsProvider.isBusy,
   );
 
   final settings = await configsStore.load();

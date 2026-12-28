@@ -130,11 +130,15 @@ AppUpdateRelease _release({bool includeSha256 = true}) {
   );
 }
 
-Widget _wrap(UpdateProvider provider, Widget child) {
+Widget _wrap(
+  UpdateProvider provider,
+  Widget child, {
+  Locale locale = const Locale('zh'),
+}) {
   return ChangeNotifierProvider.value(
     value: provider,
     child: MaterialApp(
-      locale: const Locale('zh'),
+      locale: locale,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(body: SingleChildScrollView(child: child)),
@@ -238,7 +242,7 @@ void main() {
         _wrap(winProvider, const UpdateSettingsSection()),
       );
       await tester.pumpAndSettle();
-      expect(find.text('下载并安装'), findsNothing);
+      expect(find.byIcon(Icons.download_outlined), findsNothing);
       expect(find.textContaining('未提供校验值'), findsOneWidget);
 
       final appImageProvider = UpdateProvider(
@@ -256,7 +260,7 @@ void main() {
         _wrap(appImageProvider, const UpdateSettingsSection()),
       );
       await tester.pumpAndSettle();
-      expect(find.text('下载并更新'), findsNothing);
+      expect(find.byIcon(Icons.download_outlined), findsNothing);
 
       final manualAppImage = UpdateProvider(
         service: _WidgetFakeService(
@@ -281,6 +285,27 @@ void main() {
       expect(find.textContaining('chmod +x'), findsOneWidget);
     },
   );
+
+  testWidgets('UpdateSettingsSection renders English copy', (tester) async {
+    final provider = UpdateProvider(
+      service: _WidgetFakeService(InstallChannel.windowsInstaller, _release()),
+      currentVersion: '0.3.3',
+    );
+    await tester.pumpWidget(
+      _wrap(
+        provider,
+        const UpdateSettingsSection(),
+        locale: const Locale('en'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Software updates'), findsOneWidget);
+
+    await tester.tap(find.text('Check for updates'));
+    await tester.pumpAndSettle();
+    expect(find.text('Download & install'), findsOneWidget);
+    expect(find.text('Skip this version'), findsOneWidget);
+  });
 
   testWidgets('LeftSidebar shows update badge only for unseen updates', (
     tester,

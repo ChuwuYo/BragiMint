@@ -11,7 +11,16 @@ abstract final class PlatformLauncher {
     try {
       final ProcessResult result;
       if (Platform.isWindows) {
-        result = await Process.run('cmd', ['/c', 'start', '', uri.toString()]);
+        final raw = uri.toString();
+        if (raw.contains('\r') ||
+            raw.contains('\n') ||
+            raw.contains('\u0000')) {
+          return false;
+        }
+        result = await Process.run('rundll32', [
+          'url.dll,FileProtocolHandler',
+          raw,
+        ]);
       } else if (Platform.isMacOS) {
         result = await Process.run('open', [uri.toString()]);
       } else {

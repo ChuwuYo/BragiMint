@@ -668,6 +668,7 @@ class AppConstants {
   static const String updateAssetPlatformLinuxX64 = 'linux-x64';
   static const String updateCacheFolderName = 'updates';
   static const String updatePartFileSuffix = '.part';
+  static const String updateAppImageStagingSuffix = '.download';
   static const String windowsInstallerRelaunchArg = '/RELAUNCH=1';
   static const List<String> windowsInstallerSilentArgs = [
     '/SILENT',

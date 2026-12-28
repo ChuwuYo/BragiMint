@@ -563,9 +563,19 @@ void main() {
             ),
           ),
         );
-        sendCompleter.complete(
-          http.StreamedResponse(const Stream.empty(), 200, contentLength: 100),
+        var lateCancelled = false;
+        final lateController = StreamController<List<int>>(
+          onCancel: () {
+            lateCancelled = true;
+          },
         );
+        addTearDown(lateController.close);
+        sendCompleter.complete(
+          http.StreamedResponse(lateController.stream, 200, contentLength: 100),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(lateCancelled, isTrue);
+        expect(await tempDir.list().toList(), isEmpty);
 
         final controller = StreamController<List<int>>();
         final client = MockClient.streaming((request, _) async {
@@ -784,6 +794,83 @@ void main() {
       },
     );
 
+    test(
+      'skips onVerifying without digest, overwrites existing file, and aborts cancel inside onVerifying',
+      () async {
+        final newBytes = utf8.encode('replacement-bytes');
+        final existing = File(
+          p.join(tempDir.path, 'BragiMint-linux-x64-0.4.0.deb'),
+        );
+        await existing.writeAsString('old-data');
+        final service = UpdateService(
+          client: MockClient.streaming(
+            (_, _) async => http.StreamedResponse(
+              Stream.value(newBytes),
+              200,
+              contentLength: newBytes.length,
+            ),
+          ),
+        );
+        final noDigestAsset = UpdateAsset(
+          name: 'BragiMint-linux-x64-0.4.0.deb',
+          downloadUrl: Uri.parse(
+            'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/app.deb',
+          ),
+          size: newBytes.length,
+        );
+        var verifyCalls = 0;
+        final path = await service.downloadAsset(
+          noDigestAsset,
+          targetDirectory: tempDir,
+          requireSha256: false,
+          onVerifying: () => verifyCalls++,
+        );
+        expect(verifyCalls, 0);
+        expect(await File(path).readAsBytes(), newBytes);
+        expect(
+          (await tempDir.list().toList())
+              .map((e) => p.basename(e.path))
+              .toList(),
+          ['BragiMint-linux-x64-0.4.0.deb'],
+        );
+
+        final digest = sha256.convert(utf8.encode('fresh-bytes')).toString();
+        final digestAsset = UpdateAsset(
+          name: 'BragiMint-linux-x64-0.4.0.deb',
+          downloadUrl: noDigestAsset.downloadUrl,
+          size: utf8.encode('fresh-bytes').length,
+          sha256: digest,
+        );
+        final cancelToken = UpdateCancelToken();
+        final verifyService = UpdateService(
+          client: MockClient.streaming(
+            (_, _) async => http.StreamedResponse(
+              Stream.value(utf8.encode('fresh-bytes')),
+              200,
+              contentLength: digestAsset.size,
+            ),
+          ),
+        );
+        await expectLater(
+          verifyService.downloadAsset(
+            digestAsset,
+            targetDirectory: tempDir,
+            requireSha256: true,
+            cancelToken: cancelToken,
+            onVerifying: cancelToken.cancel,
+          ),
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.cancelled,
+            ),
+          ),
+        );
+        expect(await existing.readAsBytes(), newBytes);
+      },
+    );
+
     test('applies AppImage update atomically and cleans up on failure', () async {
       final downloadDir = await Directory.systemTemp.createTemp(
         'bragimint_appimg_dl_',
@@ -824,11 +911,22 @@ void main() {
       );
 
       // Cross-directory success copies, chmods, replaces, and deletes download.
+      String? chmodExe;
+      List<String>? chmodArgs;
       await service.applyAppImageUpdate(
         downloadedPath: badDownload.path,
         appImagePath: currentAppImage.path,
-        runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
+        runProcess: (exe, args) async {
+          chmodExe = exe;
+          chmodArgs = args;
+          return ProcessResult(0, 0, '', '');
+        },
       );
+      expect(chmodExe, 'chmod');
+      expect(chmodArgs, [
+        '+x',
+        '${currentAppImage.path}${AppConstants.updatePartFileSuffix}',
+      ]);
       expect(await currentAppImage.readAsString(), 'bad');
       expect(await badDownload.exists(), isFalse);
 
@@ -853,6 +951,24 @@ void main() {
       );
       expect(await sameDirDownload.exists(), isFalse);
       expect(await currentAppImage.readAsString(), 'bad');
+
+      // Same-directory success chmods staged download and replaces target directly.
+      await sameDirDownload.writeAsString('newest');
+      chmodExe = null;
+      chmodArgs = null;
+      await service.applyAppImageUpdate(
+        downloadedPath: sameDirDownload.path,
+        appImagePath: currentAppImage.path,
+        runProcess: (exe, args) async {
+          chmodExe = exe;
+          chmodArgs = args;
+          return ProcessResult(0, 0, '', '');
+        },
+      );
+      expect(chmodExe, 'chmod');
+      expect(chmodArgs, ['+x', sameDirDownload.path]);
+      expect(await sameDirDownload.exists(), isFalse);
+      expect(await currentAppImage.readAsString(), 'newest');
     });
   });
 }

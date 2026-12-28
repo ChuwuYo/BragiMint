@@ -216,6 +216,11 @@ class FileService {
       throw FileSystemException('Temporary file not found', tempPath);
     }
 
+    if (!Platform.isWindows) {
+      await tempFile.rename(targetPath);
+      return;
+    }
+
     if (await targetFile.exists()) {
       final backupPath = await _nextAvailableBackupPath(targetPath);
       backupFile = File(backupPath);

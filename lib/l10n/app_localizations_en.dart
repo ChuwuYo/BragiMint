@@ -1699,4 +1699,8 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get updateErrorLaunchFailed =>
       'Failed to start the updater or new binary. Try opening the downloaded file manually.';
+
+  @override
+  String get updateErrorBusyTasks =>
+      'Finish or cancel ongoing audio, lyrics, or transcode tasks before installing or restarting.';
 }
