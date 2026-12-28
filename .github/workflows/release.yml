@@ -141,7 +141,8 @@ jobs:
           | Windows x64 | [Installer (\`setup.exe\`)](${BASE_URL}/BragiMint-windows-x64-${VERSION}-setup.exe) · [Portable (\`.zip\`)](${BASE_URL}/BragiMint-windows-x64-${VERSION}.zip) |
           | Linux x64 | [\`.deb\`](${BASE_URL}/BragiMint-linux-x64-${VERSION}.deb) · [\`.AppImage\`](${BASE_URL}/BragiMint-linux-x64-${VERSION}.AppImage) · [\`.tar.gz\`](${BASE_URL}/BragiMint-linux-x64-${VERSION}.tar.gz) |
 
-          > Unsigned Windows installer; FFmpeg is not bundled on Windows or Linux. See [README](https://github.com/${GITHUB_REPOSITORY}#download--use) for setup notes.
+          > - Windows installer is unsigned.
+          > - FFmpeg is not bundled on Windows or Linux. See [README](https://github.com/${GITHUB_REPOSITORY}#download--use) for setup notes.
           EOF
           if [ -n "$GENERATED_NOTES" ]; then
             printf '\n%s\n' "$GENERATED_NOTES" >> release_notes.md
