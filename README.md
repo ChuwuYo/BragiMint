@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <b>A Windows desktop audio management tool for batch renaming, tag & cover management, online metadata/lyrics, and audio transcoding</b>
+  <b>A cross-platform desktop audio management tool for batch renaming, tag & cover management, online metadata/lyrics, and audio transcoding</b>
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/ChuwuYo/BragiMint/releases/latest"><img src="https://img.shields.io/github/v/release/ChuwuYo/BragiMint" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/Platform-Windows-blue" alt="Platform: Windows">
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-blue" alt="Platform: Windows | Linux">
   <img src="https://img.shields.io/badge/Flutter-%3E%3D3.38.6-blue" alt="Flutter &gt;= 3.38.6">
 </p>
 
@@ -23,18 +23,32 @@
 
 ## Introduction
 
-**BragiMint** is a Windows desktop app built with Flutter for tidying a local music library: metadata-based batch renaming, tag and cover editing, on-demand online metadata and lyrics matching, and FFmpeg-powered transcoding, all in one Material 3 interface.
+**BragiMint** is a desktop app (Windows & Linux x64) built with Flutter for tidying a local music library: metadata-based batch renaming, tag and cover editing, on-demand online metadata and lyrics matching, and FFmpeg-powered transcoding, all in one Material 3 interface.
 
 ## Preview
 
-<p align="center">
-  <img src="assets/images/previews/preview01.png" width="100%" alt="BragiMint home page with an empty file list and naming-pattern bar">
-</p>
-<p align="center"><sub>Home page (empty list)</sub></p>
-<p align="center">
-  <img src="assets/images/previews/preview02.png" width="100%" alt="BragiMint settings page in dark theme with appearance and rename options">
-</p>
-<p align="center"><sub>Settings page (dark theme)</sub></p>
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/images/previews/en_home.png" alt="BragiMint home page (light mode) with naming-pattern bar"><br>
+      <sub>Home (Light Mode)</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/images/previews/en_trans.png" alt="BragiMint transcode page (light mode) with format, preset, and concurrency controls"><br>
+      <sub>Transcode (Light Mode)</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/images/previews/en_ly.png" alt="BragiMint lyrics page (light mode) with save target, output format, and translation layout"><br>
+      <sub>Lyrics (Light Mode)</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/images/previews/en_setting.png" alt="BragiMint settings page (dark mode) showing appearance options"><br>
+      <sub>Settings (Dark Mode)</sub>
+    </td>
+  </tr>
+</table>
 
 ## Features
 
@@ -51,25 +65,48 @@
 
 ## Download & Use
 
+### Windows
+
 Download the latest portable build from [GitHub Releases](https://github.com/ChuwuYo/BragiMint/releases/latest), unzip it, and run `bragimint.exe`. No installer required.
 
 Transcoding needs `ffmpeg.exe` and `ffprobe.exe`. If both `ffmpeg.exe` and `ffprobe.exe` are already on your `PATH`, nothing else is required. Otherwise the transcoding page tells you what is missing and links to the download page and the folder to put the two files in.
 
+### Linux x64
+
+Linux x64 packages are published on the [rolling nightly pre-release](https://github.com/ChuwuYo/BragiMint/releases/tag/nightly):
+
+*   **`.deb`**: `sudo apt install ./BragiMint-linux-x64-nightly.deb` (package `Version` retains the Flutter build number so newer builds upgrade cleanly via `apt`; recommends `ffmpeg`)
+*   **`.AppImage`**: `chmod +x BragiMint-linux-x64-nightly.AppImage` and run (requires `libfuse2`, or `libfuse2t64` on Ubuntu 24.04+; fallback: `--appimage-extract-and-run`)
+*   **`.tar.gz`**: extract and run `BragiMint/bragimint`
+
+FFmpeg is **not bundled** on either Windows or Linux. It is required for transcoding and cover compression (on Linux, all cover compression requires FFmpeg; on Windows, only WebP cover compression uses it). On Linux, install `ffmpeg` via your package manager (for example `sudo apt install ffmpeg`), or place `ffmpeg` and `ffprobe` in the FFmpeg folder / configure custom paths in Settings.
+
+Optional runtime packages: `fontconfig` (for listing system fonts) and `libc-gconv-modules-extra` (for decoding legacy GB18030/GBK lyrics via `iconv`).
+
 ## Getting Started
 
-Requires Flutter ≥3.38.6 and the Visual Studio C++ tools (Windows desktop).
+Requires Flutter ≥3.38.6.
+
+*   **Windows**: Visual Studio C++ tools (Windows desktop).
+*   **Linux**: `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`, `libstdc++-12-dev` (plus `fontconfig` and `xdg-utils` at runtime).
 
 ```bash
 git clone https://github.com/ChuwuYo/BragiMint.git
 cd BragiMint
 flutter pub get
-flutter run -d windows
+flutter run -d windows   # or: flutter run -d linux
 ```
 
-Release build (see the header of [build.ps1](build.ps1) for all options):
+Release build (Windows — see the header of [build.ps1](build.ps1) for all options):
 
 ```powershell
 .\build.ps1 -Version "<version>" -PackageZip
+```
+
+Linux packaging (after `flutter build linux --release`, see [packaging/linux/package.sh](packaging/linux/package.sh)):
+
+```bash
+packaging/linux/package.sh build/linux/x64/release/bundle dist "<version>" linux-x64
 ```
 
 Contributors: please read [AGENTS.md](AGENTS.md) for architecture rules and the required checks (`dart format .`, `flutter analyze`, `flutter test`).

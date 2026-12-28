@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 
 import '../constants.dart';
+import 'platform_paths.dart';
 import 'process_utils.dart';
 
 enum FfmpegBinarySource { custom, bundled, systemPath }
@@ -262,7 +263,7 @@ class FfmpegBinaryService {
   }
 
   String bundledBinaryFolderPath() {
-    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final exeDir = PlatformPaths.executableDir();
     return p.join(
       exeDir,
       AppConstants.bundledToolsDirectory,
@@ -320,28 +321,15 @@ class FfmpegBinaryService {
       }
       return null;
     }
-    final xdgDataHome = Platform.environment['XDG_DATA_HOME'];
-    if (xdgDataHome != null && xdgDataHome.isNotEmpty) {
-      return p.join(
-        xdgDataHome,
-        AppConstants.appName,
-        AppConstants.bundledToolsDirectory,
-        AppConstants.bundledFfmpegDirectory,
-        platformDir,
-      );
-    }
-    if (home != null && home.isNotEmpty) {
-      return p.join(
-        home,
-        '.local',
-        'share',
-        AppConstants.appName,
-        AppConstants.bundledToolsDirectory,
-        AppConstants.bundledFfmpegDirectory,
-        platformDir,
-      );
-    }
-    return null;
+    final dataBase = PlatformPaths.xdgDir('XDG_DATA_HOME', '.local/share');
+    if (dataBase == null) return null;
+    return p.join(
+      dataBase,
+      AppConstants.appName,
+      AppConstants.bundledToolsDirectory,
+      AppConstants.bundledFfmpegDirectory,
+      platformDir,
+    );
   }
 
   Future<bool> openBinaryFolder() async {
@@ -442,7 +430,7 @@ class FfmpegBinaryService {
   List<String> _candidateDirectories() {
     final override = _candidateDirectoriesOverride;
     if (override != null) return override;
-    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final exeDir = PlatformPaths.executableDir();
     final currentDir = Directory.current.path;
     final platformDir = platformDirectoryName();
     final dirs = [

@@ -91,6 +91,9 @@ class FileService {
       windowsOptions: allowedExtensions != null && allowedExtensions.isNotEmpty
           ? WindowsOptions(saveExtensions: allowedExtensions)
           : const WindowsOptions(),
+      linuxOptions: allowedExtensions != null && allowedExtensions.isNotEmpty
+          ? LinuxOptions(saveExtensions: allowedExtensions)
+          : const LinuxOptions(),
     );
     if (uri == null) return null;
     return uri.scheme == 'file' ? uri.toFilePath() : uri.path;
@@ -168,7 +171,7 @@ class FileService {
     try {
       final file = File(oldPath);
       final dir = p.dirname(oldPath);
-      final safeName = p.basename(newName.trim());
+      final safeName = p.windows.basename(p.posix.basename(newName.trim()));
       if (safeName.isEmpty || safeName == '.' || safeName == '..') return false;
 
       final newPath = p.join(dir, safeName);

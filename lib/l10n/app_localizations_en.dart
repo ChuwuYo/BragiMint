@@ -537,6 +537,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get transcodeSkipBinaryMissing => 'FFmpeg binaries are missing';
 
   @override
+  String get transcodeBinaryMissingHintWindows =>
+      'Install ffmpeg and ffprobe onto PATH, or place ffmpeg.exe and ffprobe.exe in the FFmpeg folder.';
+
+  @override
+  String get transcodeBinaryMissingHintLinux =>
+      'Install FFmpeg via your package manager (for example: sudo apt install ffmpeg), or place ffmpeg and ffprobe in the FFmpeg folder.';
+
+  @override
   String get transcodeCustomFfmpegInvalid =>
       'Custom FFmpeg path is invalid or missing';
 
@@ -552,13 +560,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get transcodeBinaryPathsHelp =>
-      'Leave unset to detect automatically from the bundled tools folder or system PATH. Invalid custom paths report an error instead of falling back silently.';
+      'Leave unset to detect automatically from system PATH or the local tools folder. Invalid custom paths report an error instead of falling back silently.';
 
   @override
   String get transcodeBinarySourceCustom => 'Custom';
 
   @override
-  String get transcodeBinarySourceBundled => 'Bundled';
+  String get transcodeBinarySourceBundled => 'Tools folder';
 
   @override
   String get transcodeBinarySourceSystemPath => 'System PATH';

@@ -28,6 +28,26 @@ void main() {
       expect(fonts, ['Arial', 'Segoe UI', '微软雅黑']);
     });
 
+    test('unescapes fontconfig names and splits only unescaped commas', () {
+      final fonts = SystemFontService.parseFamilies(
+        r'D\-DIN,Foo\, Bar'
+        '\n'
+        r'Slash\\Font,Trail\\,Next'
+        '\n',
+        splitCommas: true,
+      );
+      expect(fonts, ['D-DIN', 'Foo, Bar', 'Next', r'Slash\Font', r'Trail\']);
+
+      // Windows output is not fontconfig-escaped and must be left verbatim.
+      final windowsFonts = SystemFontService.parseFamilies(
+        r'D\-DIN,Foo'
+        '\n'
+        r'Slash\\Font'
+        '\n',
+      );
+      expect(windowsFonts, [r'D\-DIN,Foo', r'Slash\\Font']);
+    });
+
     test('filter is case-insensitive and ignores surrounding spaces', () {
       const fonts = ['Arial', 'Segoe UI', '微软雅黑'];
       expect(SystemFontService.filter(fonts, ' SEGOE '), ['Segoe UI']);
@@ -66,6 +86,34 @@ void main() {
   });
 
   group('SystemFontService.loadFamilies process handling', () {
+    test('uses fc-list and splits aliases on Linux', () async {
+      final stdoutController = StreamController<List<int>>();
+      final exitCompleter = Completer<int>();
+      String? executable;
+      List<String>? arguments;
+      final service = SystemFontService(
+        isLinux: true,
+        timeout: const Duration(milliseconds: 200),
+        processStarter: (exe, args) async {
+          executable = exe;
+          arguments = args;
+          return FakeProcess(
+            stdoutStream: stdoutController.stream,
+            exitCodeCompleter: exitCompleter,
+          );
+        },
+      );
+
+      final future = service.loadFamilies();
+      stdoutController.add(utf8.encode('Noto Sans CJK SC,思源黑体\nDejaVu Sans\n'));
+      await stdoutController.close();
+      exitCompleter.complete(0);
+
+      expect(await future, ['DejaVu Sans', 'Noto Sans CJK SC', '思源黑体']);
+      expect(executable, 'fc-list');
+      expect(arguments, [':', 'family']);
+    });
+
     test('parses sorted unique families on zero exit code', () async {
       final stdoutController = StreamController<List<int>>();
       final exitCompleter = Completer<int>();

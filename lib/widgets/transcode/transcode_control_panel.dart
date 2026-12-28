@@ -159,6 +159,15 @@ class TranscodeControlPanel extends StatelessWidget {
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
+                            if (state.binaryError ==
+                                AppConstants.transcodeSkipBinaryMissing)
+                              Text(
+                                ErrorMessageMapper.formatBinaryMissingHint(
+                                  l10n,
+                                ),
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: colorScheme.error),
+                              ),
                             if (state.binaryErrorPath != null)
                               Tooltip(
                                 message: state.binaryErrorPath!,

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -46,6 +48,14 @@ void main() {
 
     expect(find.byType(TranscodeControlPanel), findsOneWidget);
     expect(find.text('FFmpeg binaries are missing'), findsOneWidget);
+    expect(
+      find.text(
+        Platform.isWindows
+            ? 'Install ffmpeg and ffprobe onto PATH, or place ffmpeg.exe and ffprobe.exe in the FFmpeg folder.'
+            : 'Install FFmpeg via your package manager (for example: sudo apt install ffmpeg), or place ffmpeg and ffprobe in the FFmpeg folder.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('refresh rechecks FFmpeg binaries and clears the error', (

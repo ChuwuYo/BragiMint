@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 import '../models/app_configs.dart';
 import '../constants.dart';
+import 'platform_paths.dart';
 
 class AppConfigsStore {
   AppConfigsStore({
@@ -128,21 +129,31 @@ class AppConfigsStore {
   }
 
   String _exeConfigPath(String fileName) {
-    final exeDir = File(Platform.resolvedExecutable).parent.path;
-    return p.join(exeDir, 'configs', fileName);
+    return p.join(PlatformPaths.executableDir(), 'configs', fileName);
   }
 
-  bool _isSystemLocation() {
-    final exeDir = File(Platform.resolvedExecutable).parent.path.toLowerCase();
-    return exeDir.contains(AppConstants.programFilesPath) ||
-        exeDir.contains(AppConstants.windowsAppsPath);
-  }
+  bool _isSystemLocation() => PlatformPaths.isSystemLocation(
+    PlatformPaths.executableDir(),
+    isLinux: Platform.isLinux,
+  );
 
   String _userConfigPath(String appFolder, String fileName) {
-    final base =
-        Platform.environment['LOCALAPPDATA'] ??
-        Platform.environment['APPDATA'] ??
-        Directory.current.path;
-    return p.join(base, appFolder, fileName);
+    return userConfigPath(appFolder, fileName);
+  }
+
+  /// Per-user config location: `%LOCALAPPDATA%`/`%APPDATA%` on Windows,
+  /// `$XDG_CONFIG_HOME` or `$HOME/.config` on Linux.
+  @visibleForTesting
+  static String userConfigPath(
+    String appFolder,
+    String fileName, {
+    Map<String, String>? environment,
+    bool? isLinux,
+  }) {
+    final env = environment ?? Platform.environment;
+    final base = (isLinux ?? Platform.isLinux)
+        ? PlatformPaths.xdgDir('XDG_CONFIG_HOME', '.config', environment: env)
+        : env['LOCALAPPDATA'] ?? env['APPDATA'];
+    return p.join(base ?? Directory.current.path, appFolder, fileName);
   }
 }

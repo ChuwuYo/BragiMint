@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../constants.dart';
 import '../models/audio_probe_info.dart';
+import 'platform_paths.dart';
 import 'process_utils.dart';
 
 typedef ProbeCommandRunner =
@@ -258,63 +259,133 @@ class ProbeService {
         .replaceAll(RegExp(r'([\[{])\s*,'), r'$1');
   }
 
-  static File? _diagnosticLogFile(String fileName, {bool ensureDir = false}) {
+  static List<File> _diagnosticLogCandidates(
+    String fileName, {
+    Directory? fallbackDirectory,
+    Map<String, String>? environment,
+    bool? useLinuxXdg,
+  }) {
     final trimmed = fileName.trim();
     if (trimmed.isEmpty ||
         trimmed == '.' ||
         trimmed == '..' ||
+        trimmed.contains('/') ||
+        trimmed.contains(r'\') ||
         p.basename(trimmed) != trimmed) {
-      return null;
+      return const [];
     }
-    final logDir = Directory(
-      p.join(Directory.current.path, AppConstants.logsDirectoryName),
+    final cwdFile = File(
+      p.join(Directory.current.path, AppConstants.logsDirectoryName, trimmed),
     );
-    if (ensureDir && !logDir.existsSync()) {
-      logDir.createSync(recursive: true);
+    final isLinux = useLinuxXdg ?? Platform.isLinux;
+    final stateBase = isLinux
+        ? PlatformPaths.xdgDir(
+            'XDG_STATE_HOME',
+            '.local/state',
+            environment: environment,
+          )
+        : null;
+    final xdgDir = stateBase == null
+        ? null
+        : Directory(
+            p.join(
+              stateBase,
+              AppConstants.appName,
+              AppConstants.logsDirectoryName,
+            ),
+          );
+    final candidates = <File>[];
+    void addUnique(File file) {
+      if (!candidates.any((existing) => p.equals(existing.path, file.path))) {
+        candidates.add(file);
+      }
     }
-    return File(p.join(logDir.path, trimmed));
+
+    if (isLinux) {
+      if (xdgDir != null) {
+        addUnique(File(p.join(xdgDir.path, trimmed)));
+      }
+      addUnique(cwdFile);
+      if (fallbackDirectory != null) {
+        addUnique(File(p.join(fallbackDirectory.path, trimmed)));
+      }
+    } else {
+      addUnique(cwdFile);
+      if (fallbackDirectory != null) {
+        addUnique(File(p.join(fallbackDirectory.path, trimmed)));
+      }
+    }
+    return candidates;
   }
 
-  /// Appends a diagnostic entry under `logs/<fileName>` when [fileName] is a
-  /// plain filename (path separators and `.`/`..` are ignored).
+  /// Appends a diagnostic entry under the platform log directory
+  /// (`$XDG_STATE_HOME/BragiMint/logs/<fileName>` on Linux, `logs/<fileName>`
+  /// otherwise) when [fileName] is a plain filename (path separators and
+  /// `.`/`..` are ignored).
   static void appendDiagnosticLog({
     required String fileName,
     required String stage,
     required Map<String, String> fields,
     required String rawOutput,
     required int maxPreviewChars,
+    @visibleForTesting Directory? fallbackDirectory,
+    @visibleForTesting Map<String, String>? environment,
+    @visibleForTesting bool? useLinuxXdg,
   }) {
-    try {
-      final logFile = _diagnosticLogFile(fileName, ensureDir: true);
-      if (logFile == null) return;
-      final timestamp = DateTime.now().toIso8601String();
-      final preview = rawOutput.length > maxPreviewChars
-          ? '${rawOutput.substring(0, maxPreviewChars)}\n...[truncated]'
-          : rawOutput;
-      final content = StringBuffer()..writeln('[$timestamp] stage=$stage');
-      for (final entry in fields.entries) {
-        content.writeln('${entry.key}=${entry.value}');
+    final candidates = _diagnosticLogCandidates(
+      fileName,
+      fallbackDirectory: fallbackDirectory,
+      environment: environment,
+      useLinuxXdg: useLinuxXdg,
+    );
+    if (candidates.isEmpty) return;
+    final timestamp = DateTime.now().toIso8601String();
+    final preview = rawOutput.length > maxPreviewChars
+        ? '${rawOutput.substring(0, maxPreviewChars)}\n...[truncated]'
+        : rawOutput;
+    final content = StringBuffer()..writeln('[$timestamp] stage=$stage');
+    for (final entry in fields.entries) {
+      content.writeln('${entry.key}=${entry.value}');
+    }
+    content
+      ..writeln('output=')
+      ..writeln(preview)
+      ..writeln('---');
+    final payload = content.toString();
+    for (final logFile in candidates) {
+      try {
+        if (!logFile.parent.existsSync()) {
+          logFile.parent.createSync(recursive: true);
+        }
+        logFile.writeAsStringSync(payload, mode: FileMode.append);
+        return;
+      } catch (_) {
+        // Retry with the fallback directory on Linux when primary is unwritable.
       }
-      content
-        ..writeln('output=')
-        ..writeln(preview)
-        ..writeln('---');
-      logFile.writeAsStringSync(content.toString(), mode: FileMode.append);
-    } catch (_) {
-      // Keep caller resilient; logging must never break user flow.
     }
   }
 
-  /// Truncates `logs/<fileName>` when [fileName] is a plain filename and the
-  /// file exists.
-  static void resetDiagnosticLog(String fileName) {
-    try {
-      final logFile = _diagnosticLogFile(fileName);
-      if (logFile != null && logFile.existsSync()) {
-        logFile.writeAsStringSync('');
+  /// Truncates `<logs>/<fileName>` when [fileName] is a plain filename and the
+  /// file exists across primary and fallback log directories.
+  static void resetDiagnosticLog(
+    String fileName, {
+    @visibleForTesting Directory? fallbackDirectory,
+    @visibleForTesting Map<String, String>? environment,
+    @visibleForTesting bool? useLinuxXdg,
+  }) {
+    for (final logFile in _diagnosticLogCandidates(
+      fileName,
+      fallbackDirectory: fallbackDirectory,
+      environment: environment,
+      useLinuxXdg: useLinuxXdg,
+    )) {
+      try {
+        if (logFile.existsSync()) {
+          logFile.writeAsStringSync('');
+        }
+      } catch (_) {
+        // Best effort only; continue so fallback logs are still cleared.
       }
-    } catch (_) {
-      // Best effort only.
     }
   }
 

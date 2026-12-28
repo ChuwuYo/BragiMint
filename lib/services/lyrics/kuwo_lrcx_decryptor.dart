@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/lyric_document.dart';
 import 'package:bragimint/services/lyrics/bounded_zlib.dart';
+import 'package:bragimint/services/lyrics/iconv_gb18030.dart';
 import 'package:bragimint/services/lyrics/lyric_parser.dart';
 
 /// Decodes Kuwo's encrypted newlyric response and its word-timed LRCX format.
@@ -105,13 +106,18 @@ class KuwoLrcxDecryptor {
     try {
       text = utf8.decode(bytes, allowMalformed: false);
     } on FormatException {
-      text = Platform.isWindows
-          ? decodeWindowsGb18030(bytes) ??
-                utf8.decode(bytes, allowMalformed: true)
-          : utf8.decode(bytes, allowMalformed: true);
+      text = decodeGb18030(bytes) ?? utf8.decode(bytes, allowMalformed: true);
     }
     return text.startsWith('\uFEFF') ? text.substring(1) : text;
   }
+
+  /// Decodes GB18030/GBK bytes with the platform's native converter
+  /// (Windows `MultiByteToWideChar`, Linux `iconv`); `null` when unavailable
+  /// or the input is invalid.
+  static String? decodeGb18030(List<int> bytes, {bool allowMalformed = true}) =>
+      Platform.isWindows
+      ? decodeWindowsGb18030(bytes, allowMalformed: allowMalformed)
+      : decodeIconvGb18030(bytes, allowMalformed: allowMalformed);
 
   /// Decodes GB18030/GBK bytes using Windows `MultiByteToWideChar`.
   /// When [allowMalformed] is `false`, passes `MB_ERR_INVALID_CHARS` so

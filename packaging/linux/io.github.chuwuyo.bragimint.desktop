@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=BragiMint
+Comment=Audio metadata and lyrics toolbox
+Exec=bragimint
+Icon=io.github.chuwuyo.bragimint
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+StartupWMClass=io.github.chuwuyo.bragimint

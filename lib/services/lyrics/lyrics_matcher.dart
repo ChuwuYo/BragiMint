@@ -360,44 +360,122 @@ class LyricsMatcher {
       tryAugment(q, visited);
     }
 
-    final unmatchedCandidateIndices = <int>{
-      for (var c = 0; c < candidateArtists.length; c++)
-        if (matchedQueryForCandidate[c] == -1) c,
-    };
-    final remainingQuery = <int>[
-      for (var q = 0; q < queryArtists.length; q++)
-        if (matchedCandidateForQuery[q] == -1) q,
-    ];
-    var matches = (queryArtists.length - remainingQuery.length).toDouble();
-    if (remainingQuery.isNotEmpty && unmatchedCandidateIndices.isNotEmpty) {
-      final pairs = <({int qIndex, int cIndex, double similarity})>[];
-      for (final q in remainingQuery) {
-        for (final c in unmatchedCandidateIndices) {
-          var best = 0.0;
-          for (final qv in queryArtists[q]) {
-            for (final cv in candidateArtists[c]) {
-              final s = _similarity(qv, cv);
-              if (s > best) best = s;
-            }
+    double maxArtistPairSimilarity(int q, int c) {
+      var best = 0.0;
+      for (final qv in queryArtists[q]) {
+        for (final cv in candidateArtists[c]) {
+          final s = _similarity(qv, cv);
+          if (s > best) best = s;
+        }
+      }
+      return best;
+    }
+
+    final exactCount = matchedCandidateForQuery.where((c) => c != -1).length;
+    var hasAmbiguousExact = false;
+    if (exactCount > 0 &&
+        exactCount < queryArtists.length &&
+        exactCount < candidateArtists.length &&
+        queryArtists.length <= 64 &&
+        candidateArtists.length <= 64) {
+      final candidateExactDegree = List<int>.filled(candidateArtists.length, 0);
+      for (final edges in exactEdges) {
+        if (edges.length > 1) {
+          hasAmbiguousExact = true;
+          break;
+        }
+        for (final c in edges) {
+          if (++candidateExactDegree[c] > 1) {
+            hasAmbiguousExact = true;
+            break;
           }
-          if (best > 0.0) {
-            pairs.add((qIndex: q, cIndex: c, similarity: best));
+        }
+        if (hasAmbiguousExact) break;
+      }
+    }
+
+    final unmatchedCandidateIndices = <int>{
+      for (var c = 0; c < candidateArtists.length; c++) c,
+    };
+    double matches;
+    if (hasAmbiguousExact) {
+      // Guarantee maximum exact cardinality while breaking ties by the best
+      // remaining fuzzy contribution, preferring pairs that clear the 0.85
+      // extra-artist penalty threshold so candidate order cannot skew scores.
+      final exactWeight = 2.0 * queryArtists.length + 2.0;
+      const thresholdTieBreak = 1e-7;
+      final exactLookup = List<List<bool>>.generate(
+        queryArtists.length,
+        (q) => List<bool>.filled(candidateArtists.length, false),
+      );
+      final pairSims = List<List<double>>.generate(
+        queryArtists.length,
+        (q) => List<double>.filled(candidateArtists.length, 0.0),
+      );
+      final weights = List<List<double>>.generate(queryArtists.length, (q) {
+        for (final c in exactEdges[q]) {
+          exactLookup[q][c] = true;
+        }
+        return List<double>.generate(candidateArtists.length, (c) {
+          if (exactLookup[q][c]) return exactWeight;
+          final s = maxArtistPairSimilarity(q, c);
+          pairSims[q][c] = s;
+          return s >= 0.85 ? s + thresholdTieBreak : s;
+        });
+      });
+      final assignment = _maxWeightAssignment(weights);
+      matches = 0.0;
+      for (var q = 0; q < assignment.length; q++) {
+        final c = assignment[q];
+        if (c < 0) continue;
+        if (exactLookup[q][c]) {
+          matches += 1.0;
+          unmatchedCandidateIndices.remove(c);
+        } else {
+          final sim = pairSims[q][c];
+          if (sim > 0.0) {
+            matches += sim;
+            if (sim >= 0.85) {
+              unmatchedCandidateIndices.remove(c);
+            }
           }
         }
       }
-      pairs.sort((a, b) => b.similarity.compareTo(a.similarity));
-      final usedQuery = <int>{};
-      final usedCandidate = <int>{};
-      for (final pair in pairs) {
-        if (usedQuery.contains(pair.qIndex) ||
-            usedCandidate.contains(pair.cIndex)) {
-          continue;
+    } else {
+      for (var c = 0; c < candidateArtists.length; c++) {
+        if (matchedQueryForCandidate[c] != -1) {
+          unmatchedCandidateIndices.remove(c);
         }
-        usedQuery.add(pair.qIndex);
-        usedCandidate.add(pair.cIndex);
-        matches += pair.similarity;
-        if (pair.similarity >= 0.85) {
-          unmatchedCandidateIndices.remove(pair.cIndex);
+      }
+      final remainingQuery = <int>[
+        for (var q = 0; q < queryArtists.length; q++)
+          if (matchedCandidateForQuery[q] == -1) q,
+      ];
+      matches = exactCount.toDouble();
+      if (remainingQuery.isNotEmpty && unmatchedCandidateIndices.isNotEmpty) {
+        final pairs = <({int qIndex, int cIndex, double similarity})>[];
+        for (final q in remainingQuery) {
+          for (final c in unmatchedCandidateIndices) {
+            final best = maxArtistPairSimilarity(q, c);
+            if (best > 0.0) {
+              pairs.add((qIndex: q, cIndex: c, similarity: best));
+            }
+          }
+        }
+        pairs.sort((a, b) => b.similarity.compareTo(a.similarity));
+        final usedQuery = <int>{};
+        final usedCandidate = <int>{};
+        for (final pair in pairs) {
+          if (usedQuery.contains(pair.qIndex) ||
+              usedCandidate.contains(pair.cIndex)) {
+            continue;
+          }
+          usedQuery.add(pair.qIndex);
+          usedCandidate.add(pair.cIndex);
+          matches += pair.similarity;
+          if (pair.similarity >= 0.85) {
+            unmatchedCandidateIndices.remove(pair.cIndex);
+          }
         }
       }
     }
@@ -412,6 +490,75 @@ class LyricsMatcher {
       candidate.joinedArtists,
     );
     return math.max(setScore, joinedScore);
+  }
+
+  /// Solves maximum-weight bipartite matching for a non-negative `rows x cols`
+  /// matrix via Kuhn-Munkres. Returns the assigned column per row (or `-1`).
+  static List<int> _maxWeightAssignment(List<List<double>> weights) {
+    final rowCount = weights.length;
+    final colCount = weights.first.length;
+    final transposed = rowCount > colCount;
+    final n = transposed ? colCount : rowCount;
+    final m = transposed ? rowCount : colCount;
+
+    final u = List<double>.filled(n + 1, 0.0);
+    final v = List<double>.filled(m + 1, 0.0);
+    final p = List<int>.filled(m + 1, 0);
+    final way = List<int>.filled(m + 1, 0);
+
+    for (var i = 1; i <= n; i++) {
+      p[0] = i;
+      var j0 = 0;
+      final minv = List<double>.filled(m + 1, double.infinity);
+      final used = List<bool>.filled(m + 1, false);
+      do {
+        used[j0] = true;
+        final i0 = p[j0];
+        var delta = double.infinity;
+        var j1 = 0;
+        for (var j = 1; j <= m; j++) {
+          if (used[j]) continue;
+          final w = transposed
+              ? weights[j - 1][i0 - 1]
+              : weights[i0 - 1][j - 1];
+          final cur = -w - u[i0] - v[j];
+          if (cur < minv[j]) {
+            minv[j] = cur;
+            way[j] = j0;
+          }
+          if (minv[j] < delta) {
+            delta = minv[j];
+            j1 = j;
+          }
+        }
+        for (var j = 0; j <= m; j++) {
+          if (used[j]) {
+            u[p[j]] += delta;
+            v[j] -= delta;
+          } else {
+            minv[j] -= delta;
+          }
+        }
+        j0 = j1;
+      } while (p[j0] != 0);
+      do {
+        final j1 = way[j0];
+        p[j0] = p[j1];
+        j0 = j1;
+      } while (j0 != 0);
+    }
+
+    final assignment = List<int>.filled(rowCount, -1);
+    for (var j = 1; j <= m; j++) {
+      final i = p[j];
+      if (i == 0) continue;
+      if (transposed) {
+        assignment[j - 1] = i - 1;
+      } else {
+        assignment[i - 1] = j - 1;
+      }
+    }
+    return assignment;
   }
 
   static double _scoreDuration(int queryMs, int candidateMs) {

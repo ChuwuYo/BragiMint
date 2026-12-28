@@ -10,15 +10,23 @@ void main() {
     () async {
       final dir = await Directory.systemTemp.createTemp('BRAGIMINT_test_');
       try {
-        final oldPath = p.join(dir.path, 'a.txt');
-        await File(oldPath).writeAsString('x');
+        for (final (inputName, expectedName) in const [
+          (r'..\evil.txt', 'evil.txt'),
+          ('../evil2.txt', 'evil2.txt'),
+          ('/tmp/evil3.txt', 'evil3.txt'),
+          (r'sub/..\evil4.txt', 'evil4.txt'),
+        ]) {
+          final currentPath = p.join(dir.path, 'a.txt');
+          await File(currentPath).writeAsString('x');
 
-        final ok = await FileService.renameFile(oldPath, '..\\evil.txt');
-        expect(ok, isTrue);
+          final ok = await FileService.renameFile(currentPath, inputName);
+          expect(ok, isTrue, reason: 'input=$inputName');
 
-        final expectedNewPath = p.join(dir.path, 'evil.txt');
-        expect(await File(expectedNewPath).exists(), isTrue);
-        expect(await File(oldPath).exists(), isFalse);
+          final expectedNewPath = p.join(dir.path, expectedName);
+          expect(await File(expectedNewPath).exists(), isTrue);
+          expect(await File(currentPath).exists(), isFalse);
+          await File(expectedNewPath).delete();
+        }
       } finally {
         await dir.delete(recursive: true);
       }

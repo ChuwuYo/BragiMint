@@ -24,16 +24,22 @@ void main() {
       final events = <String>[];
       final firstGate = Completer<void>();
 
-      final first = coordinator.withFileLock('C:/Music/Track.flac', () async {
+      final lockPath = Platform.isWindows
+          ? 'C:/Music/Track.flac'
+          : '/music/sub/../Track.flac';
+      final altPath = Platform.isWindows
+          ? r'c:\music\track.flac'
+          : '/music/Track.flac';
+      final first = coordinator.withFileLock(lockPath, () async {
         events.add('first-start');
         await firstGate.future;
         events.add('first-end');
       });
 
       await Future<void>.delayed(Duration.zero);
-      expect(coordinator.isFileLocked(r'c:\music\track.flac'), isTrue);
+      expect(coordinator.isFileLocked(altPath), isTrue);
 
-      final second = coordinator.withFileLock(r'c:\music\track.flac', () async {
+      final second = coordinator.withFileLock(altPath, () async {
         events.add('second-start');
         events.add('second-end');
       });
@@ -49,7 +55,7 @@ void main() {
         'second-start',
         'second-end',
       ]);
-      expect(coordinator.isFileLocked('C:/Music/Track.flac'), isFalse);
+      expect(coordinator.isFileLocked(lockPath), isFalse);
     });
 
     test(
@@ -96,9 +102,15 @@ void main() {
       'rename, metadata, lyrics, and delimiter updates sync across providers',
       () async {
         final coordinator = FileTaskCoordinator();
+        final initialPath = Platform.isWindows
+            ? 'C:/Music/01.flac'
+            : '/music/01.flac';
+        final renamedPath = Platform.isWindows
+            ? 'C:/Music/New Title.flac'
+            : '/music/New Title.flac';
         final io = FakeLyricsIoService({
-          'C:/Music/01.flac': const LyricTaskItem(
-            filePath: 'C:/Music/01.flac',
+          initialPath: LyricTaskItem(
+            filePath: initialPath,
             fileName: '01.flac',
             title: 'Old Title',
             artists: ['A / B'],
@@ -126,8 +138,8 @@ void main() {
           transcodeProvider.dispose();
         });
 
-        await lyricsProvider.addFiles(['C:/Music/01.flac']);
-        await transcodeProvider.addFiles(['C:/Music/01.flac']);
+        await lyricsProvider.addFiles([initialPath]);
+        await transcodeProvider.addFiles([initialPath]);
 
         // 1. Artist delimiter change re-splits loaded lyrics items live.
         audioProvider.setArtistSplitDelimiters(const ['/']);
@@ -135,7 +147,9 @@ void main() {
 
         // 2. Metadata change updates lyrics item metadata.
         coordinator.notifyMetadataChanged(
-          filePath: r'c:\music\01.flac',
+          filePath: Platform.isWindows
+              ? r'c:\music\01.flac'
+              : '/music/sub/../01.flac',
           title: 'New Title',
           artists: ['Artist X / Artist Y'],
           rawArtists: ['Artist X / Artist Y'],
@@ -146,29 +160,22 @@ void main() {
         expect(lyricsProvider.items.single.album, 'New Album');
 
         // 3. Rename event updates both LyricsProvider and TranscodeProvider paths.
-        coordinator.notifyFileRenamed(
-          'C:/Music/01.flac',
-          'C:/Music/New Title.flac',
-        );
-        expect(lyricsProvider.items.single.filePath, 'C:/Music/New Title.flac');
+        coordinator.notifyFileRenamed(initialPath, renamedPath);
+        expect(lyricsProvider.items.single.filePath, renamedPath);
         expect(lyricsProvider.items.single.fileName, 'New Title.flac');
-        expect(
-          transcodeProvider.items.single.inputPath,
-          'C:/Music/New Title.flac',
-        );
-        expect(
-          transcodeProvider.items.single.probeInfo?.path,
-          'C:/Music/New Title.flac',
-        );
+        expect(transcodeProvider.items.single.inputPath, renamedPath);
+        expect(transcodeProvider.items.single.probeInfo?.path, renamedPath);
 
-        // 4. Canonical path lookup in LyricsProvider handles slash/case variants.
+        // 4. Canonical path lookup in LyricsProvider handles slash/case/dot variants.
         final saved = await lyricsProvider.saveRawLyricsToItem(
-          r'c:\music\new title.flac',
+          Platform.isWindows
+              ? r'c:\music\new title.flac'
+              : '/music/./New Title.flac',
           '[00:01.00]Synced',
           saveTarget: LyricSaveTarget.embedded,
         );
         expect(saved, isTrue);
-        expect(io.writeLog.map((e) => e.path), ['C:/Music/New Title.flac']);
+        expect(io.writeLog.map((e) => e.path), [renamedPath]);
       },
     );
 

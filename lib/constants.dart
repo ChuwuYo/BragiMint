@@ -622,8 +622,15 @@ class AppConstants {
   static const String jsonIndent = '  ';
   static const String programFilesPath = 'program files';
   static const String windowsAppsPath = 'windowsapps';
+  static const List<String> linuxSystemPathPrefixes = [
+    '/usr/',
+    '/opt/',
+    '/app/',
+    '/snap/',
+    '/tmp/.mount_',
+  ];
   static const String appName = 'BragiMint';
-  static const String appVersion = '0.3.2';
+  static const String appVersion = '0.3.3';
 
   /// UI 尺寸常量
   static const double defaultMenuWidth = 260.0;

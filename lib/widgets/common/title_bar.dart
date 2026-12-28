@@ -90,7 +90,8 @@ class _BragiMintTitleBarState extends State<BragiMintTitleBar>
           child: Row(
             children: [
               Expanded(
-                child: DragToMoveArea(
+                child: _OptionalDragArea(
+                  enabled: canUseWindowControls,
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onDoubleTap: canUseWindowControls ? _toggleMaximize : null,
@@ -184,4 +185,16 @@ class _BragiMintTitleBarState extends State<BragiMintTitleBar>
       ),
     );
   }
+}
+
+/// Wraps [child] in a drag-to-move area only when window_manager is active.
+class _OptionalDragArea extends StatelessWidget {
+  const _OptionalDragArea({required this.enabled, required this.child});
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      enabled ? DragToMoveArea(child: child) : child;
 }

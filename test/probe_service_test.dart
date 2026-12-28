@@ -247,7 +247,10 @@ void main() {
       );
       expect(logFile.existsSync(), isFalse);
       // Resetting a missing file is a silent no-op.
-      ProbeService.resetDiagnosticLog(AppConstants.probeErrorLogFileName);
+      ProbeService.resetDiagnosticLog(
+        AppConstants.probeErrorLogFileName,
+        useLinuxXdg: false,
+      );
 
       final longOutput = 'x' * 4010;
       ProbeService.appendDiagnosticLog(
@@ -256,6 +259,7 @@ void main() {
         fields: {'file': 'song.flac', 'message': 'bad json'},
         rawOutput: longOutput,
         maxPreviewChars: 4000,
+        useLinuxXdg: false,
       );
       final first = logFile.readAsStringSync();
       expect(first, matches(RegExp(r'^\[[^\]]+\] stage=json_parse\r?\n')));
@@ -273,6 +277,7 @@ void main() {
         fields: {'file': 'song2.flac'},
         rawOutput: 'ok',
         maxPreviewChars: 4000,
+        useLinuxXdg: false,
       );
       final appended = logFile.readAsStringSync();
       expect(appended, contains('stage=json_parse'));
@@ -293,6 +298,7 @@ void main() {
         },
         rawOutput: 'y' * 6005,
         maxPreviewChars: 6000,
+        useLinuxXdg: false,
       );
       final transcodeLog = File(
         p.join(
@@ -309,12 +315,152 @@ void main() {
         ),
       );
 
-      TranscodeTaskQueue.resetTranscodeErrorLog();
+      TranscodeTaskQueue.resetTranscodeErrorLog(useLinuxXdg: false);
       expect(transcodeLog.readAsStringSync(), isEmpty);
 
-      ProbeService.resetDiagnosticLog(AppConstants.probeErrorLogFileName);
+      ProbeService.resetDiagnosticLog(
+        AppConstants.probeErrorLogFileName,
+        useLinuxXdg: false,
+      );
       expect(logFile.readAsStringSync(), isEmpty);
     });
+
+    test('falls back on log write failures and resets fallback entries', () {
+      final previousCwd = Directory.current;
+      final tempDir = Directory.systemTemp.createTempSync('bragimint-log-fb-');
+      final fallbackDir = Directory(p.join(tempDir.path, 'xdg-logs'));
+      final primaryDir = Directory(
+        p.join(tempDir.path, AppConstants.logsDirectoryName),
+      );
+      Directory.current = tempDir;
+      addTearDown(() {
+        Directory.current = previousCwd;
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      // Simulate existing primary logs directory where creating/appending the
+      // log file fails (same failure path as a read-only dir or file on Linux).
+      Directory(
+        p.join(primaryDir.path, AppConstants.probeErrorLogFileName),
+      ).createSync(recursive: true);
+
+      ProbeService.appendDiagnosticLog(
+        fileName: AppConstants.probeErrorLogFileName,
+        stage: 'fallback_stage',
+        fields: const {'file': 'track.flac'},
+        rawOutput: 'detail',
+        maxPreviewChars: 100,
+        fallbackDirectory: fallbackDir,
+        useLinuxXdg: false,
+      );
+
+      final fallbackFile = File(
+        p.join(fallbackDir.path, AppConstants.probeErrorLogFileName),
+      );
+      expect(fallbackFile.existsSync(), isTrue);
+      expect(fallbackFile.readAsStringSync(), contains('stage=fallback_stage'));
+
+      ProbeService.resetDiagnosticLog(
+        AppConstants.probeErrorLogFileName,
+        fallbackDirectory: fallbackDir,
+        useLinuxXdg: false,
+      );
+      expect(fallbackFile.readAsStringSync(), isEmpty);
+    });
+
+    test(
+      'prefers XDG_STATE_HOME over cwd on Linux and falls back when unavailable',
+      () {
+        final previousCwd = Directory.current;
+        final tempDir = Directory.systemTemp.createTempSync('bragimint-xdg-');
+        final xdgDir = Directory(p.join(tempDir.path, 'state'));
+        final homeDir = Directory(p.join(tempDir.path, 'home'));
+        Directory.current = tempDir;
+        addTearDown(() {
+          Directory.current = previousCwd;
+          if (tempDir.existsSync()) {
+            tempDir.deleteSync(recursive: true);
+          }
+        });
+
+        final xdgEnv = {'XDG_STATE_HOME': xdgDir.path, 'HOME': homeDir.path};
+        ProbeService.appendDiagnosticLog(
+          fileName: AppConstants.probeErrorLogFileName,
+          stage: 'xdg_primary',
+          fields: const {'file': 'a.flac'},
+          rawOutput: 'ok',
+          maxPreviewChars: 100,
+          environment: xdgEnv,
+          useLinuxXdg: true,
+        );
+        final xdgLog = File(
+          p.join(
+            xdgDir.path,
+            AppConstants.appName,
+            AppConstants.logsDirectoryName,
+            AppConstants.probeErrorLogFileName,
+          ),
+        );
+        final cwdLog = File(
+          p.join(
+            tempDir.path,
+            AppConstants.logsDirectoryName,
+            AppConstants.probeErrorLogFileName,
+          ),
+        );
+        expect(xdgLog.existsSync(), isTrue);
+        expect(xdgLog.readAsStringSync(), contains('stage=xdg_primary'));
+        expect(cwdLog.existsSync(), isFalse);
+
+        // Relative XDG_STATE_HOME is ignored per spec in favor of HOME/.local/state.
+        ProbeService.appendDiagnosticLog(
+          fileName: AppConstants.probeErrorLogFileName,
+          stage: 'home_fallback',
+          fields: const {'file': 'b.flac'},
+          rawOutput: 'ok',
+          maxPreviewChars: 100,
+          environment: {
+            'XDG_STATE_HOME': 'relative/path',
+            'HOME': homeDir.path,
+          },
+          useLinuxXdg: true,
+        );
+        final homeLog = File(
+          p.join(
+            homeDir.path,
+            '.local/state',
+            AppConstants.appName,
+            AppConstants.logsDirectoryName,
+            AppConstants.probeErrorLogFileName,
+          ),
+        );
+        expect(homeLog.existsSync(), isTrue);
+        expect(homeLog.readAsStringSync(), contains('stage=home_fallback'));
+
+        // Without XDG_STATE_HOME or HOME, falls back to cwd/logs.
+        ProbeService.appendDiagnosticLog(
+          fileName: AppConstants.probeErrorLogFileName,
+          stage: 'cwd_fallback',
+          fields: const {'file': 'c.flac'},
+          rawOutput: 'ok',
+          maxPreviewChars: 100,
+          environment: const {},
+          useLinuxXdg: true,
+        );
+        expect(cwdLog.existsSync(), isTrue);
+        expect(cwdLog.readAsStringSync(), contains('stage=cwd_fallback'));
+
+        ProbeService.resetDiagnosticLog(
+          AppConstants.probeErrorLogFileName,
+          environment: xdgEnv,
+          useLinuxXdg: true,
+        );
+        expect(xdgLog.readAsStringSync(), isEmpty);
+        expect(cwdLog.readAsStringSync(), isEmpty);
+      },
+    );
 
     test('rejects invalid and traversal log filenames', () {
       final previousCwd = Directory.current;
