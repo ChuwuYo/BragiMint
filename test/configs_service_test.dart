@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -147,5 +148,110 @@ void main() {
       expect(exeFile.existsSync(), isTrue);
       expect(userFile.existsSync(), isFalse);
     });
+
+    test('flush returns false instead of looping when writes fail', () async {
+      final dir = await Directory.systemTemp.createTemp('configs_fail_');
+      addTearDown(() => dir.delete(recursive: true));
+      // Use directories as file targets so writes deterministically fail on all OSes.
+      final badExe = File(p.join(dir.path, 'exe_dir'));
+      final badUser = File(p.join(dir.path, 'user_dir'));
+      await Directory(badExe.path).create();
+      await Directory(badUser.path).create();
+
+      final store = AppConfigsStore(
+        exeConfigFile: badExe,
+        userConfigFile: badUser,
+        legacyConfigFiles: const [],
+        isSystemLocationOverride: false,
+      );
+      store.scheduleSave(
+        AppConfigs.fromJson({
+          ...AppConfigs.defaults().toJson(),
+          'sidebarExpanded': false,
+        }),
+      );
+
+      final result = await store.flush();
+      expect(result, isFalse);
+    });
+
+    test(
+      'flush persists debounced settings immediately and atomically',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('configs_flush_');
+        addTearDown(() => dir.delete(recursive: true));
+        final exeFile = File(p.join(dir.path, 'exe.json'));
+        final userFile = File(p.join(dir.path, 'user.json'));
+        await exeFile.writeAsString(jsonEncode(AppConfigs.defaults().toJson()));
+        final updated = AppConfigs.fromJson({
+          ...AppConfigs.defaults().toJson(),
+          'sidebarExpanded': false,
+          'autoCheckUpdates': false,
+        });
+
+        final store = AppConfigsStore(
+          exeConfigFile: exeFile,
+          userConfigFile: userFile,
+          legacyConfigFiles: const [],
+          isSystemLocationOverride: false,
+        );
+
+        store.scheduleSave(updated);
+        expect(await store.load(), AppConfigs.defaults());
+
+        expect(await store.flush(), isTrue);
+        expect(exeFile.existsSync(), isTrue);
+        expect(await store.load(), updated);
+        expect(dir.listSync().map((e) => p.basename(e.path)).toList(), [
+          'exe.json',
+        ]);
+      },
+    );
+
+    test(
+      'flush waits for concurrent scheduleSave queued during in-flight write',
+      () async {
+        final firstWrite = Completer<bool>();
+        final secondWrite = Completer<bool>();
+        final written = <String>[];
+        final dir = await Directory.systemTemp.createTemp('configs_conc_');
+        addTearDown(() => dir.delete(recursive: true));
+
+        final store = AppConfigsStore(
+          exeConfigFile: File(p.join(dir.path, 'exe.json')),
+          userConfigFile: File(p.join(dir.path, 'user.json')),
+          legacyConfigFiles: const [],
+          isSystemLocationOverride: false,
+          writeOverride: (file, content) {
+            written.add(content);
+            return written.length == 1 ? firstWrite.future : secondWrite.future;
+          },
+        );
+
+        final firstConfig = AppConfigs.fromJson({
+          ...AppConfigs.defaults().toJson(),
+          'sidebarExpanded': false,
+        });
+        final secondConfig = AppConfigs.fromJson({
+          ...AppConfigs.defaults().toJson(),
+          'sidebarExpanded': false,
+          'autoCheckUpdates': false,
+        });
+
+        store.scheduleSave(firstConfig);
+        final flushFuture = store.flush();
+        await Future<void>.delayed(Duration.zero);
+        expect(written, hasLength(1));
+
+        store.scheduleSave(secondConfig);
+        firstWrite.complete(true);
+        await Future<void>.delayed(Duration.zero);
+        expect(written, hasLength(2));
+        expect(jsonDecode(written.last)['autoCheckUpdates'], isFalse);
+
+        secondWrite.complete(true);
+        expect(await flushFuture, isTrue);
+      },
+    );
   });
 }

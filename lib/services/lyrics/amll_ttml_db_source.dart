@@ -370,7 +370,8 @@ class AmllTtmlDbSource extends HttpLyricsSource {
         BoundedFetchFailure.timeout => throw TimeoutException(
           'AMLL-TTML-DB index request timed out',
         ),
-        BoundedFetchFailure.streamError => throw HttpException(
+        BoundedFetchFailure.streamError ||
+        BoundedFetchFailure.cancelled => throw HttpException(
           'AMLL-TTML-DB index stream failed',
           uri: initialUri,
         ),

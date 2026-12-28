@@ -13,6 +13,7 @@ import 'package:bragimint/providers/lyrics_provider.dart';
 import 'package:bragimint/providers/navigation_provider.dart';
 import 'package:bragimint/providers/theme_provider.dart';
 import 'package:bragimint/providers/transcode_provider.dart';
+import 'package:bragimint/providers/update_provider.dart';
 import 'package:bragimint/services/metadata_service.dart';
 import 'package:bragimint/services/probe_service.dart';
 import 'package:bragimint/services/transcode_command_builder.dart';
@@ -141,6 +142,7 @@ void main() {
     final lyrics = LyricsProvider();
     final locale = LocaleController();
     final theme = ThemeController();
+    final update = UpdateProvider();
     Directory? tempDir;
     addTearDown(() async {
       nav.dispose();
@@ -149,6 +151,7 @@ void main() {
       lyrics.dispose();
       locale.dispose();
       theme.dispose();
+      update.dispose();
       if (tempDir != null && await tempDir!.exists()) {
         await tempDir!.delete(recursive: true);
       }
@@ -173,6 +176,7 @@ void main() {
           ChangeNotifierProvider.value(value: lyrics),
           ChangeNotifierProvider.value(value: locale),
           ChangeNotifierProvider.value(value: theme),
+          ChangeNotifierProvider.value(value: update),
         ],
         child: const MaterialApp(
           locale: Locale('zh'),

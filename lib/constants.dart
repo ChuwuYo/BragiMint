@@ -77,7 +77,7 @@ class AppConstants {
   static const double lyricMinTitleMatchScore = 0.30;
   static const double lyricHighConfidenceMatchScore = 0.85;
   static const String appUserAgent =
-      '$appName/$appVersion (https://github.com/ChuwuYo/BragiMint)';
+      '$appName/$appVersion (https://github.com/$githubRepositoryOwner/$githubRepositoryName)';
   static const String lrclibUserAgent = appUserAgent;
   static const String lrcApiJsonEndpoint = 'https://api.lrc.cx/jsonapi';
   static const String kuwoDecryptKey = 'yeelion';
@@ -186,7 +186,8 @@ class AppConstants {
   static const Duration metadataRequestTimeout = Duration(seconds: 10);
   static const Duration metadataCoverDownloadTimeout = Duration(seconds: 12);
   static const int metadataCoverMaxBytes = 15 * 1024 * 1024;
-  static const int metadataCoverMaxRedirects = 5;
+  static const int httpMaxRedirects = 5;
+  static const int metadataCoverMaxRedirects = httpMaxRedirects;
   static const int metadataCoverCacheMaxEntries = 12;
   static const int metadataCoverCacheMaxTotalBytes = 24 * 1024 * 1024;
   static const int metadataCoverNotFoundCacheMaxEntries = 64;
@@ -634,6 +635,53 @@ class AppConstants {
   ];
   static const String appName = 'BragiMint';
   static const String appVersion = '0.3.3';
+
+  /// 应用更新相关常量
+  static const String githubRepositoryOwner = 'ChuwuYo';
+  static const String githubRepositoryName = 'BragiMint';
+  static const String githubLatestReleaseApiUrl =
+      'https://api.github.com/repos/$githubRepositoryOwner/$githubRepositoryName/releases/latest';
+  static const String githubReleasesLatestPageUrl =
+      'https://github.com/$githubRepositoryOwner/$githubRepositoryName/releases/latest';
+  static const String githubApiAcceptHeader = 'application/vnd.github+json';
+  static const String githubApiVersionHeader = '2022-11-28';
+  static const List<String> trustedUpdateDownloadHostSuffixes = [
+    'github.com',
+    'githubusercontent.com',
+  ];
+  static const bool defaultAutoCheckUpdates = true;
+  static const Duration updateAutoCheckInterval = Duration(hours: 24);
+  static const Duration updateStartupCheckDelay = Duration(seconds: 4);
+  static const Duration updateApiTimeout = Duration(seconds: 12);
+  static const Duration updateDownloadTimeout = Duration(minutes: 10);
+  static const int updateApiMaxBytes = 2 * 1024 * 1024;
+  static const int updateAssetMaxBytes = 256 * 1024 * 1024;
+  static const int updateMaxRedirects = httpMaxRedirects;
+  static const Duration updateProgressNotifyInterval = Duration(
+    milliseconds: 100,
+  );
+  static const double updateProgressNotifyMinDelta = 0.01;
+  static const double updateNotesInlineMaxHeight = 180.0;
+  static const double sidebarBadgeSize = 6.0;
+  static const String monospaceFontFamily = 'monospace';
+  static const String updateAssetPlatformWindowsX64 = 'windows-x64';
+  static const String updateAssetPlatformLinuxX64 = 'linux-x64';
+  static const String updateCacheFolderName = 'updates';
+  static const String updatePartFileSuffix = '.part';
+  static const String updateAppImageStagingSuffix = '.download';
+  static const String windowsInstallerRelaunchArg = '/RELAUNCH=1';
+  static const List<String> windowsInstallerSilentArgs = [
+    '/SP-',
+    '/SILENT',
+    '/NORESTART',
+    '/CLOSEAPPLICATIONS',
+    windowsInstallerRelaunchArg,
+  ];
+  static const String updateWindowsInstallerAssetSuffix = '-setup.exe';
+  static const String updateWindowsPortableAssetSuffix = '.zip';
+  static const String updateLinuxDebAssetSuffix = '.deb';
+  static const String updateLinuxAppImageAssetSuffix = '.AppImage';
+  static const String updateLinuxTarGzAssetSuffix = '.tar.gz';
 
   /// UI 尺寸常量
   static const double defaultMenuWidth = 260.0;

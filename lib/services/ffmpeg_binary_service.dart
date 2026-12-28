@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 
 import '../constants.dart';
+import 'platform_launcher.dart';
 import 'platform_paths.dart';
 import 'process_utils.dart';
 
@@ -272,23 +273,11 @@ class FfmpegBinaryService {
     );
   }
 
-  Future<bool> openDownloadPage() async {
+  Future<bool> openDownloadPage() {
     final url = Platform.isWindows
         ? AppConstants.ffmpegWindowsDownloadUrl
         : AppConstants.ffmpegOfficialDownloadUrl;
-    try {
-      final ProcessResult result;
-      if (Platform.isWindows) {
-        result = await Process.run('cmd', ['/c', 'start', '', url]);
-      } else if (Platform.isMacOS) {
-        result = await Process.run('open', [url]);
-      } else {
-        result = await Process.run('xdg-open', [url]);
-      }
-      return result.exitCode == 0;
-    } on Exception {
-      return false;
-    }
+    return PlatformLauncher.openExternalUrl(Uri.parse(url));
   }
 
   @visibleForTesting
@@ -393,15 +382,7 @@ class FfmpegBinaryService {
       );
       final folderPath = await resolveWritableBinaryFolder(candidates);
       if (folderPath == null) return false;
-
-      if (Platform.isWindows) {
-        final result = await Process.run('explorer', [folderPath]);
-        // Explorer commonly returns exit code 1 even on success.
-        return result.exitCode == 0 || result.exitCode == 1;
-      }
-      final opener = Platform.isMacOS ? 'open' : 'xdg-open';
-      final result = await Process.run(opener, [folderPath]);
-      return result.exitCode == 0;
+      return PlatformLauncher.openInFileManager(folderPath);
     } on Exception {
       return false;
     }

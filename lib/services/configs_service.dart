@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 import '../models/app_configs.dart';
 import '../constants.dart';
+import 'file_service.dart';
 import 'platform_paths.dart';
 
 class AppConfigsStore {
@@ -14,11 +15,14 @@ class AppConfigsStore {
     @visibleForTesting File? exeConfigFile,
     @visibleForTesting File? userConfigFile,
     @visibleForTesting bool? isSystemLocationOverride,
+    @visibleForTesting
+    Future<bool> Function(File file, String content)? writeOverride,
   }) : _currentConfigFiles = currentConfigFiles,
        _legacyConfigFiles = legacyConfigFiles,
        _exeConfigFile = exeConfigFile,
        _userConfigFile = userConfigFile,
-       _isSystemLocationOverride = isSystemLocationOverride;
+       _isSystemLocationOverride = isSystemLocationOverride,
+       _writeOverride = writeOverride;
 
   static const _fileName = AppConstants.settingsFileName;
   final List<File>? _currentConfigFiles;
@@ -26,9 +30,11 @@ class AppConfigsStore {
   final File? _exeConfigFile;
   final File? _userConfigFile;
   final bool? _isSystemLocationOverride;
+  final Future<bool> Function(File file, String content)? _writeOverride;
   AppConfigs? _lastQueued;
   AppConfigs? _lastSaved;
   Timer? _debounce;
+  Future<bool>? _inFlightSave;
 
   void setBaseline(AppConfigs settings) {
     _lastQueued = settings;
@@ -90,12 +96,57 @@ class AppConfigsStore {
     if (_lastSaved == settings && _lastQueued == settings) return;
     _lastQueued = settings;
     _debounce?.cancel();
-    _debounce = Timer(AppConstants.settingsSaveDebounce, () async {
-      final toSave = _lastQueued;
-      if (toSave == null || _lastSaved == toSave) return;
-      final saved = await _save(toSave);
-      if (saved) _lastSaved = toSave;
+    _debounce = Timer(AppConstants.settingsSaveDebounce, () {
+      unawaited(_runQueuedSave());
     });
+  }
+
+  /// Cancels any pending debounce timer and waits until the latest queued
+  /// settings snapshot is written to disk.
+  ///
+  /// Returns `false` if a write fails so shutdown paths never retry forever.
+  Future<bool> flush() async {
+    while (true) {
+      _debounce?.cancel();
+      _debounce = null;
+      final inFlight = _inFlightSave;
+      if (inFlight != null) {
+        final saved = await inFlight;
+        if (!saved && _lastQueued != null && _lastSaved != _lastQueued) {
+          return false;
+        }
+        continue;
+      }
+      final toSave = _lastQueued;
+      if (toSave == null || _lastSaved == toSave) return true;
+      final saved = await _runQueuedSave();
+      if (!saved) return false;
+    }
+  }
+
+  Future<bool> _runQueuedSave() async {
+    final existing = _inFlightSave;
+    if (existing != null) return existing;
+    final toSave = _lastQueued;
+    if (toSave == null || _lastSaved == toSave) return true;
+    final future = _save(toSave);
+    _inFlightSave = future;
+    var saved = false;
+    try {
+      saved = await future;
+      if (saved) _lastSaved = toSave;
+      return saved;
+    } finally {
+      if (identical(_inFlightSave, future)) {
+        _inFlightSave = null;
+      }
+      if (saved && _lastQueued != null && _lastSaved != _lastQueued) {
+        _debounce?.cancel();
+        _debounce = Timer(AppConstants.settingsSaveDebounce, () {
+          unawaited(_runQueuedSave());
+        });
+      }
+    }
   }
 
   Future<AppConfigs?> _tryRead(File file) async {
@@ -138,12 +189,28 @@ class AppConfigsStore {
     return _tryWrite(exeFile, content);
   }
 
+  static int _tempFileCounter = 0;
+
   Future<bool> _tryWrite(File file, String content) async {
+    final override = _writeOverride;
+    if (override != null) return override(file, content);
+    File? tempFile;
     try {
       await file.parent.create(recursive: true);
-      await file.writeAsString(content);
+      final id =
+          '${pid}_${DateTime.now().microsecondsSinceEpoch}_${_tempFileCounter++}';
+      tempFile = File('${file.path}.tmp.$id');
+      await tempFile.writeAsString(content, flush: true);
+      await FileService.replaceFileAtomically(tempFile.path, file.path);
       return true;
     } catch (_) {
+      if (tempFile != null) {
+        try {
+          if (await tempFile.exists()) await tempFile.delete();
+        } on FileSystemException {
+          // Best-effort cleanup.
+        }
+      }
       return false;
     }
   }

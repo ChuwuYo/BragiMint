@@ -1498,4 +1498,209 @@ class AppLocalizationsEn extends AppLocalizations {
   String coverPartialSaveWarning(String error) {
     return 'Audio tags saved, but external cover update failed: $error';
   }
+
+  @override
+  String get updateSectionTitle => 'Software updates';
+
+  @override
+  String get updateSectionHelp =>
+      'Checks GitHub Releases for new stable versions. BragiMint never installs updates automatically without your confirmation.';
+
+  @override
+  String get updateAutoCheckLabel => 'Check automatically on startup';
+
+  @override
+  String get updateAutoCheckHelp =>
+      'Silently checks at most once every 24 hours when enabled.';
+
+  @override
+  String updateCurrentVersion(String version) {
+    return 'Current version: $version';
+  }
+
+  @override
+  String get updateCheckNow => 'Check for updates';
+
+  @override
+  String get updateChecking => 'Checking...';
+
+  @override
+  String get updateUpToDate => 'You are up to date';
+
+  @override
+  String updateAvailableLabel(String version) {
+    return 'Update available: $version';
+  }
+
+  @override
+  String updateLastChecked(String time) {
+    return 'Last checked: $time';
+  }
+
+  @override
+  String updateSkippedBadge(String version) {
+    return 'Skipped: $version';
+  }
+
+  @override
+  String get updateRestoreSkipped => 'Show again';
+
+  @override
+  String updateVersionTransition(String current, String latest) {
+    return '$current → $latest';
+  }
+
+  @override
+  String get updateNotesTitle => 'Release notes';
+
+  @override
+  String get updateNoNotes => 'No release notes provided.';
+
+  @override
+  String get updateNoCompatibleAsset =>
+      'No matching package was found for this platform. Open the release page to download manually.';
+
+  @override
+  String updateAssetMeta(String fileName, String size) {
+    return 'Package: $fileName ($size)';
+  }
+
+  @override
+  String get updateChecksumVerified => 'SHA-256 checksum available';
+
+  @override
+  String get updateChecksumUnavailable =>
+      'Checksum unavailable from GitHub API. Open the release page to verify manually.';
+
+  @override
+  String get updateDownloadAndInstall => 'Download & install';
+
+  @override
+  String get updateDownloadAndUpdate => 'Download & update';
+
+  @override
+  String get updateDownloadPackage => 'Download package';
+
+  @override
+  String updateDownloadingProgress(String received, String total) {
+    return 'Downloading... $received / $total';
+  }
+
+  @override
+  String get updateVerifying => 'Verifying SHA-256 checksum...';
+
+  @override
+  String get updateInstallingWindows => 'Launching installer...';
+
+  @override
+  String get updateInstallingAppImage => 'Replacing AppImage...';
+
+  @override
+  String get updateReadyToRestart =>
+      'Update installed. Restart BragiMint to use the new version.';
+
+  @override
+  String get updateRestartNow => 'Restart now';
+
+  @override
+  String updateDownloadedPortable(String path) {
+    return 'Package saved to $path. Extract and replace the existing files to finish updating.';
+  }
+
+  @override
+  String get updateDownloadedDeb =>
+      'Package downloaded. Run this command in a terminal to install:';
+
+  @override
+  String updateDownloadedAppImageManual(String path) {
+    return 'AppImage saved to $path because the current directory is read-only. Grant execute permission (chmod +x) and replace the existing file to finish updating.';
+  }
+
+  @override
+  String get updateCopyCommand => 'Copy command';
+
+  @override
+  String get updateCommandCopied => 'Install command copied';
+
+  @override
+  String get updateOpenFolder => 'Open folder';
+
+  @override
+  String get updateOpenFolderFailed => 'Failed to open the download folder.';
+
+  @override
+  String get updateOpenLinkFailed => 'Failed to open the release page.';
+
+  @override
+  String get updateOpenReleasePage => 'Open release page';
+
+  @override
+  String get updateSkipVersion => 'Skip this version';
+
+  @override
+  String get updateDownloadCancelled => 'Download cancelled';
+
+  @override
+  String get updateChannelWindowsInstaller => 'Windows installer';
+
+  @override
+  String get updateChannelWindowsPortable => 'Windows portable';
+
+  @override
+  String get updateChannelLinuxDeb => 'Linux .deb';
+
+  @override
+  String get updateChannelLinuxAppImage => 'Linux AppImage';
+
+  @override
+  String get updateChannelLinuxTarGz => 'Linux tar.gz';
+
+  @override
+  String get updateChannelUnsupported => 'Unsupported platform';
+
+  @override
+  String get updateErrorNetwork =>
+      'Failed to reach GitHub. Check your network connection and try again.';
+
+  @override
+  String get updateErrorRateLimited =>
+      'GitHub API rate limit reached. Please try again later or open the release page.';
+
+  @override
+  String get updateErrorInvalidResponse =>
+      'Received unexpected release metadata from GitHub.';
+
+  @override
+  String get updateErrorUnsafeUrl => 'Blocked an untrusted download URL.';
+
+  @override
+  String get updateErrorTooManyRedirects =>
+      'Too many redirects while downloading the update.';
+
+  @override
+  String get updateErrorTooLarge =>
+      'Update file exceeded the maximum allowed size.';
+
+  @override
+  String get updateErrorTimeout => 'The request timed out. Please try again.';
+
+  @override
+  String get updateErrorChecksumMissing =>
+      'SHA-256 checksum is missing, so automatic installation was blocked.';
+
+  @override
+  String get updateErrorChecksumMismatch =>
+      'SHA-256 verification failed. The downloaded file was deleted.';
+
+  @override
+  String get updateErrorFileSystem =>
+      'Failed to write update files. Check folder permissions.';
+
+  @override
+  String get updateErrorLaunchFailed =>
+      'Failed to start the updater or new binary. Try opening the downloaded file manually.';
+
+  @override
+  String get updateErrorBusyTasks =>
+      'Finish or cancel ongoing audio, lyrics, or transcode tasks before installing or restarting.';
 }

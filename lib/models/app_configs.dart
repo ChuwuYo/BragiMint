@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../constants.dart';
+import 'app_update_info.dart';
 
 class AppConfigs {
   static const int currentSchemaVersion = 1;
@@ -53,6 +54,9 @@ class AppConfigs {
   final LyricItemFilter lyricFilter;
   final String lyricSortCriteria;
   final bool lyricSortAscending;
+  final bool autoCheckUpdates;
+  final String? lastUpdateCheckAt;
+  final String? skippedUpdateVersion;
 
   const AppConfigs({
     this.schemaVersion = currentSchemaVersion,
@@ -105,6 +109,9 @@ class AppConfigs {
     this.lyricFilter = AppConstants.defaultLyricItemFilter,
     this.lyricSortCriteria = AppConstants.defaultLyricSortCriteria,
     this.lyricSortAscending = AppConstants.defaultSortAscending,
+    this.autoCheckUpdates = AppConstants.defaultAutoCheckUpdates,
+    this.lastUpdateCheckAt,
+    this.skippedUpdateVersion,
   });
 
   static int _parseSchemaVersion(Object? raw) =>
@@ -337,6 +344,12 @@ class AppConfigs {
         json['lyricSortAscending'],
         AppConstants.defaultSortAscending,
       ),
+      autoCheckUpdates: _parseBool(
+        json['autoCheckUpdates'],
+        AppConstants.defaultAutoCheckUpdates,
+      ),
+      lastUpdateCheckAt: _parseIsoTimestamp(json['lastUpdateCheckAt']),
+      skippedUpdateVersion: _parseOptionalVersion(json['skippedUpdateVersion']),
     );
   }
 
@@ -390,6 +403,9 @@ class AppConfigs {
     'lyricFilter': lyricFilter.name,
     'lyricSortCriteria': lyricSortCriteria,
     'lyricSortAscending': lyricSortAscending,
+    'autoCheckUpdates': autoCheckUpdates,
+    'lastUpdateCheckAt': lastUpdateCheckAt,
+    'skippedUpdateVersion': skippedUpdateVersion,
   };
 
   static bool _parseBool(Object? raw, bool fallback) =>
@@ -402,6 +418,18 @@ class AppConfigs {
     if (raw is! String) return null;
     final trimmed = raw.trim();
     return trimmed.isEmpty ? null : trimmed;
+  }
+
+  static String? _parseIsoTimestamp(Object? raw) {
+    final trimmed = _parseOptionalPath(raw);
+    if (trimmed == null) return null;
+    return DateTime.tryParse(trimmed)?.toUtc().toIso8601String();
+  }
+
+  static String? _parseOptionalVersion(Object? raw) {
+    final trimmed = _parseOptionalPath(raw);
+    if (trimmed == null) return null;
+    return AppVersion.tryParse(trimmed)?.normalized;
   }
 
   /// 非空字符串视为自定义字体，否则回退到内置默认字体（null）。
@@ -542,7 +570,10 @@ class AppConfigs {
         listEquals(other.lyricEnabledSources, lyricEnabledSources) &&
         other.lyricFilter == lyricFilter &&
         other.lyricSortCriteria == lyricSortCriteria &&
-        other.lyricSortAscending == lyricSortAscending;
+        other.lyricSortAscending == lyricSortAscending &&
+        other.autoCheckUpdates == autoCheckUpdates &&
+        other.lastUpdateCheckAt == lastUpdateCheckAt &&
+        other.skippedUpdateVersion == skippedUpdateVersion;
   }
 
   @override
@@ -594,5 +625,8 @@ class AppConfigs {
     lyricFilter,
     lyricSortCriteria,
     lyricSortAscending,
+    autoCheckUpdates,
+    lastUpdateCheckAt,
+    skippedUpdateVersion,
   ]);
 }

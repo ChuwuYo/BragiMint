@@ -5,6 +5,7 @@ import '../constants.dart';
 import '../l10n/app_localizations.dart';
 import 'ffmpeg_binary_service.dart';
 import 'lyrics/lyrics_io_service.dart';
+import 'update_service.dart';
 
 /// Converts internal errors and structured keys into safe localized UI text.
 class ErrorMessageMapper {
@@ -32,6 +33,25 @@ class ErrorMessageMapper {
       l10n.transcodeCustomFfmpegInvalid,
     FfmpegBinaryErrorKind.customFfprobeInvalid =>
       l10n.transcodeCustomFfprobeInvalid,
+  };
+
+  static String formatUpdateError(
+    AppLocalizations l10n,
+    UpdateErrorKind kind,
+  ) => switch (kind) {
+    UpdateErrorKind.network => l10n.updateErrorNetwork,
+    UpdateErrorKind.rateLimited => l10n.updateErrorRateLimited,
+    UpdateErrorKind.invalidResponse => l10n.updateErrorInvalidResponse,
+    UpdateErrorKind.unsafeUrl => l10n.updateErrorUnsafeUrl,
+    UpdateErrorKind.tooManyRedirects => l10n.updateErrorTooManyRedirects,
+    UpdateErrorKind.tooLarge => l10n.updateErrorTooLarge,
+    UpdateErrorKind.timeout => l10n.updateErrorTimeout,
+    UpdateErrorKind.checksumMissing => l10n.updateErrorChecksumMissing,
+    UpdateErrorKind.checksumMismatch => l10n.updateErrorChecksumMismatch,
+    UpdateErrorKind.fileSystem => l10n.updateErrorFileSystem,
+    UpdateErrorKind.launchFailed => l10n.updateErrorLaunchFailed,
+    UpdateErrorKind.busyTasks => l10n.updateErrorBusyTasks,
+    UpdateErrorKind.cancelled => l10n.updateDownloadCancelled,
   };
 
   static String formatBinaryRefreshMessage(
