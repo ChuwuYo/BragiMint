@@ -534,6 +534,33 @@ void main() {
           ),
         );
         expect(longerA, closeTo(longerB, 1e-12));
+
+        // When two assignments share exact cardinality and raw fuzzy sum,
+        // prefer the one with more pairs clearing the 0.85 penalty threshold.
+        const tieQuery = LyricSearchQuery(
+          title: 'Duet',
+          artists: ['Extra', 'Aster (Birch)', 'Aster', 'Carolina', 'Carolena'],
+        );
+        final tieA = LyricsMatcher.score(
+          tieQuery,
+          candidate(
+            title: 'Duet',
+            artists: ['Aster', 'Birch', 'Caroline', 'Caroxine'],
+            album: '',
+            durationMs: null,
+          ),
+        );
+        final tieB = LyricsMatcher.score(
+          tieQuery,
+          candidate(
+            title: 'Duet',
+            artists: ['Aster', 'Birch', 'Caroxine', 'Caroline'],
+            album: '',
+            durationMs: null,
+          ),
+        );
+        expect(tieA, closeTo(tieB, 1e-12));
+        expect(tieA, greaterThan(0.85));
       },
     );
   });

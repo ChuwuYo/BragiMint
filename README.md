@@ -79,7 +79,7 @@ Linux x64 packages are published on the [rolling nightly pre-release](https://gi
 *   **`.AppImage`**: `chmod +x BragiMint-linux-x64-nightly.AppImage` and run (requires `libfuse2`, or `libfuse2t64` on Ubuntu 24.04+; fallback: `--appimage-extract-and-run`)
 *   **`.tar.gz`**: extract and run `BragiMint/bragimint`
 
-FFmpeg is **not bundled** on either Windows or Linux, and is only required for transcoding. On Linux, install `ffmpeg` via your package manager (for example `sudo apt install ffmpeg`), or place `ffmpeg` and `ffprobe` in the FFmpeg folder / configure custom paths in Settings.
+FFmpeg is **not bundled** on either Windows or Linux. It is required for transcoding and cover compression (on Linux, all cover compression requires FFmpeg; on Windows, only WebP cover compression uses it). On Linux, install `ffmpeg` via your package manager (for example `sudo apt install ffmpeg`), or place `ffmpeg` and `ffprobe` in the FFmpeg folder / configure custom paths in Settings.
 
 Optional runtime packages: `fontconfig` (for listing system fonts) and `libc-gconv-modules-extra` (for decoding legacy GB18030/GBK lyrics via `iconv`).
 

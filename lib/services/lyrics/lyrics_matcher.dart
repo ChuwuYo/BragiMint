@@ -400,8 +400,10 @@ class LyricsMatcher {
     double matches;
     if (hasAmbiguousExact) {
       // Guarantee maximum exact cardinality while breaking ties by the best
-      // remaining fuzzy contribution so candidate order cannot skew scores.
+      // remaining fuzzy contribution, preferring pairs that clear the 0.85
+      // extra-artist penalty threshold so candidate order cannot skew scores.
       final exactWeight = 2.0 * queryArtists.length + 2.0;
+      const thresholdTieBreak = 1e-7;
       final exactLookup = List<List<bool>>.generate(
         queryArtists.length,
         (q) => List<bool>.filled(candidateArtists.length, false),
@@ -418,7 +420,7 @@ class LyricsMatcher {
           if (exactLookup[q][c]) return exactWeight;
           final s = maxArtistPairSimilarity(q, c);
           pairSims[q][c] = s;
-          return s;
+          return s >= 0.85 ? s + thresholdTieBreak : s;
         });
       });
       final assignment = _maxWeightAssignment(weights);

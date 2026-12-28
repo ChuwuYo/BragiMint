@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../constants.dart';
 import '../models/audio_probe_info.dart';
 import '../models/transcode_decision.dart';
@@ -679,8 +681,12 @@ class TranscodeTaskQueue {
     return IoTranscodeProcessHandle(process);
   }
 
-  static void resetTranscodeErrorLog() =>
-      ProbeService.resetDiagnosticLog(AppConstants.transcodeErrorLogFileName);
+  static void resetTranscodeErrorLog({@visibleForTesting bool? useLinuxXdg}) =>
+      ProbeService.resetDiagnosticLog(
+        AppConstants.transcodeErrorLogFileName,
+        // ignore: invalid_use_of_visible_for_testing_member
+        useLinuxXdg: useLinuxXdg,
+      );
 
   static void _appendTranscodeErrorLog({
     required TranscodeItem item,

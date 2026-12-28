@@ -247,7 +247,10 @@ void main() {
       );
       expect(logFile.existsSync(), isFalse);
       // Resetting a missing file is a silent no-op.
-      ProbeService.resetDiagnosticLog(AppConstants.probeErrorLogFileName);
+      ProbeService.resetDiagnosticLog(
+        AppConstants.probeErrorLogFileName,
+        useLinuxXdg: false,
+      );
 
       final longOutput = 'x' * 4010;
       ProbeService.appendDiagnosticLog(
@@ -312,10 +315,13 @@ void main() {
         ),
       );
 
-      TranscodeTaskQueue.resetTranscodeErrorLog();
+      TranscodeTaskQueue.resetTranscodeErrorLog(useLinuxXdg: false);
       expect(transcodeLog.readAsStringSync(), isEmpty);
 
-      ProbeService.resetDiagnosticLog(AppConstants.probeErrorLogFileName);
+      ProbeService.resetDiagnosticLog(
+        AppConstants.probeErrorLogFileName,
+        useLinuxXdg: false,
+      );
       expect(logFile.readAsStringSync(), isEmpty);
     });
 

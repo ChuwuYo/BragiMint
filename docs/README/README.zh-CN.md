@@ -79,7 +79,7 @@ Linux x64 安装包发布在 [rolling nightly 预发布版](https://github.com/C
 *   **`.AppImage`**：`chmod +x BragiMint-linux-x64-nightly.AppImage` 后直接运行（需要 `libfuse2`，Ubuntu 24.04+ 为 `libfuse2t64`；备选参数：`--appimage-extract-and-run`）
 *   **`.tar.gz`**：解压后运行 `BragiMint/bragimint`
 
-Windows 与 Linux 发行包均**不内置** FFmpeg（仅音频转码功能需要）。Linux 上请通过包管理器安装 `ffmpeg`（如 `sudo apt install ffmpeg`），或将 `ffmpeg` 与 `ffprobe` 放入 FFmpeg 文件夹并在设置中手动指定路径。
+Windows 与 Linux 发行包均**不内置** FFmpeg。音频转码与封面压缩需要 FFmpeg（Linux 上所有封面压缩均依赖 FFmpeg；Windows 上仅 WebP 封面压缩会调用 FFmpeg）。Linux 上请通过包管理器安装 `ffmpeg`（如 `sudo apt install ffmpeg`），或将 `ffmpeg` 与 `ffprobe` 放入 FFmpeg 文件夹并在设置中手动指定路径。
 
 可选运行依赖：`fontconfig`（枚举系统字体）、`libc-gconv-modules-extra`（通过 `iconv` 解码 GB18030/GBK 歌词）。
 

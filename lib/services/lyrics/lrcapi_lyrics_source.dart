@@ -22,12 +22,8 @@ class LrcApiLyricsSource extends HttpLyricsSource {
     caseSensitive: false,
   );
   static final RegExp _xmlComment = RegExp(r'<!--[\s\S]*?-->');
-  static final RegExp _ttmlRootTag = RegExp(
-    r'''<\s*(?:[a-z0-9_-]+:)?tt\b((?:"[^"]*"|'[^']*'|[^>"'])*)>''',
-    caseSensitive: false,
-  );
-  static final RegExp _untimedTtmlAttr = RegExp(
-    r'''(?:^|\s)itunes:timing\s*=\s*(?:"\s*none\s*"|'\s*none\s*')(?=\s|/|$)''',
+  static final RegExp _ttmlRootOpen = RegExp(
+    r'<\s*(?:[a-z0-9_-]+:)?tt\b',
     caseSensitive: false,
   );
   static final RegExp _plainTextPrefix = RegExp(
@@ -168,9 +164,76 @@ class LrcApiLyricsSource extends HttpLyricsSource {
   }
 
   static bool _isUntimedTtml(String withoutComments) {
-    final root = _ttmlRootTag.firstMatch(withoutComments);
-    return root != null && _untimedTtmlAttr.hasMatch(root.group(1)!);
+    final open = _ttmlRootOpen.firstMatch(withoutComments);
+    if (open == null) return false;
+    var i = open.end;
+    final len = withoutComments.length;
+    while (i < len) {
+      while (i < len && _isXmlWhitespace(withoutComments.codeUnitAt(i))) {
+        i++;
+      }
+      if (i >= len) return false;
+      final ch = withoutComments.codeUnitAt(i);
+      if (ch == 0x3E /* > */ || ch == 0x2F /* / */ ) return false;
+
+      final nameStart = i;
+      while (i < len) {
+        final c = withoutComments.codeUnitAt(i);
+        if (_isXmlWhitespace(c) ||
+            c == 0x3D /* = */ ||
+            c == 0x3E /* > */ ||
+            c == 0x2F /* / */ ) {
+          break;
+        }
+        i++;
+      }
+      final name = withoutComments.substring(nameStart, i).toLowerCase();
+      while (i < len && _isXmlWhitespace(withoutComments.codeUnitAt(i))) {
+        i++;
+      }
+      if (i >= len || withoutComments.codeUnitAt(i) != 0x3D /* = */ ) {
+        continue;
+      }
+      i++;
+      while (i < len && _isXmlWhitespace(withoutComments.codeUnitAt(i))) {
+        i++;
+      }
+      if (i >= len) return false;
+
+      String value;
+      final first = withoutComments.codeUnitAt(i);
+      if (first == 0x22 /* " */ || first == 0x27 /* ' */ ) {
+        final valueStart = ++i;
+        while (i < len && withoutComments.codeUnitAt(i) != first) {
+          i++;
+        }
+        if (i >= len) return false;
+        value = withoutComments.substring(valueStart, i);
+        i++;
+      } else {
+        final valueStart = i;
+        while (i < len) {
+          final c = withoutComments.codeUnitAt(i);
+          if (_isXmlWhitespace(c) || c == 0x3E /* > */ || c == 0x2F /* / */ ) {
+            break;
+          }
+          i++;
+        }
+        value = withoutComments.substring(valueStart, i);
+      }
+
+      if (name == 'itunes:timing' && value.trim().toLowerCase() == 'none') {
+        return true;
+      }
+    }
+    return false;
   }
+
+  static bool _isXmlWhitespace(int codeUnit) =>
+      codeUnit == 0x20 ||
+      codeUnit == 0x09 ||
+      codeUnit == 0x0A ||
+      codeUnit == 0x0D;
 
   static bool _hasTimedTtml(String ttml) {
     final withoutComments = ttml.replaceAll(_xmlComment, '');

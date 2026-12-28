@@ -83,9 +83,9 @@ jobs:
           - **SHA-256**:
           ${CHECKSUMS}
 
-          **Windows x64**: download \`${WINDOWS_ARCHIVE}\`, extract it and run \`bragimint.exe\` (portable, no installer). FFmpeg/FFprobe are not bundled; install them on \`PATH\` or place them in the FFmpeg folder for transcoding.
+          **Windows x64**: download \`${WINDOWS_ARCHIVE}\`, extract it and run \`bragimint.exe\` (portable, no installer). FFmpeg/FFprobe are not bundled; install them on \`PATH\` or place them in the FFmpeg folder for transcoding and WebP cover compression.
 
-          **Linux x64** (FFmpeg/FFprobe are not bundled; install \`ffmpeg\` for transcoding):
+          **Linux x64** (FFmpeg/FFprobe are not bundled; install \`ffmpeg\` for transcoding and cover compression):
           - \`BragiMint-linux-x64-nightly.deb\`: \`sudo apt install ./BragiMint-linux-x64-nightly.deb\` (recommends \`ffmpeg\`).
           - \`BragiMint-linux-x64-nightly.AppImage\`: \`chmod +x\` and run (needs \`libfuse2\`, or \`libfuse2t64\` on Ubuntu 24.04+; fallback: \`--appimage-extract-and-run\`).
           - \`BragiMint-linux-x64-nightly.tar.gz\`: extract and run \`BragiMint/bragimint\`.
@@ -94,23 +94,34 @@ jobs:
       - name: Create or update rolling pre-release
         if: steps.gate.outputs.ready == 'true'
         run: |
+          STAGING_TAG="${ROLLING_TAG}-staging-${SHA::7}"
+          draft_created=false
+          promoted=false
+          cleanup() {
+            if [ "$draft_created" = true ] && [ "$promoted" = false ]; then
+              gh release delete "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" --yes || true
+            fi
+          }
+          trap cleanup EXIT
+
+          # Remove any leftover staging draft from a previous failed attempt.
+          gh release delete "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" --yes >/dev/null 2>&1 || true
+
+          # Upload all assets to a draft release first so a partial upload never
+          # leaves the live rolling release with mixed-commit artifacts.
+          gh release create "${STAGING_TAG}" dist/* --repo "${GITHUB_REPOSITORY}" \
+            --target "${SHA}" --draft \
+            --title "Rolling Pre-release (Nightly)" --notes-file release_notes.md \
+            --prerelease
+          draft_created=true
+
+          git tag -f "${ROLLING_TAG}" "${SHA}"
+          git push -f origin "refs/tags/${ROLLING_TAG}"
+
           if gh release view "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload "${ROLLING_TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
-            gh release edit "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" \
-              --title "Rolling Pre-release (Nightly)" --notes-file release_notes.md \
-              --prerelease --latest=false
-            existing_assets="$(gh release view "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name')"
-            while IFS= read -r asset; do
-              [ -z "$asset" ] && continue
-              if [ ! -e "dist/$asset" ]; then
-                gh release delete-asset "${ROLLING_TAG}" "$asset" --repo "${GITHUB_REPOSITORY}" --yes
-              fi
-            done <<< "$existing_assets"
-            git tag -f "${ROLLING_TAG}" "${SHA}"
-            git push -f origin "refs/tags/${ROLLING_TAG}"
-          else
-            gh release create "${ROLLING_TAG}" dist/* --repo "${GITHUB_REPOSITORY}" \
-              --target "${SHA}" \
-              --title "Rolling Pre-release (Nightly)" --notes-file release_notes.md \
-              --prerelease --latest=false
+            gh release delete "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" --yes
           fi
+
+          gh release edit "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" \
+            --tag "${ROLLING_TAG}" --draft=false --prerelease --latest=false
+          promoted=true
