@@ -78,25 +78,22 @@ jobs:
           cat <<EOF > release_notes.md
           ## Rolling Pre-release (Nightly)
 
-          This is an automated rolling build from the \`main\` branch. It may contain unreleased or experimental changes. For stable releases, please see the [latest stable release](https://github.com/${GITHUB_REPOSITORY}/releases/latest).
-
-          - **Commit**: \`${SHORT_SHA}\` — ${COMMIT_MSG}
-          - **Built at**: ${BUILD_TIME}
+          Automated build from \`main\` (\`${SHORT_SHA}\` — ${COMMIT_MSG}, ${BUILD_TIME}). For stable builds, see the [latest release](https://github.com/${GITHUB_REPOSITORY}/releases/latest).
 
           ### Downloads
 
-          | Platform | Package | Notes |
-          | --- | --- | --- |
-          | **Windows x64** | [\`${WINDOWS_INSTALLER}\`](${BASE_URL}/${WINDOWS_INSTALLER}) | Recommended installer (English / Simplified Chinese; per-user default). Unsigned — if SmartScreen warns, click **More info → Run anyway**. |
-          | **Windows x64** | [\`${WINDOWS_ARCHIVE}\`](${BASE_URL}/${WINDOWS_ARCHIVE}) | Portable build; extract and run \`bragimint.exe\`. |
-          | **Linux x64** | [\`BragiMint-linux-x64-nightly.deb\`](${BASE_URL}/BragiMint-linux-x64-nightly.deb) | \`sudo apt install ./BragiMint-linux-x64-nightly.deb\` (recommends \`ffmpeg\`). |
-          | **Linux x64** | [\`BragiMint-linux-x64-nightly.AppImage\`](${BASE_URL}/BragiMint-linux-x64-nightly.AppImage) | \`chmod +x\` and run (needs \`libfuse2\`, or \`libfuse2t64\` on Ubuntu 24.04+; fallback: \`--appimage-extract-and-run\`). |
-          | **Linux x64** | [\`BragiMint-linux-x64-nightly.tar.gz\`](${BASE_URL}/BragiMint-linux-x64-nightly.tar.gz) | Extract and run \`BragiMint/bragimint\`. |
+          | Platform | File |
+          | --- | --- |
+          | Windows x64 | [Installer (\`setup.exe\`)](${BASE_URL}/${WINDOWS_INSTALLER}) · [Portable (\`.zip\`)](${BASE_URL}/${WINDOWS_ARCHIVE}) |
+          | Linux x64 | [\`.deb\`](${BASE_URL}/BragiMint-linux-x64-nightly.deb) · [\`.AppImage\`](${BASE_URL}/BragiMint-linux-x64-nightly.AppImage) · [\`.tar.gz\`](${BASE_URL}/BragiMint-linux-x64-nightly.tar.gz) |
 
-          FFmpeg/FFprobe are **not bundled** on either platform; install them on \`PATH\` or place them in the FFmpeg folder for transcoding and cover compression (Linux: all cover compression; Windows: WebP only).
+          > Unsigned Windows installer; FFmpeg is not bundled. See [README](https://github.com/${GITHUB_REPOSITORY}#download--use) for setup notes.
 
-          ### SHA-256
+          <details>
+          <summary>SHA-256</summary>
+
           ${CHECKSUMS}
+          </details>
           EOF
 
       - name: Create or update rolling pre-release
