@@ -40,6 +40,8 @@ class UpdateProvider extends ChangeNotifier {
   int _downloadedBytes = 0;
   int _totalBytes = 0;
   String? _downloadedFilePath;
+  String? _verifiedInstallerPath;
+  ({String name, int size, String sha256})? _verifiedInstallerKey;
   AppUpdateRelease? _installedAppImageRelease;
   UpdateErrorKind? _errorKind;
   bool _isRestarting = false;
@@ -302,6 +304,40 @@ class UpdateProvider extends ChangeNotifier {
     if (asset == null || isActionBusy) return;
 
     final channel = installChannel;
+    if (channel == InstallChannel.windowsInstaller &&
+        _verifiedInstallerPath != null &&
+        asset.hasSha256 &&
+        _verifiedInstallerKey == _installerCacheKey(asset)) {
+      if (_hasActiveTasks?.call() == true) {
+        _actionState = UpdateActionState.error;
+        _errorKind = UpdateErrorKind.busyTasks;
+        _notifySafely();
+        return;
+      }
+      final cachedPath = _verifiedInstallerPath!;
+      _errorKind = null;
+      _actionState = UpdateActionState.verifying;
+      _notifySafely();
+      final verified = await _service.verifyCachedFileSha256(
+        cachedPath,
+        asset.sha256!,
+      );
+      if (_disposed) return;
+      if (verified == true) {
+        _downloadedFilePath = cachedPath;
+        await _launchVerifiedWindowsInstaller(cachedPath);
+        return;
+      }
+      _clearVerifiedInstaller();
+      if (verified == false) {
+        _downloadedFilePath = null;
+        _actionState = UpdateActionState.error;
+        _errorKind = UpdateErrorKind.checksumMismatch;
+        _notifySafely();
+        return;
+      }
+    }
+
     final appImagePath = channel == InstallChannel.linuxAppImage
         ? _service.currentAppImagePath()
         : null;
@@ -321,6 +357,7 @@ class UpdateProvider extends ChangeNotifier {
     _downloadedBytes = 0;
     _totalBytes = asset.size;
     _downloadedFilePath = null;
+    _clearVerifiedInstaller();
     _installedAppImageRelease = null;
     _actionState = UpdateActionState.downloading;
     if (_status == UpdateCheckStatus.checking) {
@@ -371,31 +408,11 @@ class UpdateProvider extends ChangeNotifier {
       _downloadedFilePath = filePath;
 
       if (channel == InstallChannel.windowsInstaller) {
-        if (_hasActiveTasks?.call() == true) {
-          _actionState = UpdateActionState.error;
-          _errorKind = UpdateErrorKind.busyTasks;
-          _notifySafely();
-          return;
+        if (asset.hasSha256) {
+          _verifiedInstallerPath = filePath;
+          _verifiedInstallerKey = _installerCacheKey(asset);
         }
-        _actionState = UpdateActionState.installing;
-        _notifySafely();
-        final flushed = await (_beforeExit?.call() ?? Future.value(true));
-        if (!flushed) {
-          _actionState = UpdateActionState.error;
-          _errorKind = UpdateErrorKind.fileSystem;
-          _notifySafely();
-          return;
-        }
-        final started = await _service.launcher.launchWindowsInstaller(
-          filePath,
-        );
-        if (!started) {
-          _actionState = UpdateActionState.error;
-          _errorKind = UpdateErrorKind.launchFailed;
-          _notifySafely();
-          return;
-        }
-        _service.launcher.exitApp();
+        await _launchVerifiedWindowsInstaller(filePath);
         return;
       }
 
@@ -516,7 +533,46 @@ class UpdateProvider extends ChangeNotifier {
     }
   }
 
+  ({String name, int size, String sha256}) _installerCacheKey(
+    UpdateAsset asset,
+  ) =>
+      (name: asset.name, size: asset.size, sha256: asset.sha256!.toLowerCase());
+
+  void _clearVerifiedInstaller() {
+    _verifiedInstallerPath = null;
+    _verifiedInstallerKey = null;
+  }
+
+  Future<void> _launchVerifiedWindowsInstaller(String filePath) async {
+    if (_hasActiveTasks?.call() == true) {
+      _actionState = UpdateActionState.error;
+      _errorKind = UpdateErrorKind.busyTasks;
+      _notifySafely();
+      return;
+    }
+    _actionState = UpdateActionState.installing;
+    _notifySafely();
+    final flushed = await (_beforeExit?.call() ?? Future.value(true));
+    if (!flushed) {
+      _actionState = UpdateActionState.error;
+      _errorKind = UpdateErrorKind.fileSystem;
+      _notifySafely();
+      return;
+    }
+    final started = await _service.launcher.launchWindowsInstaller(filePath);
+    if (!started) {
+      _actionState = UpdateActionState.error;
+      _errorKind = UpdateErrorKind.launchFailed;
+      _notifySafely();
+      return;
+    }
+    _service.launcher.exitApp();
+  }
+
   void _setAvailableRelease(AppUpdateRelease? release) {
+    if (_availableRelease?.version != release?.version) {
+      _clearVerifiedInstaller();
+    }
     _availableRelease = release;
     _availableReleaseNotes = release == null
         ? ''

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:bragimint/constants.dart';
@@ -83,6 +84,8 @@ class _FakeUpdateService extends UpdateService {
   Completer<AppUpdateRelease>? pendingFetch;
   bool cancelBeforeReturn = false;
   int fetchCount = 0;
+  int downloadCount = 0;
+  String? downloadedPathOverride;
   bool appliedAppImage = false;
   bool? lastRequireSha256;
   String? lastTargetFileName;
@@ -124,8 +127,14 @@ class _FakeUpdateService extends UpdateService {
     void Function()? onVerifying,
     UpdateCancelToken? cancelToken,
   }) async {
+    downloadCount++;
     lastRequireSha256 = requireSha256;
     lastTargetFileName = targetFileName;
+    if (downloadedPathOverride != null) {
+      onProgress?.call(asset.size, asset.size);
+      onVerifying?.call();
+      return downloadedPathOverride!;
+    }
     if (cancelBeforeReturn) {
       cancelToken?.cancel();
       return '/tmp/${targetFileName ?? asset.name}';
@@ -535,4 +544,111 @@ void main() {
     provider.setSkippedUpdateVersion('0.4.0');
     expect(provider.skippedUpdateVersion, '0.4.0');
   });
+
+  test(
+    'windows installer reuses verified download after busyTasks and detects tampering or deletion',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp('bragimint_reuse_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+      final payload = 'fake-installer-bytes'.codeUnits;
+      final digest = sha256.convert(payload).toString();
+      final installerFile = File(
+        '${tempDir.path}/BragiMint-windows-x64-0.4.0-setup.exe',
+      );
+      await installerFile.writeAsBytes(payload);
+
+      final launcher = _FakeLauncher();
+      var busy = true;
+      final release = AppUpdateRelease(
+        version: AppVersion.tryParse('0.4.0')!,
+        body: 'Notes',
+        htmlUrl: Uri.parse(
+          'https://github.com/ChuwuYo/BragiMint/releases/tag/v0.4.0',
+        ),
+        assets: [
+          UpdateAsset(
+            name: 'BragiMint-windows-x64-0.4.0-setup.exe',
+            downloadUrl: Uri.parse(
+              'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/BragiMint-windows-x64-0.4.0-setup.exe',
+            ),
+            size: payload.length,
+            sha256: digest,
+          ),
+        ],
+      );
+      final service = _FakeUpdateService(
+        channel: InstallChannel.windowsInstaller,
+        launcherFake: launcher,
+        releaseToReturn: release,
+      )..downloadedPathOverride = installerFile.path;
+      final provider = UpdateProvider(
+        service: service,
+        currentVersion: '0.3.3',
+        hasActiveTasks: () => busy,
+      );
+
+      await provider.checkForUpdates(manual: true);
+      await provider.startDownloadAndApply();
+      expect(service.downloadCount, 1);
+      expect(provider.actionState, UpdateActionState.error);
+      expect(provider.errorKind, UpdateErrorKind.busyTasks);
+      expect(launcher.launchedInstaller, isNull);
+
+      // Retry while still busy skips re-download immediately.
+      await provider.startDownloadAndApply();
+      expect(service.downloadCount, 1);
+      expect(provider.errorKind, UpdateErrorKind.busyTasks);
+
+      // Once idle, retry verifies and launches the cached installer.
+      busy = false;
+      await provider.startDownloadAndApply();
+      expect(service.downloadCount, 1);
+      expect(launcher.launchedInstaller, installerFile.path);
+      expect(launcher.exited, isTrue);
+
+      // Fresh provider verifies tampering detection removes the file cleanly.
+      final tamperLauncher = _FakeLauncher();
+      final tamperService = _FakeUpdateService(
+        channel: InstallChannel.windowsInstaller,
+        launcherFake: tamperLauncher,
+        releaseToReturn: release,
+      )..downloadedPathOverride = installerFile.path;
+      busy = true;
+      final tamperProvider = UpdateProvider(
+        service: tamperService,
+        currentVersion: '0.3.3',
+        hasActiveTasks: () => busy,
+      );
+      await tamperProvider.checkForUpdates(manual: true);
+      await tamperProvider.startDownloadAndApply();
+      expect(tamperService.downloadCount, 1);
+      expect(tamperProvider.errorKind, UpdateErrorKind.busyTasks);
+
+      busy = false;
+      await installerFile.writeAsBytes('tampered'.codeUnits);
+      await tamperProvider.startDownloadAndApply();
+      expect(tamperService.downloadCount, 1);
+      expect(tamperProvider.actionState, UpdateActionState.error);
+      expect(tamperProvider.errorKind, UpdateErrorKind.checksumMismatch);
+      expect(await installerFile.exists(), isFalse);
+
+      // Missing cached file clears the cache and falls back to re-downloading.
+      busy = true;
+      await installerFile.writeAsBytes(payload);
+      await tamperProvider.startDownloadAndApply();
+      expect(tamperService.downloadCount, 2);
+      expect(tamperProvider.errorKind, UpdateErrorKind.busyTasks);
+
+      await installerFile.delete();
+      busy = false;
+      await tamperProvider.startDownloadAndApply();
+      expect(tamperService.downloadCount, 3);
+      expect(tamperLauncher.launchedInstaller, installerFile.path);
+      expect(tamperLauncher.exited, isTrue);
+    },
+  );
 }
