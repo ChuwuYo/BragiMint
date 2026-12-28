@@ -13,7 +13,8 @@ param (
     [switch]$PackageZip,
     [string]$ZipPath = "",
     [switch]$PackageInstaller,
-    [string]$InstallerPath = ""
+    [string]$InstallerPath = "",
+    [string]$DisplayVersion = ""
 )
 
 if ($SkipVersionBump -and -not [string]::IsNullOrWhiteSpace($Version)) {
@@ -28,6 +29,11 @@ if (-not $PackageZip -and -not [string]::IsNullOrWhiteSpace($ZipPath)) {
 
 if (-not $PackageInstaller -and -not [string]::IsNullOrWhiteSpace($InstallerPath)) {
     Write-Host "Error: -InstallerPath requires -PackageInstaller" -ForegroundColor Red
+    exit 1
+}
+
+if (-not $PackageInstaller -and -not [string]::IsNullOrWhiteSpace($DisplayVersion)) {
+    Write-Host "Error: -DisplayVersion requires -PackageInstaller" -ForegroundColor Red
     exit 1
 }
 
@@ -241,10 +247,15 @@ if ($LASTEXITCODE -ne 0) {
             Remove-Item -Path $resolvedTargetInstaller -Force -ErrorAction Stop
         }
 
+        $installerDisplayVersion = if ([string]::IsNullOrWhiteSpace($DisplayVersion)) {
+            $resolvedVersion
+        } else {
+            $DisplayVersion
+        }
         $isccArgs = @(
             "/O$resolvedInstallerDir",
             "/F$installerBaseName",
-            "/DMyAppVersion=$resolvedVersion",
+            "/DMyAppVersion=$installerDisplayVersion",
             "/DMyAppVersionInfo=$resolvedVersion.$resolvedBuildNumber",
             "/DSourceDir=$releaseDir",
             "/DOutputBaseFilename=$installerBaseName"

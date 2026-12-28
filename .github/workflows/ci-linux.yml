@@ -20,6 +20,11 @@ on:
         required: false
         type: string
         default: nightly
+      deb_version:
+        description: Optional Debian package Version override (e.g. 0.3.3~rc.1+75)
+        required: false
+        type: string
+        default: ''
 
 concurrency:
   group: ci-linux-${{ github.ref }}
@@ -80,8 +85,13 @@ jobs:
       - name: Package tar.gz, deb and AppImage
         env:
           SUFFIX: ${{ inputs.suffix || 'nightly' }}
+          DEB_VERSION: ${{ inputs.deb_version || '' }}
         run: |
-          VERSION="$(sed -n 's/^version: *\([0-9][0-9A-Za-z.+~-]*\).*/\1/p' pubspec.yaml)"
+          if [ -n "$DEB_VERSION" ]; then
+            VERSION="$DEB_VERSION"
+          else
+            VERSION="$(sed -n 's/^version: *\([0-9][0-9A-Za-z.+~-]*\).*/\1/p' pubspec.yaml)"
+          fi
           test -n "$VERSION"
           packaging/linux/package.sh build/linux/x64/release/bundle dist "$VERSION" "linux-x64-${SUFFIX}"
 

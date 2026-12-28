@@ -92,3 +92,11 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDi
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{localappdata}\{#MyAppName}"
+Type: filesandordirs; Name: "{userappdata}\{#MyAppName}"
+Type: files; Name: "{%TEMP|{localappdata}\Temp}\bragimint_amll_ttml_index.jsonl"
+Type: files; Name: "{%TMP|{localappdata}\Temp}\bragimint_amll_ttml_index.jsonl"
+Type: files; Name: "{localappdata}\Temp\bragimint_amll_ttml_index.jsonl"
+Type: dirifempty; Name: "{app}"

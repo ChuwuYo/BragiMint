@@ -226,4 +226,107 @@ void main() {
       },
     );
   });
+
+  group('binary folder selection', () {
+    test('userWritableBinaryFolderPath resolves platform data directories', () {
+      expect(
+        FfmpegBinaryService.userWritableBinaryFolderPath(
+          isWindows: true,
+          isMacOS: false,
+          platformDir: 'windows',
+          environment: {'LOCALAPPDATA': r'C:\Local', 'APPDATA': r'C:\Roaming'},
+        ),
+        p.join(r'C:\Local', 'BragiMint', 'tools', 'ffmpeg', 'windows'),
+      );
+      expect(
+        FfmpegBinaryService.userWritableBinaryFolderPath(
+          isWindows: true,
+          isMacOS: false,
+          platformDir: 'windows',
+          environment: {'LOCALAPPDATA': '', 'APPDATA': r'C:\Roaming'},
+        ),
+        p.join(r'C:\Roaming', 'BragiMint', 'tools', 'ffmpeg', 'windows'),
+      );
+      expect(
+        FfmpegBinaryService.userWritableBinaryFolderPath(
+          isWindows: false,
+          isMacOS: false,
+          platformDir: 'linux',
+          environment: {'XDG_DATA_HOME': '/xdg/data', 'HOME': '/home/u'},
+        ),
+        p.join('/xdg/data', 'BragiMint', 'tools', 'ffmpeg', 'linux'),
+      );
+      expect(
+        FfmpegBinaryService.userWritableBinaryFolderPath(
+          isWindows: false,
+          isMacOS: false,
+          platformDir: 'linux',
+          environment: {'HOME': '/home/u'},
+        ),
+        p.join(
+          '/home/u',
+          '.local/share',
+          'BragiMint',
+          'tools',
+          'ffmpeg',
+          'linux',
+        ),
+      );
+    });
+
+    test('binaryFolderCandidates routes installed builds to user data dir', () {
+      expect(
+        FfmpegBinaryService.binaryFolderCandidates(
+          primaryPath: r'D:\Apps\BragiMint\tools\ffmpeg\windows',
+          userWritablePath: r'C:\Local\BragiMint\tools\ffmpeg\windows',
+          isSystemLocation: true,
+        ),
+        [r'C:\Local\BragiMint\tools\ffmpeg\windows'],
+      );
+      expect(
+        FfmpegBinaryService.binaryFolderCandidates(
+          primaryPath: r'D:\Portable\BragiMint\tools\ffmpeg\windows',
+          userWritablePath: r'C:\Local\BragiMint\tools\ffmpeg\windows',
+          isSystemLocation: false,
+        ),
+        [
+          r'D:\Portable\BragiMint\tools\ffmpeg\windows',
+          r'C:\Local\BragiMint\tools\ffmpeg\windows',
+        ],
+      );
+      expect(
+        FfmpegBinaryService.binaryFolderCandidates(
+          primaryPath: '/opt/bragimint/tools/ffmpeg/linux',
+          userWritablePath: null,
+          isSystemLocation: true,
+        ),
+        ['/opt/bragimint/tools/ffmpeg/linux'],
+      );
+    });
+
+    test(
+      'resolveWritableBinaryFolder returns null when all candidates fail',
+      () async {
+        // Place a regular file where a directory is expected so create() throws
+        // FileSystemException portably across Windows and Linux.
+        final blockingFile = File(p.join(tempDir.path, 'blocker'))
+          ..writeAsStringSync('x');
+        final unwritable = p.join(blockingFile.path, 'child');
+        expect(
+          await FfmpegBinaryService.resolveWritableBinaryFolder([unwritable]),
+          isNull,
+        );
+
+        final fallback = p.join(tempDir.path, 'writable');
+        expect(
+          await FfmpegBinaryService.resolveWritableBinaryFolder([
+            unwritable,
+            fallback,
+          ]),
+          fallback,
+        );
+        expect(Directory(fallback).existsSync(), isTrue);
+      },
+    );
+  });
 }

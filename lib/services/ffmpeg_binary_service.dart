@@ -291,10 +291,16 @@ class FfmpegBinaryService {
     }
   }
 
-  String? _userWritableBinaryFolderPath() {
-    final platformDir = platformDirectoryName();
-    if (Platform.isWindows) {
-      final dataBase = PlatformPaths.windowsUserDataDir();
+  @visibleForTesting
+  static String? userWritableBinaryFolderPath({
+    required bool isWindows,
+    required bool isMacOS,
+    required String platformDir,
+    Map<String, String>? environment,
+  }) {
+    final env = environment ?? Platform.environment;
+    if (isWindows) {
+      final dataBase = PlatformPaths.windowsUserDataDir(environment: env);
       if (dataBase != null) {
         return p.join(
           dataBase,
@@ -306,8 +312,8 @@ class FfmpegBinaryService {
       }
       return null;
     }
-    final home = Platform.environment['HOME'];
-    if (Platform.isMacOS) {
+    if (isMacOS) {
+      final home = env['HOME'];
       if (home != null && home.isNotEmpty) {
         return p.join(
           home,
@@ -321,7 +327,11 @@ class FfmpegBinaryService {
       }
       return null;
     }
-    final dataBase = PlatformPaths.xdgDir('XDG_DATA_HOME', '.local/share');
+    final dataBase = PlatformPaths.xdgDir(
+      'XDG_DATA_HOME',
+      '.local/share',
+      environment: env,
+    );
     if (dataBase == null) return null;
     return p.join(
       dataBase,
@@ -332,35 +342,57 @@ class FfmpegBinaryService {
     );
   }
 
+  @visibleForTesting
+  static List<String> binaryFolderCandidates({
+    required String primaryPath,
+    required String? userWritablePath,
+    required bool isSystemLocation,
+  }) {
+    if (isSystemLocation && userWritablePath != null) {
+      return [userWritablePath];
+    }
+    return [
+      primaryPath,
+      if (userWritablePath != null && userWritablePath != primaryPath)
+        userWritablePath,
+    ];
+  }
+
+  @visibleForTesting
+  static Future<String?> resolveWritableBinaryFolder(
+    List<String> candidates,
+  ) async {
+    for (final candidate in candidates) {
+      try {
+        await Directory(candidate).create(recursive: true);
+        return candidate;
+      } on FileSystemException {
+        // Try the next candidate when the current directory is read-only.
+      }
+    }
+    return null;
+  }
+
+  String? _userWritableBinaryFolderPath() => userWritableBinaryFolderPath(
+    isWindows: Platform.isWindows,
+    isMacOS: Platform.isMacOS,
+    platformDir: platformDirectoryName(),
+  );
+
   Future<bool> openBinaryFolder() async {
     try {
       final primaryPath = bundledBinaryFolderPath();
       final userWritablePath = _userWritableBinaryFolderPath();
-      final preferUserWritable =
-          PlatformPaths.isSystemLocation(
-            PlatformPaths.executableDir(),
-            isLinux: Platform.isLinux,
-          ) &&
-          userWritablePath != null;
-      String folderPath;
-      if (preferUserWritable) {
-        await Directory(userWritablePath).create(recursive: true);
-        folderPath = userWritablePath;
-      } else {
-        try {
-          await Directory(primaryPath).create(recursive: true);
-          folderPath = primaryPath;
-        } on FileSystemException {
-          // Executable directory may be read-only in installed builds;
-          // fall back to a user-writable application data directory.
-          if (userWritablePath != null) {
-            await Directory(userWritablePath).create(recursive: true);
-            folderPath = userWritablePath;
-          } else {
-            folderPath = primaryPath;
-          }
-        }
-      }
+      final candidates = binaryFolderCandidates(
+        primaryPath: primaryPath,
+        userWritablePath: userWritablePath,
+        isSystemLocation: PlatformPaths.isSystemLocation(
+          PlatformPaths.executableDir(),
+          isLinux: Platform.isLinux,
+        ),
+      );
+      final folderPath = await resolveWritableBinaryFolder(candidates);
+      if (folderPath == null) return false;
 
       if (Platform.isWindows) {
         final result = await Process.run('explorer', [folderPath]);

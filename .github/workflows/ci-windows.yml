@@ -20,6 +20,11 @@ on:
         required: false
         type: string
         default: nightly
+      display_version:
+        description: Optional installer display version (e.g. 0.3.3-rc.1)
+        required: false
+        type: string
+        default: ''
 
 concurrency:
   group: ci-windows-${{ github.ref }}
@@ -103,16 +108,23 @@ jobs:
 
       - name: Run checks, release build, and Windows packaging
         shell: pwsh
+        env:
+          DISPLAY_VERSION: ${{ inputs.display_version || '' }}
         run: |
           $zipPath = "dist\BragiMint-windows-x64-$env:ASSET_SUFFIX.zip"
           $installerPath = "dist\BragiMint-windows-x64-$env:ASSET_SUFFIX-setup.exe"
-          .\build.ps1 `
-            -SkipVersionBump `
-            -CheckFormatOnly `
-            -PackageZip `
-            -ZipPath $zipPath `
-            -PackageInstaller `
-            -InstallerPath $installerPath
+          $buildArgs = @{
+            SkipVersionBump  = $true
+            CheckFormatOnly  = $true
+            PackageZip       = $true
+            ZipPath          = $zipPath
+            PackageInstaller = $true
+            InstallerPath    = $installerPath
+          }
+          if (-not [string]::IsNullOrWhiteSpace($env:DISPLAY_VERSION)) {
+            $buildArgs.DisplayVersion = $env:DISPLAY_VERSION
+          }
+          .\build.ps1 @buildArgs
           if (-not (Test-Path $zipPath) -or (Get-Item $zipPath).Length -le 0) {
             throw "Missing or empty zip artifact: $zipPath"
           }
@@ -125,10 +137,17 @@ jobs:
         run: |
           $installerPath = (Resolve-Path "dist\BragiMint-windows-x64-$env:ASSET_SUFFIX-setup.exe").Path
           $smokeDir = Join-Path $env:RUNNER_TEMP "bragimint-smoke-install"
+          $smokeUserDir = Join-Path $env:LOCALAPPDATA "BragiMint"
+          $createdSmokeUserDir = $false
           if (Test-Path $smokeDir) {
             Remove-Item -Path $smokeDir -Recurse -Force
           }
           try {
+            if (-not (Test-Path $smokeUserDir)) {
+              New-Item -ItemType Directory -Path $smokeUserDir -Force | Out-Null
+              Set-Content -Path (Join-Path $smokeUserDir "smoke_marker.txt") -Value "smoke"
+              $createdSmokeUserDir = $true
+            }
             $installProc = Start-Process -FilePath $installerPath `
               -ArgumentList "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/CURRENTUSER", "/DIR=`"$smokeDir`"" `
               -Wait -PassThru
@@ -149,9 +168,30 @@ jobs:
             if ($uninstallProc.ExitCode -ne 0) {
               throw "Silent uninstall failed with exit code $($uninstallProc.ExitCode)"
             }
+            # Inno Setup spawns a temp copy of the uninstaller to remove unins000.exe.
+            $deadline = (Get-Date).AddSeconds(15)
+            while ((Get-Date) -lt $deadline) {
+              $exeGone = -not (Test-Path $exePath)
+              $uninsGone = -not (Test-Path $uninstallerPath)
+              $userDirGone = (-not $createdSmokeUserDir) -or (-not (Test-Path $smokeUserDir))
+              if ($exeGone -and $uninsGone -and $userDirGone) { break }
+              Start-Sleep -Milliseconds 250
+            }
+            if (Test-Path $exePath) {
+              throw "Installed executable was not removed by uninstall: $exePath"
+            }
+            if (Test-Path $uninstallerPath) {
+              throw "Uninstaller was not removed by uninstall: $uninstallerPath"
+            }
+            if ($createdSmokeUserDir -and (Test-Path $smokeUserDir)) {
+              throw "User data directory was not removed by uninstall: $smokeUserDir"
+            }
           } finally {
             if (Test-Path $smokeDir) {
               Remove-Item -Path $smokeDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            if ($createdSmokeUserDir -and (Test-Path $smokeUserDir)) {
+              Remove-Item -Path $smokeUserDir -Recurse -Force -ErrorAction SilentlyContinue
             }
           }
 
