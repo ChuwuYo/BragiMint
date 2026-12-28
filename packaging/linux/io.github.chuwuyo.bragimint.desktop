@@ -1,7 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=BragiMint
-Comment=Audio metadata and lyrics toolbox
+Comment=Audio metadata, lyrics and transcoding toolbox
+Comment[zh_CN]=音频元数据、歌词与转码工具箱
 Exec=bragimint
 Icon=io.github.chuwuyo.bragimint
 Terminal=false

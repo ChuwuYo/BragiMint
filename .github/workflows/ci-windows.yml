@@ -13,18 +13,24 @@ on:
       - main
       - pre
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      suffix:
+        description: Artifact filename suffix (e.g. nightly or 0.3.3)
+        required: false
+        type: string
+        default: nightly
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
-env:
-  ARCHIVE_NAME: BragiMint-windows-x64-nightly.zip
+  group: ci-windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     name: Check & Build Windows x64
     runs-on: windows-latest
+    env:
+      ASSET_SUFFIX: ${{ inputs.suffix || 'nightly' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -76,19 +82,83 @@ jobs:
             Write-Host "Patched $cm to extract windows.tar.gz in REALPATH."
           }
 
-      - name: Run checks, release build, and zip packaging
+      - name: Ensure Inno Setup is available
         shell: pwsh
         run: |
+          $candidates = @()
+          $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          if ($cmd) { $candidates += $cmd.Source }
+          foreach ($baseDir in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+            if ([string]::IsNullOrWhiteSpace($baseDir)) { continue }
+            foreach ($folder in @("Inno Setup 6", "Inno Setup 7")) {
+              $candidates += (Join-Path $baseDir "$folder\ISCC.exe")
+            }
+          }
+          if (-not ($candidates | Where-Object { Test-Path $_ } | Select-Object -First 1)) {
+            choco install innosetup --version=6.7.1 -y --no-progress
+            if ($LASTEXITCODE -ne 0) {
+              throw "choco install innosetup failed with exit code $LASTEXITCODE"
+            }
+          }
+
+      - name: Run checks, release build, and Windows packaging
+        shell: pwsh
+        run: |
+          $zipPath = "dist\BragiMint-windows-x64-$env:ASSET_SUFFIX.zip"
+          $installerPath = "dist\BragiMint-windows-x64-$env:ASSET_SUFFIX-setup.exe"
           .\build.ps1 `
             -SkipVersionBump `
             -CheckFormatOnly `
             -PackageZip `
-            -ZipPath "dist\$env:ARCHIVE_NAME"
+            -ZipPath $zipPath `
+            -PackageInstaller `
+            -InstallerPath $installerPath
+          if (-not (Test-Path $zipPath) -or (Get-Item $zipPath).Length -le 0) {
+            throw "Missing or empty zip artifact: $zipPath"
+          }
+          if (-not (Test-Path $installerPath) -or (Get-Item $installerPath).Length -le 0) {
+            throw "Missing or empty installer artifact: $installerPath"
+          }
 
-      - name: Upload portable zip artifact
+      - name: Smoke test Windows installer
+        shell: pwsh
+        run: |
+          $installerPath = (Resolve-Path "dist\BragiMint-windows-x64-$env:ASSET_SUFFIX-setup.exe").Path
+          $smokeDir = Join-Path $env:RUNNER_TEMP "bragimint-smoke-install"
+          if (Test-Path $smokeDir) {
+            Remove-Item -Path $smokeDir -Recurse -Force
+          }
+          try {
+            $installProc = Start-Process -FilePath $installerPath `
+              -ArgumentList "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/CURRENTUSER", "/DIR=`"$smokeDir`"" `
+              -Wait -PassThru
+            if ($installProc.ExitCode -ne 0) {
+              throw "Silent install failed with exit code $($installProc.ExitCode)"
+            }
+            $exePath = Join-Path $smokeDir "bragimint.exe"
+            $uninstallerPath = Join-Path $smokeDir "unins000.exe"
+            if (-not (Test-Path $exePath)) {
+              throw "Installed executable missing: $exePath"
+            }
+            if (-not (Test-Path $uninstallerPath)) {
+              throw "Uninstaller missing: $uninstallerPath"
+            }
+            $uninstallProc = Start-Process -FilePath $uninstallerPath `
+              -ArgumentList "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES" `
+              -Wait -PassThru
+            if ($uninstallProc.ExitCode -ne 0) {
+              throw "Silent uninstall failed with exit code $($uninstallProc.ExitCode)"
+            }
+          } finally {
+            if (Test-Path $smokeDir) {
+              Remove-Item -Path $smokeDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: bragimint-windows-x64
-          path: dist/${{ env.ARCHIVE_NAME }}
+          path: dist/*
           retention-days: 14
           if-no-files-found: error

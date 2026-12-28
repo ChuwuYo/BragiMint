@@ -622,6 +622,8 @@ class AppConstants {
   static const String jsonIndent = '  ';
   static const String programFilesPath = 'program files';
   static const String windowsAppsPath = 'windowsapps';
+  static const String windowsLocalProgramsPath = r'\appdata\local\programs';
+  static const String windowsProgramsFolder = 'Programs';
   static const List<String> linuxSystemPathPrefixes = [
     '/usr/',
     '/opt/',

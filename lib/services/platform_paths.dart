@@ -35,23 +35,51 @@ class PlatformPaths {
     return p.join(home, homeSubdir);
   }
 
-  /// Whether [exeDir] is a read-only/system install location.
+  /// Whether [exeDir] is a read-only or standard install location (e.g.
+  /// Windows `Program Files`, `WindowsApps`, or `%LOCALAPPDATA%\Programs`;
+  /// Linux system prefixes and AppImage mounts).
   static bool isSystemLocation(
     String exeDir, {
     required bool isLinux,
     Map<String, String>? environment,
   }) {
+    final env = environment ?? Platform.environment;
     final lower = exeDir.toLowerCase();
     if (lower.contains(AppConstants.programFilesPath) ||
         lower.contains(AppConstants.windowsAppsPath)) {
       return true;
     }
-    if (!isLinux) return false;
+    if (!isLinux) {
+      final normalizedWin = p.windows
+          .normalize(exeDir.replaceAll('/', r'\'))
+          .toLowerCase();
+      final localAppData = env['LOCALAPPDATA'];
+      if (localAppData != null && localAppData.isNotEmpty) {
+        final localPrograms = p.windows
+            .normalize(
+              p.windows.join(
+                localAppData.replaceAll('/', r'\'),
+                AppConstants.windowsProgramsFolder,
+              ),
+            )
+            .toLowerCase();
+        if (normalizedWin == localPrograms ||
+            p.windows.isWithin(localPrograms, normalizedWin)) {
+          return true;
+        }
+      } else if (normalizedWin.contains(
+            '${AppConstants.windowsLocalProgramsPath}\\',
+          ) ||
+          normalizedWin.endsWith(AppConstants.windowsLocalProgramsPath)) {
+        return true;
+      }
+      return false;
+    }
     final normalized = exeDir.replaceAll(r'\', '/');
     if (AppConstants.linuxSystemPathPrefixes.any(normalized.startsWith)) {
       return true;
     }
-    final appDir = (environment ?? Platform.environment)['APPDIR'];
+    final appDir = env['APPDIR'];
     return appDir != null &&
         appDir.isNotEmpty &&
         (normalized == appDir || p.posix.isWithin(appDir, normalized));

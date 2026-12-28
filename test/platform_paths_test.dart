@@ -37,6 +37,58 @@ void main() {
       );
     });
 
+    test('isSystemLocation detects Windows install directories', () {
+      bool sys(String d, [Map<String, String> env = const {}]) =>
+          PlatformPaths.isSystemLocation(d, isLinux: false, environment: env);
+      expect(sys(r'C:\Program Files\BragiMint'), isTrue);
+      expect(sys(r'C:\Program Files\WindowsApps\BragiMint'), isTrue);
+      expect(
+        sys(r'C:\Users\u\AppData\Local\Programs\BragiMint', {
+          'LOCALAPPDATA': r'C:\Users\u\AppData\Local',
+        }),
+        isTrue,
+      );
+      expect(
+        sys(r'D:\CustomLocal\Programs\BragiMint', {
+          'LOCALAPPDATA': r'D:\CustomLocal',
+        }),
+        isTrue,
+      );
+      expect(
+        sys(r'C:\Users\u\AppData\Local\Programs', {
+          'LOCALAPPDATA': r'C:\Users\u\AppData\Local',
+        }),
+        isTrue,
+      );
+      expect(
+        sys('c:/users/u/appdata/local/programs/bragimint', {
+          'LOCALAPPDATA': r'C:\Users\u\AppData\Local',
+        }),
+        isTrue,
+      );
+      expect(
+        sys(r'C:\Users\u\AppData\Local\ProgramsExtra\BragiMint', {
+          'LOCALAPPDATA': r'C:\Users\u\AppData\Local',
+        }),
+        isFalse,
+      );
+      expect(sys(r'C:\Users\u\AppData\Local\Programs'), isTrue);
+      expect(sys(r'C:\Users\u\AppData\Local\Programs\BragiMint'), isTrue);
+      expect(sys(r'C:\Users\u\AppData\Local\ProgramsExtra\BragiMint'), isFalse);
+      expect(
+        sys(r'D:\Programs\BragiMint', {
+          'LOCALAPPDATA': r'C:\Users\u\AppData\Local',
+        }),
+        isFalse,
+      );
+      expect(
+        sys(r'C:\Users\u\Desktop\BragiMint', {
+          'LOCALAPPDATA': r'C:\Users\u\AppData\Local',
+        }),
+        isFalse,
+      );
+    });
+
     test('isSystemLocation detects Linux read-only installs', () {
       bool sys(String d, [Map<String, String> env = const {}]) =>
           PlatformPaths.isSystemLocation(d, isLinux: true, environment: env);
