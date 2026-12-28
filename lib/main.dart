@@ -59,6 +59,7 @@ void main() async {
   final navigationController = NavigationController();
   final updateProvider = UpdateProvider(
     service: UpdateService(client: sharedHttpClient),
+    beforeExit: configsStore.flush,
   );
 
   final settings = await configsStore.load();
@@ -196,13 +197,29 @@ void main() async {
     scheduleSave();
   }
 
+  var lastUpdatePrefs = (
+    updateProvider.autoCheckUpdates,
+    updateProvider.lastUpdateCheckAt,
+    updateProvider.skippedUpdateVersion,
+  );
+  void handleUpdateChanged() {
+    final next = (
+      updateProvider.autoCheckUpdates,
+      updateProvider.lastUpdateCheckAt,
+      updateProvider.skippedUpdateVersion,
+    );
+    if (next == lastUpdatePrefs) return;
+    lastUpdatePrefs = next;
+    scheduleSave();
+  }
+
   localeController.addListener(scheduleSave);
   themeController.addListener(handleThemeChanged);
   audioProvider.addListener(scheduleSave);
   transcodeProvider.addListener(scheduleSave);
   lyricsProvider.addListener(scheduleSave);
   navigationController.addListener(scheduleSave);
-  updateProvider.addListener(scheduleSave);
+  updateProvider.addListener(handleUpdateChanged);
 
   if (AppConstants.usesCustomWindowChrome) {
     const windowOptions = WindowOptions(

@@ -140,15 +140,50 @@ void main() {
       );
     });
 
+    test('resolves OS Downloads directory via env vars', () {
+      expect(
+        UpdateService.userDownloadsDirectory(
+          isWindows: true,
+          isLinux: false,
+          environment: {'USERPROFILE': r'C:\Users\alice'},
+        ),
+        p.join(r'C:\Users\alice', 'Downloads'),
+      );
+      expect(
+        UpdateService.userDownloadsDirectory(
+          isWindows: false,
+          isLinux: true,
+          environment: {
+            'HOME': '/home/alice',
+            'XDG_DOWNLOAD_DIR': '/data/downloads',
+          },
+        ),
+        '/data/downloads',
+      );
+      expect(
+        UpdateService.userDownloadsDirectory(
+          isWindows: false,
+          isLinux: true,
+          environment: {'HOME': '/home/alice', 'XDG_DOWNLOAD_DIR': 'relative'},
+        ),
+        p.join('/home/alice', 'Downloads'),
+      );
+      expect(
+        UpdateService.userDownloadsDirectory(
+          isWindows: false,
+          isLinux: false,
+          environment: {'HOME': '/Users/alice'},
+        ),
+        isNull,
+      );
+    });
+
     test('parses release JSON, filters unsafe assets, and picks channel asset', () {
       final digest = 'a' * 64;
       final payload = <String, dynamic>{
         'tag_name': 'v0.4.0',
-        'name': 'BragiMint v0.4.0',
         'draft': false,
-        'prerelease': false,
-        'html_url': 'https://github.com/ChuwuYo/BragiMint/releases/tag/v0.4.0',
-        'published_at': '2026-12-28T12:00:00Z',
+        'html_url': 'https://evil.example/fake',
         'body': '''
 ## Highlights
 - Added [in-app updater](https://example.com/details)
@@ -176,6 +211,7 @@ void main() {
             'name': 'BragiMint-windows-x64-0.4.0.zip',
             'state': 'uploaded',
             'size': 2048,
+            'digest': 'md5:notsha256',
             'browser_download_url':
                 'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/BragiMint-windows-x64-0.4.0.zip',
           },
@@ -202,12 +238,19 @@ void main() {
             'browser_download_url':
                 'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/BragiMint-linux-x64-0.4.0.tar.gz',
           },
-          // Rejected: untrusted host & traversal filename.
+          // Rejected: untrusted host, zero size, draft state, traversal name.
           {
             'name': '../bad.exe',
             'state': 'uploaded',
             'size': 100,
             'browser_download_url': 'https://evil.example/bad.exe',
+          },
+          {
+            'name': 'BragiMint-windows-x64-0.4.0-zero.zip',
+            'state': 'uploaded',
+            'size': 0,
+            'browser_download_url':
+                'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/zero.zip',
           },
           {
             'name': 'BragiMint-windows-x64-0.4.0-draft.exe',
@@ -221,6 +264,10 @@ void main() {
 
       final release = UpdateService.parseReleaseJson(payload)!;
       expect(release.version.normalized, '0.4.0');
+      expect(
+        release.htmlUrl.toString(),
+        AppConstants.githubReleasesLatestPageUrl,
+      );
       expect(release.assets, hasLength(5));
       expect(
         UpdateService.resolveTargetAsset(
@@ -257,6 +304,10 @@ void main() {
         )?.name,
         'BragiMint-linux-x64-0.4.0.tar.gz',
       );
+      expect(
+        UpdateService.parseReleaseJson({...payload, 'draft': true}),
+        isNull,
+      );
 
       final summary = UpdateService.summarizeReleaseNotes(release.body);
       expect(summary, contains('Added in-app updater'));
@@ -273,6 +324,106 @@ void main() {
     });
   });
 
+  group('UpdateService fetchLatestRelease', () {
+    test('fetches and parses HTTP 200 release payload', () async {
+      final digest = 'a' * 64;
+      final client = MockClient((request) async {
+        expect(request.headers['User-Agent'], AppConstants.appUserAgent);
+        return http.Response(
+          jsonEncode({
+            'tag_name': 'v0.4.0',
+            'html_url':
+                'https://github.com/ChuwuYo/BragiMint/releases/tag/v0.4.0',
+            'body': 'Notes',
+            'assets': [
+              {
+                'name': 'BragiMint-windows-x64-0.4.0-setup.exe',
+                'state': 'uploaded',
+                'size': 1024,
+                'digest': 'sha256:$digest',
+                'browser_download_url':
+                    'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/setup.exe',
+              },
+            ],
+          }),
+          200,
+        );
+      });
+      final service = UpdateService(client: client);
+      final release = await service.fetchLatestRelease();
+      expect(release.version.normalized, '0.4.0');
+      expect(release.assets, hasLength(1));
+    });
+
+    test(
+      'maps rate limits, server errors, draft, and malformed JSON',
+      () async {
+        for (final status in [403, 429]) {
+          final service = UpdateService(
+            client: MockClient((_) async => http.Response('{}', status)),
+          );
+          await expectLater(
+            service.fetchLatestRelease(),
+            throwsA(
+              isA<UpdateException>().having(
+                (e) => e.kind,
+                'kind',
+                UpdateErrorKind.rateLimited,
+              ),
+            ),
+          );
+        }
+
+        final serverError = UpdateService(
+          client: MockClient((_) async => http.Response('{}', 500)),
+        );
+        await expectLater(
+          serverError.fetchLatestRelease(),
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.network,
+            ),
+          ),
+        );
+
+        final malformed = UpdateService(
+          client: MockClient((_) async => http.Response('[]', 200)),
+        );
+        await expectLater(
+          malformed.fetchLatestRelease(),
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.invalidResponse,
+            ),
+          ),
+        );
+
+        final draft = UpdateService(
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({'tag_name': 'v0.4.0', 'draft': true}),
+              200,
+            ),
+          ),
+        );
+        await expectLater(
+          draft.fetchLatestRelease(),
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.invalidResponse,
+            ),
+          ),
+        );
+      },
+    );
+  });
+
   group('UpdateService download and apply', () {
     late Directory tempDir;
 
@@ -285,6 +436,30 @@ void main() {
         await tempDir.delete(recursive: true);
       }
     });
+
+    test('isDirectoryWritable probes and deletes probe file', () async {
+      final service = UpdateService();
+      expect(await service.isDirectoryWritable(tempDir.path), isTrue);
+      expect(await tempDir.list().toList(), isEmpty);
+    });
+
+    test(
+      'resolveDownloadDirectory returns direct flag for writable AppImage',
+      () async {
+        final appImage = File(p.join(tempDir.path, 'BragiMint.AppImage'));
+        await appImage.writeAsString('app');
+        final service = UpdateService();
+        final destination = await service.resolveDownloadDirectory(
+          channel: InstallChannel.linuxAppImage,
+          appImagePath: appImage.path,
+        );
+        expect(destination.canDirectApplyAppImage, isTrue);
+        expect(
+          p.normalize(destination.directory.path),
+          p.normalize(tempDir.path),
+        );
+      },
+    );
 
     test('streams asset across trusted redirect and verifies SHA-256', () async {
       final bytes = utf8.encode('fake-installer-payload');
@@ -333,7 +508,142 @@ void main() {
     });
 
     test(
-      'deletes temp file on SHA-256 mismatch and rejects missing digest',
+      'aborts stalled stream immediately on UpdateCancelToken.cancel()',
+      () async {
+        final controller = StreamController<List<int>>();
+        final client = MockClient.streaming((request, _) async {
+          return http.StreamedResponse(
+            controller.stream,
+            200,
+            contentLength: 100,
+          );
+        });
+        final service = UpdateService(client: client);
+        final cancelToken = UpdateCancelToken();
+        final asset = UpdateAsset(
+          name: 'BragiMint-windows-x64-0.4.0-setup.exe',
+          downloadUrl: Uri.parse(
+            'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/setup.exe',
+          ),
+          size: 100,
+          sha256: 'a' * 64,
+        );
+
+        final future = service.downloadAsset(
+          asset,
+          targetDirectory: tempDir,
+          requireSha256: true,
+          cancelToken: cancelToken,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        cancelToken.cancel();
+
+        await expectLater(
+          future,
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.cancelled,
+            ),
+          ),
+        );
+        await controller.close();
+        expect(await tempDir.list().toList(), isEmpty);
+      },
+    );
+
+    test(
+      'rejects untrusted redirects, redirect loops, and oversized responses',
+      () async {
+        final baseUrl = Uri.parse(
+          'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/setup.exe',
+        );
+        final asset = UpdateAsset(
+          name: 'BragiMint-windows-x64-0.4.0-setup.exe',
+          downloadUrl: baseUrl,
+          size: 100,
+          sha256: 'a' * 64,
+        );
+
+        final untrusted = UpdateService(
+          client: MockClient.streaming((_, _) async {
+            return http.StreamedResponse(
+              const Stream.empty(),
+              302,
+              headers: {'location': 'https://evil.example/payload.exe'},
+            );
+          }),
+        );
+        await expectLater(
+          untrusted.downloadAsset(
+            asset,
+            targetDirectory: tempDir,
+            requireSha256: true,
+          ),
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.unsafeUrl,
+            ),
+          ),
+        );
+
+        final loop = UpdateService(
+          client: MockClient.streaming((_, _) async {
+            return http.StreamedResponse(
+              const Stream.empty(),
+              302,
+              headers: {
+                'location': 'https://objects.githubusercontent.com/hop',
+              },
+            );
+          }),
+        );
+        await expectLater(
+          loop.downloadAsset(
+            asset,
+            targetDirectory: tempDir,
+            requireSha256: true,
+          ),
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.tooManyRedirects,
+            ),
+          ),
+        );
+
+        final oversized = UpdateService(
+          client: MockClient.streaming((_, _) async {
+            return http.StreamedResponse(
+              const Stream.empty(),
+              200,
+              contentLength: AppConstants.updateAssetMaxBytes + 1,
+            );
+          }),
+        );
+        await expectLater(
+          oversized.downloadAsset(
+            asset,
+            targetDirectory: tempDir,
+            requireSha256: true,
+          ),
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.tooLarge,
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'deletes temp file on SHA-256 mismatch (even when optional) and rejects missing digest',
       () async {
         final bytes = utf8.encode('corrupted-bytes');
         final client = MockClient.streaming((request, _) async {
@@ -357,7 +667,7 @@ void main() {
           service.downloadAsset(
             badAsset,
             targetDirectory: tempDir,
-            requireSha256: true,
+            requireSha256: false,
           ),
           throwsA(
             isA<UpdateException>().having(
@@ -391,42 +701,75 @@ void main() {
       },
     );
 
-    test('applies AppImage update atomically via chmod and rename', () async {
+    test('applies AppImage update atomically and cleans up on failure', () async {
+      final downloadDir = await Directory.systemTemp.createTemp(
+        'bragimint_appimg_dl_',
+      );
+      addTearDown(() async {
+        if (await downloadDir.exists()) {
+          await downloadDir.delete(recursive: true);
+        }
+      });
+
       final currentAppImage = File(p.join(tempDir.path, 'BragiMint.AppImage'));
       await currentAppImage.writeAsString('old');
-      final downloaded = File(p.join(tempDir.path, 'BragiMint-0.4.0.AppImage'));
-      await downloaded.writeAsString('new');
 
-      final calls = <String>[];
+      // Cross-directory failure during chmod leaves original intact and deletes staging file.
+      final badDownload = File(p.join(downloadDir.path, 'bad.AppImage'));
+      await badDownload.writeAsString('bad');
       final service = UpdateService();
-      await service.applyAppImageUpdate(
-        downloadedPath: downloaded.path,
-        appImagePath: currentAppImage.path,
-        runProcess: (exe, args) async {
-          calls.add('$exe ${args.join(' ')}');
-          return ProcessResult(0, 0, '', '');
-        },
-      );
-
-      expect(calls, hasLength(1));
-      expect(calls.first, startsWith('chmod +x '));
-      expect(await currentAppImage.readAsString(), 'new');
-      expect(await downloaded.exists(), isFalse);
-    });
-
-    test('maps HTTP 429 rate limit to UpdateErrorKind.rateLimited', () async {
-      final client = MockClient((_) async => http.Response('{}', 429));
-      final service = UpdateService(client: client);
       await expectLater(
-        service.fetchLatestRelease(),
+        service.applyAppImageUpdate(
+          downloadedPath: badDownload.path,
+          appImagePath: currentAppImage.path,
+          runProcess: (_, _) async => ProcessResult(0, 1, '', 'denied'),
+        ),
         throwsA(
           isA<UpdateException>().having(
             (e) => e.kind,
             'kind',
-            UpdateErrorKind.rateLimited,
+            UpdateErrorKind.fileSystem,
           ),
         ),
       );
+      expect(await currentAppImage.readAsString(), 'old');
+      expect(
+        await File(
+          '${currentAppImage.path}${AppConstants.updatePartFileSuffix}',
+        ).exists(),
+        isFalse,
+      );
+
+      // Cross-directory success copies, chmods, replaces, and deletes download.
+      await service.applyAppImageUpdate(
+        downloadedPath: badDownload.path,
+        appImagePath: currentAppImage.path,
+        runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
+      );
+      expect(await currentAppImage.readAsString(), 'bad');
+      expect(await badDownload.exists(), isFalse);
+
+      // Same-directory chmod failure deletes the staged file instead of leaving it behind.
+      final sameDirDownload = File(
+        p.join(tempDir.path, 'BragiMint-0.4.0.AppImage.download'),
+      );
+      await sameDirDownload.writeAsString('newer');
+      await expectLater(
+        service.applyAppImageUpdate(
+          downloadedPath: sameDirDownload.path,
+          appImagePath: currentAppImage.path,
+          runProcess: (_, _) async => ProcessResult(0, 1, '', 'denied'),
+        ),
+        throwsA(
+          isA<UpdateException>().having(
+            (e) => e.kind,
+            'kind',
+            UpdateErrorKind.fileSystem,
+          ),
+        ),
+      );
+      expect(await sameDirDownload.exists(), isFalse);
+      expect(await currentAppImage.readAsString(), 'bad');
     });
   });
 }

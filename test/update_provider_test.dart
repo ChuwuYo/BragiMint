@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,7 +9,10 @@ import 'package:bragimint/providers/update_provider.dart';
 import 'package:bragimint/services/update/update_service.dart';
 
 class _FakeLauncher extends UpdatePlatformLauncher {
+  final List<String> events = [];
   bool exited = false;
+  bool launchInstallerResult = true;
+  bool launchExecutableResult = true;
   String? launchedInstaller;
   String? launchedExecutable;
   String? revealedPath;
@@ -17,13 +21,15 @@ class _FakeLauncher extends UpdatePlatformLauncher {
   @override
   Future<bool> launchWindowsInstaller(String installerPath) async {
     launchedInstaller = installerPath;
-    return true;
+    events.add('launchInstaller');
+    return launchInstallerResult;
   }
 
   @override
   Future<bool> launchExecutable(String executablePath) async {
     launchedExecutable = executablePath;
-    return true;
+    events.add('launchExecutable');
+    return launchExecutableResult;
   }
 
   @override
@@ -41,6 +47,7 @@ class _FakeLauncher extends UpdatePlatformLauncher {
   @override
   void exitApp() {
     exited = true;
+    events.add('exitApp');
   }
 }
 
@@ -59,9 +66,12 @@ class _FakeUpdateService extends UpdateService {
   UpdateException? errorToThrow;
   String? appImagePath;
   bool appImageDirWritable;
+  bool destinationWritableAtDownload = true;
+  Completer<String>? pendingDownload;
   int fetchCount = 0;
   bool appliedAppImage = false;
   bool? lastRequireSha256;
+  String? lastTargetFileName;
 
   @override
   String? currentAppImagePath({Map<String, String>? environment}) =>
@@ -78,24 +88,46 @@ class _FakeUpdateService extends UpdateService {
   }
 
   @override
-  Future<Directory> resolveDownloadDirectory({
+  Future<DownloadDestination> resolveDownloadDirectory({
     required InstallChannel channel,
     String? appImagePath,
-  }) async => Directory.systemTemp;
+  }) async => (
+    directory: Directory.systemTemp,
+    canDirectApplyAppImage:
+        channel == InstallChannel.linuxAppImage &&
+        appImagePath != null &&
+        destinationWritableAtDownload,
+  );
 
   @override
   Future<String> downloadAsset(
     UpdateAsset asset, {
     required Directory targetDirectory,
     required bool requireSha256,
+    String? targetFileName,
     void Function(int receivedBytes, int totalBytes)? onProgress,
     void Function()? onVerifying,
-    bool Function()? isCancelled,
+    UpdateCancelToken? cancelToken,
   }) async {
     lastRequireSha256 = requireSha256;
+    lastTargetFileName = targetFileName;
+    if (pendingDownload != null) {
+      final detach = cancelToken?.onCancel(() {
+        if (!pendingDownload!.isCompleted) {
+          pendingDownload!.completeError(
+            const UpdateException(UpdateErrorKind.cancelled),
+          );
+        }
+      });
+      try {
+        return await pendingDownload!.future;
+      } finally {
+        detach?.call();
+      }
+    }
     onProgress?.call(asset.size ~/ 2, asset.size);
     onVerifying?.call();
-    return '/tmp/${asset.name}';
+    return '/tmp/${targetFileName ?? asset.name}';
   }
 
   @override
@@ -113,8 +145,6 @@ AppUpdateRelease _makeRelease(String version) {
   final sha = 'b' * 64;
   return AppUpdateRelease(
     version: AppVersion.tryParse(version)!,
-    tagName: 'v$version',
-    name: 'BragiMint v$version',
     body: '## Highlights\n- Faster updates',
     htmlUrl: Uri.parse(
       'https://github.com/ChuwuYo/BragiMint/releases/tag/v$version',
@@ -165,6 +195,11 @@ void main() {
         clock: () => now,
       );
 
+      provider.setAutoCheckUpdates(false);
+      await provider.maybeAutoCheckOnStartup();
+      expect(service.fetchCount, 0);
+
+      provider.setAutoCheckUpdates(true);
       provider.setLastUpdateCheckAt(
         now.subtract(const Duration(hours: 2)).toIso8601String(),
       );
@@ -187,7 +222,7 @@ void main() {
   );
 
   test(
-    'windows installer downloads with required SHA-256, launches, and exits',
+    'windows installer flushes settings before exit and handles launch failure',
     () async {
       final launcher = _FakeLauncher();
       final service = _FakeUpdateService(
@@ -198,25 +233,67 @@ void main() {
       final provider = UpdateProvider(
         service: service,
         currentVersion: '0.3.3',
+        beforeExit: () async => launcher.events.add('flush'),
       );
 
       await provider.checkForUpdates(manual: true);
       expect(provider.hasUnseenUpdate, isTrue);
       expect(provider.shouldShowUpdateBanner, isTrue);
       expect(provider.supportsDirectApply, isTrue);
+      expect(provider.availableReleaseNotes, contains('Faster updates'));
 
+      launcher.launchInstallerResult = false;
+      await provider.startDownloadAndApply();
+      expect(provider.actionState, UpdateActionState.error);
+      expect(provider.errorKind, UpdateErrorKind.launchFailed);
+      expect(launcher.exited, isFalse);
+
+      launcher.launchInstallerResult = true;
       await provider.startDownloadAndApply();
       expect(service.lastRequireSha256, isTrue);
-      expect(
-        launcher.launchedInstaller,
-        '/tmp/BragiMint-windows-x64-0.4.0-setup.exe',
-      );
+      expect(launcher.events, [
+        'launchInstaller',
+        'launchInstaller',
+        'flush',
+        'exitApp',
+      ]);
       expect(launcher.exited, isTrue);
     },
   );
 
   test(
-    'linux AppImage applies atomically when writable and offers restart',
+    'blocks checkForUpdates while download is active and supports cancellation',
+    () async {
+      final launcher = _FakeLauncher();
+      final service = _FakeUpdateService(
+        channel: InstallChannel.windowsInstaller,
+        launcherFake: launcher,
+        releaseToReturn: _makeRelease('0.4.0'),
+      )..pendingDownload = Completer<String>();
+      final provider = UpdateProvider(
+        service: service,
+        currentVersion: '0.3.3',
+      );
+
+      await provider.checkForUpdates(manual: true);
+      final initialFetchCount = service.fetchCount;
+
+      final downloadFuture = provider.startDownloadAndApply();
+      await Future<void>.delayed(Duration.zero);
+      expect(provider.isActionBusy, isTrue);
+
+      await provider.checkForUpdates(manual: true);
+      expect(service.fetchCount, initialFetchCount);
+      expect(provider.actionState, UpdateActionState.downloading);
+
+      provider.cancelDownload();
+      await downloadFuture;
+      expect(provider.actionState, UpdateActionState.cancelled);
+    },
+  );
+
+  test(
+    'linux AppImage stages separately when writable and degrades cleanly when read-only',
     () async {
       final launcher = _FakeLauncher();
       final service = _FakeUpdateService(
@@ -233,8 +310,23 @@ void main() {
 
       await provider.checkForUpdates(manual: true);
       expect(provider.canAutoApplyAppImage, isTrue);
-      await provider.startDownloadAndApply();
 
+      // Simulate directory becoming read-only between check and download.
+      service.destinationWritableAtDownload = false;
+      await provider.startDownloadAndApply();
+      expect(service.appliedAppImage, isFalse);
+      expect(provider.canAutoApplyAppImage, isFalse);
+      expect(provider.actionState, UpdateActionState.downloaded);
+
+      // Writable path enforces SHA-256 and uses a separate staging filename.
+      service.destinationWritableAtDownload = true;
+      await provider.checkForUpdates(manual: true);
+      await provider.startDownloadAndApply();
+      expect(service.lastRequireSha256, isTrue);
+      expect(
+        service.lastTargetFileName,
+        'BragiMint-linux-x64-0.4.0.AppImage.download',
+      );
       expect(service.appliedAppImage, isTrue);
       expect(provider.actionState, UpdateActionState.readyToRestart);
       expect(await provider.relaunchAppImage(), isTrue);

@@ -7,56 +7,91 @@ import 'package:provider/provider.dart';
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/l10n/app_localizations.dart';
 import 'package:bragimint/models/app_update_info.dart';
+import 'package:bragimint/providers/audio_provider.dart';
+import 'package:bragimint/providers/locale_provider.dart';
+import 'package:bragimint/providers/lyrics_provider.dart';
+import 'package:bragimint/providers/navigation_provider.dart';
+import 'package:bragimint/providers/theme_provider.dart';
+import 'package:bragimint/providers/transcode_provider.dart';
 import 'package:bragimint/providers/update_provider.dart';
 import 'package:bragimint/services/update/update_service.dart';
+import 'package:bragimint/widgets/common/left_sidebar.dart';
 import 'package:bragimint/widgets/settings/update_settings_section.dart';
 import 'package:bragimint/widgets/update/update_banner.dart';
 import 'package:bragimint/widgets/update/update_dialog.dart';
 
+import 'support/process_fakes.dart';
+
 class _WidgetFakeLauncher extends UpdatePlatformLauncher {
+  bool openUrlResult = true;
+  bool revealFileResult = true;
+
+  @override
+  Future<bool> openUrl(Uri uri) async => openUrlResult;
+
   @override
   Future<bool> launchWindowsInstaller(String installerPath) async => true;
 
   @override
-  Future<bool> revealFile(String filePath) async => true;
+  Future<bool> revealFile(String filePath) async => revealFileResult;
 
   @override
   void exitApp() {}
 }
 
 class _WidgetFakeService extends UpdateService {
-  _WidgetFakeService(this.channel, this.release)
-    : super(launcher: _WidgetFakeLauncher(), channelOverride: channel);
+  _WidgetFakeService(
+    this.channel,
+    this.release, {
+    _WidgetFakeLauncher? launcherFake,
+    this.appImagePath,
+    this.appImageDirWritable = true,
+  }) : super(
+         launcher: launcherFake ?? _WidgetFakeLauncher(),
+         channelOverride: channel,
+       );
 
   final InstallChannel channel;
   final AppUpdateRelease release;
+  final String? appImagePath;
+  final bool appImageDirWritable;
+
+  @override
+  String? currentAppImagePath({Map<String, String>? environment}) =>
+      appImagePath;
+
+  @override
+  Future<bool> isDirectoryWritable(String dirPath) async => appImageDirWritable;
 
   @override
   Future<AppUpdateRelease> fetchLatestRelease() async => release;
 
   @override
-  Future<Directory> resolveDownloadDirectory({
+  Future<DownloadDestination> resolveDownloadDirectory({
     required InstallChannel channel,
     String? appImagePath,
-  }) async => Directory.systemTemp;
+  }) async => (
+    directory: Directory.systemTemp,
+    canDirectApplyAppImage:
+        channel == InstallChannel.linuxAppImage && appImageDirWritable,
+  );
 
   @override
   Future<String> downloadAsset(
     UpdateAsset asset, {
     required Directory targetDirectory,
     required bool requireSha256,
+    String? targetFileName,
     void Function(int receivedBytes, int totalBytes)? onProgress,
     void Function()? onVerifying,
-    bool Function()? isCancelled,
-  }) async => '/tmp/${asset.name}';
+    UpdateCancelToken? cancelToken,
+  }) async => '/tmp/${targetFileName ?? asset.name}';
 }
 
 AppUpdateRelease _release({bool includeSha256 = true}) {
   final sha = includeSha256 ? 'c' * 64 : null;
   return AppUpdateRelease(
     version: AppVersion.tryParse('0.4.0')!,
-    tagName: 'v0.4.0',
-    name: 'BragiMint v0.4.0',
     body: '## Highlights\n- In-app updater',
     htmlUrl: Uri.parse(
       'https://github.com/ChuwuYo/BragiMint/releases/tag/v0.4.0',
@@ -68,6 +103,14 @@ AppUpdateRelease _release({bool includeSha256 = true}) {
           'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/setup.exe',
         ),
         size: 16 * 1024 * 1024,
+        sha256: sha,
+      ),
+      UpdateAsset(
+        name: 'BragiMint-linux-x64-0.4.0.AppImage',
+        downloadUrl: Uri.parse(
+          'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/app.AppImage',
+        ),
+        size: 23 * 1024 * 1024,
         sha256: sha,
       ),
       UpdateAsset(
@@ -95,82 +138,192 @@ Widget _wrap(UpdateProvider provider, Widget child) {
 }
 
 void main() {
-  testWidgets('UpdateSettingsSection checks updates and opens dialog', (
-    tester,
-  ) async {
-    final provider = UpdateProvider(
-      service: _WidgetFakeService(InstallChannel.windowsInstaller, _release()),
-      currentVersion: '0.3.3',
-    );
-    await tester.pumpWidget(_wrap(provider, const UpdateSettingsSection()));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'UpdateSettingsSection checks updates, toggles auto-check, and restores skipped',
+    (tester) async {
+      final provider = UpdateProvider(
+        service: _WidgetFakeService(
+          InstallChannel.windowsInstaller,
+          _release(),
+        ),
+        currentVersion: '0.3.3',
+      );
+      await tester.pumpWidget(_wrap(provider, const UpdateSettingsSection()));
+      await tester.pumpAndSettle();
 
-    expect(find.text('当前版本：v0.3.3'), findsOneWidget);
-    expect(find.text('Windows 安装版'), findsOneWidget);
+      expect(find.text('当前版本：v0.3.3'), findsOneWidget);
+      expect(find.text('Windows 安装版'), findsOneWidget);
 
-    await tester.tap(find.text('检查更新'));
-    await tester.pumpAndSettle();
-    expect(find.text('发现新版本：v0.4.0'), findsOneWidget);
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(provider.autoCheckUpdates, isFalse);
 
-    await tester.tap(find.text('查看更新'));
-    await tester.pumpAndSettle();
-    expect(find.text('v0.3.3 → v0.4.0'), findsOneWidget);
-    expect(find.text('下载并安装'), findsOneWidget);
-  });
+      await tester.tap(find.text('检查更新'));
+      await tester.pumpAndSettle();
+      expect(find.text('发现新版本：v0.4.0'), findsOneWidget);
 
-  testWidgets('UpdateBanner dismisses cleanly', (tester) async {
-    final provider = UpdateProvider(
-      service: _WidgetFakeService(InstallChannel.windowsInstaller, _release()),
-      currentVersion: '0.3.3',
-    );
-    await provider.checkForUpdates(manual: true);
+      provider.skipCurrentUpdate();
+      await tester.pumpAndSettle();
+      expect(find.text('已跳过：v0.4.0'), findsOneWidget);
 
-    await tester.pumpWidget(_wrap(provider, const UpdateBanner()));
-    await tester.pumpAndSettle();
-    expect(find.text('发现新版本 BragiMint v0.4.0'), findsOneWidget);
+      await tester.tap(find.text('恢复提示'));
+      await tester.pumpAndSettle();
+      expect(provider.skippedUpdateVersion, isNull);
 
-    await tester.tap(find.byIcon(Icons.close));
-    await tester.pumpAndSettle();
-    expect(find.text('发现新版本 BragiMint v0.4.0'), findsNothing);
-  });
+      await tester.tap(find.text('查看更新'));
+      await tester.pumpAndSettle();
+      expect(find.text('v0.3.3 → v0.4.0'), findsOneWidget);
+      expect(find.text('下载并安装'), findsOneWidget);
+    },
+  );
 
-  testWidgets('UpdateDialog shows deb install command after download', (
-    tester,
-  ) async {
-    final provider = UpdateProvider(
-      service: _WidgetFakeService(InstallChannel.linuxDeb, _release()),
-      currentVersion: '0.3.3',
-    );
-    await provider.checkForUpdates(manual: true);
+  testWidgets(
+    'UpdateBanner hides safely without UpdateProvider and dismisses',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          locale: Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: UpdateBanner()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SizedBox), findsWidgets);
 
-    await tester.pumpWidget(_wrap(provider, const UpdateDialog()));
-    await tester.pumpAndSettle();
-    expect(find.text('下载安装包'), findsOneWidget);
+      final provider = UpdateProvider(
+        service: _WidgetFakeService(
+          InstallChannel.windowsInstaller,
+          _release(),
+        ),
+        currentVersion: '0.3.3',
+      );
+      await provider.checkForUpdates(manual: true);
 
-    await tester.tap(find.text('下载安装包'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text("sudo apt install '/tmp/BragiMint-linux-x64-0.4.0.deb'"),
-      findsOneWidget,
-    );
-    expect(find.text('打开文件夹'), findsOneWidget);
-  });
+      await tester.pumpWidget(_wrap(provider, const UpdateBanner()));
+      await tester.pumpAndSettle();
+      expect(find.text('发现新版本 BragiMint v0.4.0'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      expect(find.text('发现新版本 BragiMint v0.4.0'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'UpdateDialog shows deb install command and feedback on launcher failure',
+    (tester) async {
+      final launcher = _WidgetFakeLauncher()
+        ..openUrlResult = false
+        ..revealFileResult = false;
+      final provider = UpdateProvider(
+        service: _WidgetFakeService(
+          InstallChannel.linuxDeb,
+          _release(),
+          launcherFake: launcher,
+        ),
+        currentVersion: '0.3.3',
+      );
+      await provider.checkForUpdates(manual: true);
+
+      await tester.pumpWidget(_wrap(provider, const UpdateDialog()));
+      await tester.pumpAndSettle();
+      expect(find.text('下载安装包'), findsOneWidget);
+
+      await tester.tap(find.text('打开发布页'));
+      await tester.pumpAndSettle();
+      expect(find.text('无法打开发布页面。'), findsOneWidget);
+
+      await tester.tap(find.text('下载安装包'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text("sudo apt install '/tmp/BragiMint-linux-x64-0.4.0.deb'"),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('打开文件夹'));
+      await tester.pumpAndSettle();
+      expect(find.text('无法打开下载文件夹。'), findsOneWidget);
+    },
+  );
 
   testWidgets('UpdateDialog disables direct install when SHA-256 is missing', (
     tester,
   ) async {
-    final provider = UpdateProvider(
+    final winProvider = UpdateProvider(
       service: _WidgetFakeService(
         InstallChannel.windowsInstaller,
         _release(includeSha256: false),
       ),
       currentVersion: '0.3.3',
     );
-    await provider.checkForUpdates(manual: true);
+    await winProvider.checkForUpdates(manual: true);
 
-    await tester.pumpWidget(_wrap(provider, const UpdateDialog()));
+    await tester.pumpWidget(_wrap(winProvider, const UpdateDialog()));
     await tester.pumpAndSettle();
     expect(find.text('下载并安装'), findsNothing);
     expect(find.textContaining('未提供校验值'), findsOneWidget);
+
+    final appImageProvider = UpdateProvider(
+      service: _WidgetFakeService(
+        InstallChannel.linuxAppImage,
+        _release(includeSha256: false),
+        appImagePath: '/home/u/Apps/BragiMint.AppImage',
+        appImageDirWritable: true,
+      ),
+      currentVersion: '0.3.3',
+    );
+    await appImageProvider.checkForUpdates(manual: true);
+
+    await tester.pumpWidget(_wrap(appImageProvider, const UpdateDialog()));
+    await tester.pumpAndSettle();
+    expect(find.text('下载并更新'), findsNothing);
+  });
+
+  testWidgets('LeftSidebar shows update badge only for unseen updates', (
+    tester,
+  ) async {
+    final updateProvider = UpdateProvider(
+      service: _WidgetFakeService(InstallChannel.windowsInstaller, _release()),
+      currentVersion: '0.3.3',
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => AudioProvider()),
+          ChangeNotifierProvider(
+            create: (_) => TranscodeProvider(
+              binaryService: const FakeBinaryService.found(),
+            ),
+          ),
+          ChangeNotifierProvider(create: (_) => LyricsProvider()),
+          ChangeNotifierProvider(create: (_) => LocaleController()),
+          ChangeNotifierProvider(create: (_) => ThemeController()),
+          ChangeNotifierProvider(create: (_) => NavigationController()),
+          ChangeNotifierProvider.value(value: updateProvider),
+        ],
+        child: const MaterialApp(
+          locale: Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: LeftSidebar()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final settingsBadge = find.descendant(
+      of: find.byType(Badge),
+      matching: find.byIcon(Icons.settings_outlined),
+    );
+    expect(settingsBadge, findsNothing);
+
+    await updateProvider.checkForUpdates(manual: true);
+    await tester.pumpAndSettle();
+    expect(settingsBadge, findsOneWidget);
+
+    updateProvider.skipCurrentUpdate();
+    await tester.pumpAndSettle();
+    expect(settingsBadge, findsNothing);
   });
 }

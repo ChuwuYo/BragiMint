@@ -77,7 +77,7 @@ class AppConstants {
   static const double lyricMinTitleMatchScore = 0.30;
   static const double lyricHighConfidenceMatchScore = 0.85;
   static const String appUserAgent =
-      '$appName/$appVersion (https://github.com/ChuwuYo/BragiMint)';
+      '$appName/$appVersion (https://github.com/$githubRepositoryOwner/$githubRepositoryName)';
   static const String lrclibUserAgent = appUserAgent;
   static const String lrcApiJsonEndpoint = 'https://api.lrc.cx/jsonapi';
   static const String kuwoDecryptKey = 'yeelion';
@@ -186,7 +186,8 @@ class AppConstants {
   static const Duration metadataRequestTimeout = Duration(seconds: 10);
   static const Duration metadataCoverDownloadTimeout = Duration(seconds: 12);
   static const int metadataCoverMaxBytes = 15 * 1024 * 1024;
-  static const int metadataCoverMaxRedirects = 5;
+  static const int httpMaxRedirects = 5;
+  static const int metadataCoverMaxRedirects = httpMaxRedirects;
   static const int metadataCoverCacheMaxEntries = 12;
   static const int metadataCoverCacheMaxTotalBytes = 24 * 1024 * 1024;
   static const int metadataCoverNotFoundCacheMaxEntries = 64;
@@ -655,7 +656,17 @@ class AppConstants {
   static const Duration updateDownloadTimeout = Duration(minutes: 10);
   static const int updateApiMaxBytes = 2 * 1024 * 1024;
   static const int updateAssetMaxBytes = 256 * 1024 * 1024;
-  static const int updateMaxRedirects = 5;
+  static const int updateMaxRedirects = httpMaxRedirects;
+  static const Duration updateProgressNotifyInterval = Duration(
+    milliseconds: 100,
+  );
+  static const double updateProgressNotifyMinDelta = 0.01;
+  static const double updateDialogMaxHeight = 420.0;
+  static const double updateDialogHorizontalInset = 160.0;
+  static const double sidebarBadgeSize = 6.0;
+  static const String monospaceFontFamily = 'monospace';
+  static const String updateAssetPlatformWindowsX64 = 'windows-x64';
+  static const String updateAssetPlatformLinuxX64 = 'linux-x64';
   static const String updateCacheFolderName = 'updates';
   static const String updatePartFileSuffix = '.part';
   static const String windowsInstallerRelaunchArg = '/RELAUNCH=1';

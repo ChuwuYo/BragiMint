@@ -2891,7 +2891,7 @@ abstract class AppLocalizations {
   /// No description provided for @updateChecksumVerified.
   ///
   /// In en, this message translates to:
-  /// **'SHA-256 verified'**
+  /// **'SHA-256 checksum available'**
   String get updateChecksumVerified;
 
   /// No description provided for @updateChecksumUnavailable.
@@ -2990,6 +2990,18 @@ abstract class AppLocalizations {
   /// **'Open folder'**
   String get updateOpenFolder;
 
+  /// No description provided for @updateOpenFolderFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to open the download folder.'**
+  String get updateOpenFolderFailed;
+
+  /// No description provided for @updateOpenLinkFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to open the release page.'**
+  String get updateOpenLinkFailed;
+
   /// No description provided for @updateOpenReleasePage.
   ///
   /// In en, this message translates to:
@@ -3067,12 +3079,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Received unexpected release metadata from GitHub.'**
   String get updateErrorInvalidResponse;
-
-  /// No description provided for @updateErrorNoCompatibleAsset.
-  ///
-  /// In en, this message translates to:
-  /// **'No compatible update package was found for your installation.'**
-  String get updateErrorNoCompatibleAsset;
 
   /// No description provided for @updateErrorUnsafeUrl.
   ///

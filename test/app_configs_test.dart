@@ -58,7 +58,7 @@ void main() {
         'lyricSortAscending': 'not_bool',
         'autoCheckUpdates': 'not_bool',
         'lastUpdateCheckAt': 'not-a-timestamp',
-        'skippedUpdateVersion': '   ',
+        'skippedUpdateVersion': 'not-a-version',
       });
       expect(parsed.toJson(), defaults.toJson());
       expect(parsed, defaults);
@@ -124,7 +124,7 @@ void main() {
         'lyricSortAscending': false,
         'autoCheckUpdates': false,
         'lastUpdateCheckAt': '2026-12-28T10:00:00.000Z',
-        'skippedUpdateVersion': '  0.4.0 ',
+        'skippedUpdateVersion': '  v0.4.0 ',
       };
       final config = AppConfigs.fromJson(input);
       expect(config.fontFamily, 'Segoe UI');
@@ -198,6 +198,15 @@ void main() {
       expect(
         config,
         isNot(AppConfigs.fromJson({...json, 'autoCheckUpdates': true})),
+      );
+      expect(
+        config,
+        isNot(
+          AppConfigs.fromJson({
+            ...json,
+            'lastUpdateCheckAt': '2026-12-29T10:00:00.000Z',
+          }),
+        ),
       );
       expect(
         config,

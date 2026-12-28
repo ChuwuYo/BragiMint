@@ -836,7 +836,7 @@
       }
     }
   },
-  "updateChecksumVerified": "支持 SHA-256 校验",
+  "updateChecksumVerified": "已提供 SHA-256 校验值",
   "updateChecksumUnavailable": "GitHub API 未提供校验值，建议前往发布页核对后手动下载。",
   "updateDownloadAndInstall": "下载并安装",
   "updateDownloadAndUpdate": "下载并更新",
@@ -863,6 +863,8 @@
   "updateCopyCommand": "复制命令",
   "updateCommandCopied": "已复制安装命令",
   "updateOpenFolder": "打开文件夹",
+  "updateOpenFolderFailed": "无法打开下载文件夹。",
+  "updateOpenLinkFailed": "无法打开发布页面。",
   "updateOpenReleasePage": "打开发布页",
   "updateSkipVersion": "跳过此版本",
   "updateRemindLater": "稍后提醒",
@@ -876,7 +878,6 @@
   "updateErrorNetwork": "无法连接 GitHub，请检查网络后重试。",
   "updateErrorRateLimited": "触发 GitHub API 请求频率限制，请稍后重试或打开发布页。",
   "updateErrorInvalidResponse": "GitHub 返回的发布信息格式异常。",
-  "updateErrorNoCompatibleAsset": "未找到适配当前安装方式的安装包。",
   "updateErrorUnsafeUrl": "已阻止不安全的下载链接。",
   "updateErrorTooManyRedirects": "下载重定向次数过多。",
   "updateErrorTooLarge": "安装包大小超出安全上限。",

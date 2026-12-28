@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../constants.dart';
+import 'app_update_info.dart';
 
 class AppConfigs {
   static const int currentSchemaVersion = 1;
@@ -348,7 +349,7 @@ class AppConfigs {
         AppConstants.defaultAutoCheckUpdates,
       ),
       lastUpdateCheckAt: _parseIsoTimestamp(json['lastUpdateCheckAt']),
-      skippedUpdateVersion: _parseOptionalPath(json['skippedUpdateVersion']),
+      skippedUpdateVersion: _parseOptionalVersion(json['skippedUpdateVersion']),
     );
   }
 
@@ -423,6 +424,12 @@ class AppConfigs {
     final trimmed = _parseOptionalPath(raw);
     if (trimmed == null) return null;
     return DateTime.tryParse(trimmed)?.toUtc().toIso8601String();
+  }
+
+  static String? _parseOptionalVersion(Object? raw) {
+    final trimmed = _parseOptionalPath(raw);
+    if (trimmed == null) return null;
+    return AppVersion.tryParse(trimmed)?.normalized;
   }
 
   /// 非空字符串视为自定义字体，否则回退到内置默认字体（null）。

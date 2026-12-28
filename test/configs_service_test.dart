@@ -147,5 +147,34 @@ void main() {
       expect(exeFile.existsSync(), isTrue);
       expect(userFile.existsSync(), isFalse);
     });
+
+    test(
+      'flush persists debounced settings immediately and atomically',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('configs_flush_');
+        addTearDown(() => dir.delete(recursive: true));
+        final exeFile = File(p.join(dir.path, 'exe.json'));
+        final userFile = File(p.join(dir.path, 'user.json'));
+        final updated = AppConfigs.fromJson({
+          ...AppConfigs.defaults().toJson(),
+          'sidebarExpanded': false,
+          'autoCheckUpdates': false,
+        });
+
+        final store = AppConfigsStore(
+          exeConfigFile: exeFile,
+          userConfigFile: userFile,
+          legacyConfigFiles: const [],
+          isSystemLocationOverride: false,
+        );
+
+        store.scheduleSave(updated);
+        expect(exeFile.existsSync(), isFalse);
+
+        await store.flush();
+        expect(exeFile.existsSync(), isTrue);
+        expect(await store.load(), updated);
+      },
+    );
   });
 }

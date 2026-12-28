@@ -29,6 +29,7 @@ class AppConfigsStore {
   AppConfigs? _lastQueued;
   AppConfigs? _lastSaved;
   Timer? _debounce;
+  Future<bool>? _inFlightSave;
 
   void setBaseline(AppConfigs settings) {
     _lastQueued = settings;
@@ -90,12 +91,44 @@ class AppConfigsStore {
     if (_lastSaved == settings && _lastQueued == settings) return;
     _lastQueued = settings;
     _debounce?.cancel();
-    _debounce = Timer(AppConstants.settingsSaveDebounce, () async {
+    _debounce = Timer(AppConstants.settingsSaveDebounce, () {
+      unawaited(_runQueuedSave());
+    });
+  }
+
+  /// Cancels any pending debounce timer and waits until the latest queued
+  /// settings snapshot is written to disk.
+  Future<void> flush() async {
+    _debounce?.cancel();
+    _debounce = null;
+    while (true) {
+      final inFlight = _inFlightSave;
+      if (inFlight != null) {
+        await inFlight;
+        continue;
+      }
       final toSave = _lastQueued;
       if (toSave == null || _lastSaved == toSave) return;
-      final saved = await _save(toSave);
+      await _runQueuedSave();
+    }
+  }
+
+  Future<bool> _runQueuedSave() async {
+    final existing = _inFlightSave;
+    if (existing != null) return existing;
+    final toSave = _lastQueued;
+    if (toSave == null || _lastSaved == toSave) return true;
+    final future = _save(toSave);
+    _inFlightSave = future;
+    try {
+      final saved = await future;
       if (saved) _lastSaved = toSave;
-    });
+      return saved;
+    } finally {
+      if (identical(_inFlightSave, future)) {
+        _inFlightSave = null;
+      }
+    }
   }
 
   Future<AppConfigs?> _tryRead(File file) async {
@@ -139,11 +172,41 @@ class AppConfigsStore {
   }
 
   Future<bool> _tryWrite(File file, String content) async {
+    File? tempFile;
     try {
       await file.parent.create(recursive: true);
-      await file.writeAsString(content);
+      tempFile = File(
+        '${file.path}.tmp.${DateTime.now().microsecondsSinceEpoch}',
+      );
+      await tempFile.writeAsString(content, flush: true);
+      if (Platform.isWindows && await file.exists()) {
+        final backup = File(
+          '${file.path}.bak.${DateTime.now().microsecondsSinceEpoch}',
+        );
+        await file.rename(backup.path);
+        try {
+          await tempFile.rename(file.path);
+        } on Object {
+          if (await backup.exists()) await backup.rename(file.path);
+          rethrow;
+        }
+        try {
+          await backup.delete();
+        } on FileSystemException {
+          // Best-effort cleanup.
+        }
+      } else {
+        await tempFile.rename(file.path);
+      }
       return true;
     } catch (_) {
+      if (tempFile != null) {
+        try {
+          if (await tempFile.exists()) await tempFile.delete();
+        } on FileSystemException {
+          // Best-effort cleanup.
+        }
+      }
       return false;
     }
   }

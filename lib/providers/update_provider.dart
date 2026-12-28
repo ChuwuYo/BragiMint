@@ -12,13 +12,16 @@ class UpdateProvider extends ChangeNotifier {
     UpdateService? service,
     String currentVersion = AppConstants.appVersion,
     DateTime Function()? clock,
+    Future<void> Function()? beforeExit,
   }) : _service = service ?? UpdateService(),
        _currentVersionRaw = currentVersion,
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now,
+       _beforeExit = beforeExit;
 
   final UpdateService _service;
   final String _currentVersionRaw;
   final DateTime Function() _clock;
+  final Future<void> Function()? _beforeExit;
 
   bool _autoCheckUpdates = AppConstants.defaultAutoCheckUpdates;
   String? _lastUpdateCheckAt;
@@ -27,6 +30,7 @@ class UpdateProvider extends ChangeNotifier {
   UpdateCheckStatus _status = UpdateCheckStatus.idle;
   UpdateActionState _actionState = UpdateActionState.idle;
   AppUpdateRelease? _availableRelease;
+  String _availableReleaseNotes = '';
   UpdateAsset? _targetAsset;
   bool _canAutoApplyAppImage = false;
   double _downloadProgress = 0;
@@ -35,7 +39,9 @@ class UpdateProvider extends ChangeNotifier {
   String? _downloadedFilePath;
   UpdateErrorKind? _errorKind;
   String? _dismissedBannerVersion;
-  bool _cancelRequested = false;
+  UpdateCancelToken? _activeCancelToken;
+  DateTime? _lastProgressNotifyAt;
+  double _lastNotifiedProgress = 0;
   bool _disposed = false;
   Future<void>? _activeCheck;
 
@@ -54,6 +60,9 @@ class UpdateProvider extends ChangeNotifier {
   UpdateActionState get actionState => _actionState;
 
   AppUpdateRelease? get availableRelease => _availableRelease;
+
+  /// Pre-summarized release notes cached when [_availableRelease] changes.
+  String get availableReleaseNotes => _availableReleaseNotes;
 
   UpdateAsset? get targetAsset => _targetAsset;
 
@@ -157,7 +166,7 @@ class UpdateProvider extends ChangeNotifier {
 
   /// Runs a silent background update check when enabled and past the throttle interval.
   Future<void> maybeAutoCheckOnStartup() async {
-    if (!_autoCheckUpdates || _disposed) return;
+    if (!_autoCheckUpdates || _disposed || isActionBusy) return;
     if (_lastUpdateCheckAt != null) {
       final last = DateTime.tryParse(_lastUpdateCheckAt!);
       if (last != null &&
@@ -170,6 +179,7 @@ class UpdateProvider extends ChangeNotifier {
   }
 
   Future<void> checkForUpdates({bool manual = true}) {
+    if (isActionBusy) return Future.value();
     final ongoing = _activeCheck;
     if (ongoing != null) return ongoing;
     final future = _performCheck(manual: manual);
@@ -183,7 +193,7 @@ class UpdateProvider extends ChangeNotifier {
   }
 
   Future<void> _performCheck({required bool manual}) async {
-    if (_disposed) return;
+    if (_disposed || isActionBusy) return;
     _status = UpdateCheckStatus.checking;
     _errorKind = null;
     if (manual) {
@@ -216,7 +226,7 @@ class UpdateProvider extends ChangeNotifier {
           );
         }
         if (_disposed) return;
-        _availableRelease = release;
+        _setAvailableRelease(release);
         _targetAsset = UpdateService.resolveTargetAsset(release, channel);
         _canAutoApplyAppImage = writableAppImage;
         _status = UpdateCheckStatus.available;
@@ -225,7 +235,7 @@ class UpdateProvider extends ChangeNotifier {
           _dismissedBannerVersion = null;
         }
       } else {
-        _availableRelease = null;
+        _setAvailableRelease(null);
         _targetAsset = null;
         _canAutoApplyAppImage = false;
         _downloadedFilePath = null;
@@ -239,7 +249,6 @@ class UpdateProvider extends ChangeNotifier {
         _status = UpdateCheckStatus.error;
         _errorKind = e.kind;
       } else {
-        // Keep silent on background failures; preserve any prior result.
         _status = _availableRelease != null
             ? UpdateCheckStatus.available
             : UpdateCheckStatus.idle;
@@ -268,13 +277,16 @@ class UpdateProvider extends ChangeNotifier {
     final appImagePath = channel == InstallChannel.linuxAppImage
         ? _service.currentAppImagePath()
         : null;
-    final directApply =
+    final initialDirectApply =
         channel == InstallChannel.windowsInstaller ||
         (channel == InstallChannel.linuxAppImage &&
             _canAutoApplyAppImage &&
             appImagePath != null);
 
-    _cancelRequested = false;
+    final cancelToken = UpdateCancelToken();
+    _activeCancelToken = cancelToken;
+    _lastProgressNotifyAt = null;
+    _lastNotifiedProgress = 0;
     _errorKind = null;
     _downloadProgress = 0;
     _downloadedBytes = 0;
@@ -284,23 +296,30 @@ class UpdateProvider extends ChangeNotifier {
     _notifySafely();
 
     try {
-      final downloadDir = await _service.resolveDownloadDirectory(
+      final destination = await _service.resolveDownloadDirectory(
         channel: channel,
-        appImagePath: directApply ? appImagePath : null,
+        appImagePath: initialDirectApply ? appImagePath : null,
       );
+      final effectiveDirectAppImage =
+          channel == InstallChannel.linuxAppImage &&
+          destination.canDirectApplyAppImage &&
+          appImagePath != null;
+      if (channel == InstallChannel.linuxAppImage) {
+        _canAutoApplyAppImage = effectiveDirectAppImage;
+      }
+      final requireSha256 =
+          channel == InstallChannel.windowsInstaller || effectiveDirectAppImage;
+      final stagingFileName = effectiveDirectAppImage
+          ? '${asset.name}.download'
+          : null;
+
       final filePath = await _service.downloadAsset(
         asset,
-        targetDirectory: downloadDir,
-        requireSha256: directApply,
-        isCancelled: () => _cancelRequested || _disposed,
-        onProgress: (received, total) {
-          _downloadedBytes = received;
-          _totalBytes = total;
-          _downloadProgress = total > 0
-              ? (received / total).clamp(0.0, 1.0)
-              : 0;
-          _notifySafely();
-        },
+        targetDirectory: destination.directory,
+        targetFileName: stagingFileName,
+        requireSha256: requireSha256,
+        cancelToken: cancelToken,
+        onProgress: _handleDownloadProgress,
         onVerifying: () {
           _actionState = UpdateActionState.verifying;
           _downloadProgress = 1;
@@ -322,13 +341,11 @@ class UpdateProvider extends ChangeNotifier {
           _notifySafely();
           return;
         }
-        _service.launcher.exitApp();
+        await _flushAndExit();
         return;
       }
 
-      if (channel == InstallChannel.linuxAppImage &&
-          _canAutoApplyAppImage &&
-          appImagePath != null) {
+      if (effectiveDirectAppImage) {
         _actionState = UpdateActionState.installing;
         _notifySafely();
         await _service.applyAppImageUpdate(
@@ -359,12 +376,36 @@ class UpdateProvider extends ChangeNotifier {
       _actionState = UpdateActionState.error;
       _errorKind = UpdateErrorKind.network;
       _notifySafely();
+    } finally {
+      if (identical(_activeCancelToken, cancelToken)) {
+        _activeCancelToken = null;
+      }
+    }
+  }
+
+  void _handleDownloadProgress(int received, int total) {
+    _downloadedBytes = received;
+    _totalBytes = total;
+    final nextProgress = total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
+    _downloadProgress = nextProgress;
+
+    final now = _clock();
+    final elapsed = _lastProgressNotifyAt == null
+        ? AppConstants.updateProgressNotifyInterval
+        : now.difference(_lastProgressNotifyAt!);
+    final delta = (nextProgress - _lastNotifiedProgress).abs();
+    if (nextProgress >= 1.0 ||
+        delta >= AppConstants.updateProgressNotifyMinDelta ||
+        elapsed >= AppConstants.updateProgressNotifyInterval) {
+      _lastProgressNotifyAt = now;
+      _lastNotifiedProgress = nextProgress;
+      _notifySafely();
     }
   }
 
   void cancelDownload() {
     if (_actionState == UpdateActionState.downloading) {
-      _cancelRequested = true;
+      _activeCancelToken?.cancel();
     }
   }
 
@@ -391,8 +432,20 @@ class UpdateProvider extends ChangeNotifier {
       _notifySafely();
       return false;
     }
-    _service.launcher.exitApp();
+    await _flushAndExit();
     return true;
+  }
+
+  Future<void> _flushAndExit() async {
+    await _beforeExit?.call();
+    _service.launcher.exitApp();
+  }
+
+  void _setAvailableRelease(AppUpdateRelease? release) {
+    _availableRelease = release;
+    _availableReleaseNotes = release == null
+        ? ''
+        : UpdateService.summarizeReleaseNotes(release.body);
   }
 
   void _notifySafely() {
@@ -404,7 +457,7 @@ class UpdateProvider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _cancelRequested = true;
+    _activeCancelToken?.cancel();
     _service.dispose();
     super.dispose();
   }

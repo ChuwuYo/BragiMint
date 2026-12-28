@@ -1524,7 +1524,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get updateChecksumVerified => '支持 SHA-256 校验';
+  String get updateChecksumVerified => '已提供 SHA-256 校验值';
 
   @override
   String get updateChecksumUnavailable => 'GitHub API 未提供校验值，建议前往发布页核对后手动下载。';
@@ -1578,6 +1578,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateOpenFolder => '打开文件夹';
 
   @override
+  String get updateOpenFolderFailed => '无法打开下载文件夹。';
+
+  @override
+  String get updateOpenLinkFailed => '无法打开发布页面。';
+
+  @override
   String get updateOpenReleasePage => '打开发布页';
 
   @override
@@ -1615,9 +1621,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get updateErrorInvalidResponse => 'GitHub 返回的发布信息格式异常。';
-
-  @override
-  String get updateErrorNoCompatibleAsset => '未找到适配当前安装方式的安装包。';
 
   @override
   String get updateErrorUnsafeUrl => '已阻止不安全的下载链接。';

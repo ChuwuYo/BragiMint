@@ -129,21 +129,13 @@ class UpdateAsset {
 class AppUpdateRelease {
   const AppUpdateRelease({
     required this.version,
-    required this.tagName,
-    required this.name,
     required this.body,
     required this.htmlUrl,
     required this.assets,
-    this.publishedAt,
-    this.isPrerelease = false,
   });
 
   final AppVersion version;
-  final String tagName;
-  final String name;
   final String body;
   final Uri htmlUrl;
   final List<UpdateAsset> assets;
-  final DateTime? publishedAt;
-  final bool isPrerelease;
 }

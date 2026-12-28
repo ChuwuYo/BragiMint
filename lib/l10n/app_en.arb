@@ -836,7 +836,7 @@
       }
     }
   },
-  "updateChecksumVerified": "SHA-256 verified",
+  "updateChecksumVerified": "SHA-256 checksum available",
   "updateChecksumUnavailable": "Checksum unavailable from GitHub API. Open the release page to verify manually.",
   "updateDownloadAndInstall": "Download & install",
   "updateDownloadAndUpdate": "Download & update",
@@ -863,6 +863,8 @@
   "updateCopyCommand": "Copy command",
   "updateCommandCopied": "Install command copied",
   "updateOpenFolder": "Open folder",
+  "updateOpenFolderFailed": "Failed to open the download folder.",
+  "updateOpenLinkFailed": "Failed to open the release page.",
   "updateOpenReleasePage": "Open release page",
   "updateSkipVersion": "Skip this version",
   "updateRemindLater": "Later",
@@ -876,7 +878,6 @@
   "updateErrorNetwork": "Failed to reach GitHub. Check your network connection and try again.",
   "updateErrorRateLimited": "GitHub API rate limit reached. Please try again later or open the release page.",
   "updateErrorInvalidResponse": "Received unexpected release metadata from GitHub.",
-  "updateErrorNoCompatibleAsset": "No compatible update package was found for your installation.",
   "updateErrorUnsafeUrl": "Blocked an untrusted download URL.",
   "updateErrorTooManyRedirects": "Too many redirects while downloading the update.",
   "updateErrorTooLarge": "Update file exceeded the maximum allowed size.",

@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import '../../constants.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/update_provider.dart';
+import '../../services/cover_image_service.dart';
+import '../../services/error_message_mapper.dart';
 import '../../services/update/update_service.dart';
 import '../common/bragimint_snack_bar.dart';
 import 'update_ui_helpers.dart';
@@ -43,9 +45,20 @@ class UpdateDialog extends StatelessWidget {
 
     final channel = provider.installChannel;
     final asset = provider.targetAsset;
-    final notesSummary = UpdateService.summarizeReleaseNotes(release.body);
+    final notesSummary = provider.availableReleaseNotes;
     final actionState = provider.actionState;
     final isBusy = provider.isActionBusy;
+
+    Future<void> handleOpenReleasePage() async {
+      final ok = await provider.openReleasePage();
+      if (!ok && context.mounted) {
+        BragiMintSnackBar.showFloating(
+          context,
+          message: l10n.updateOpenLinkFailed,
+          coversWindow: true,
+        );
+      }
+    }
 
     return AlertDialog(
       titlePadding: const EdgeInsets.fromLTRB(
@@ -77,8 +90,10 @@ class UpdateDialog extends StatelessWidget {
       ),
       content: ConstrainedBox(
         constraints: const BoxConstraints(
-          maxWidth: AppConstants.dialogMaxWidth - 160,
-          maxHeight: 420,
+          maxWidth:
+              AppConstants.dialogMaxWidth -
+              AppConstants.updateDialogHorizontalInset,
+          maxHeight: AppConstants.updateDialogMaxHeight,
         ),
         child: SingleChildScrollView(
           child: Column(
@@ -100,9 +115,9 @@ class UpdateDialog extends StatelessWidget {
                       color: scheme.primary,
                     ),
                   ),
-                  _InfoChip(
+                  UpdateChannelChip(
                     label: UpdateUiHelpers.channelLabel(l10n, channel),
-                    scheme: scheme,
+                    highlighted: true,
                   ),
                 ],
               ),
@@ -110,7 +125,7 @@ class UpdateDialog extends StatelessWidget {
               if (asset != null)
                 _AssetSummaryBox(
                   fileName: asset.name,
-                  sizeLabel: UpdateUiHelpers.formatBytes(asset.size),
+                  sizeLabel: CoverImageService.formatByteSize(asset.size),
                   hasSha256: asset.hasSha256,
                 )
               else
@@ -162,7 +177,7 @@ class UpdateDialog extends StatelessWidget {
             child: Text(l10n.updateSkipVersion),
           ),
         TextButton(
-          onPressed: provider.openReleasePage,
+          onPressed: handleOpenReleasePage,
           child: Text(l10n.updateOpenReleasePage),
         ),
         if (actionState == UpdateActionState.downloading)
@@ -204,7 +219,16 @@ class UpdateDialog extends StatelessWidget {
     if (state == UpdateActionState.downloaded) {
       return [
         FilledButton.icon(
-          onPressed: provider.openDownloadedLocation,
+          onPressed: () async {
+            final ok = await provider.openDownloadedLocation();
+            if (!ok && context.mounted) {
+              BragiMintSnackBar.showFloating(
+                context,
+                message: l10n.updateOpenFolderFailed,
+                coversWindow: true,
+              );
+            }
+          },
           icon: const Icon(
             Icons.folder_open_outlined,
             size: AppConstants.iconSizeMedium,
@@ -240,34 +264,6 @@ class UpdateDialog extends StatelessWidget {
         label: Text(label),
       ),
     ];
-  }
-}
-
-class _InfoChip extends StatelessWidget {
-  const _InfoChip({required this.label, required this.scheme});
-
-  final String label;
-  final ColorScheme scheme;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppConstants.spacingSmall,
-        vertical: AppConstants.spacingTiny,
-      ),
-      decoration: BoxDecoration(
-        color: scheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(AppConstants.borderRadiusSmall),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: scheme.onSecondaryContainer,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-    );
   }
 }
 
@@ -348,8 +344,8 @@ class _ActionStatusSection extends StatelessWidget {
           const SizedBox(height: AppConstants.spacingExtraSmall),
           Text(
             l10n.updateDownloadingProgress(
-              UpdateUiHelpers.formatBytes(provider.downloadedBytes),
-              UpdateUiHelpers.formatBytes(provider.totalBytes),
+              CoverImageService.formatByteSize(provider.downloadedBytes),
+              CoverImageService.formatByteSize(provider.totalBytes),
             ),
             style: theme.textTheme.labelSmall?.copyWith(
               color: scheme.onSurfaceVariant,
@@ -389,7 +385,7 @@ class _ActionStatusSection extends StatelessWidget {
       UpdateActionState.error => _StatusCallout(
         icon: Icons.error_outline,
         color: scheme.error,
-        text: UpdateUiHelpers.errorMessage(
+        text: ErrorMessageMapper.formatUpdateError(
           l10n,
           provider.errorKind ?? UpdateErrorKind.network,
         ),
@@ -432,9 +428,9 @@ class _ActionStatusSection extends StatelessWidget {
                 Expanded(
                   child: SelectableText(
                     debCommand,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontFamily: AppConstants.monospaceFontFamily,
+                    ),
                   ),
                 ),
                 const SizedBox(width: AppConstants.spacingSmall),

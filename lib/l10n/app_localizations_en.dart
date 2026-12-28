@@ -1577,7 +1577,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get updateChecksumVerified => 'SHA-256 verified';
+  String get updateChecksumVerified => 'SHA-256 checksum available';
 
   @override
   String get updateChecksumUnavailable =>
@@ -1635,6 +1635,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateOpenFolder => 'Open folder';
 
   @override
+  String get updateOpenFolderFailed => 'Failed to open the download folder.';
+
+  @override
+  String get updateOpenLinkFailed => 'Failed to open the release page.';
+
+  @override
   String get updateOpenReleasePage => 'Open release page';
 
   @override
@@ -1675,10 +1681,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get updateErrorInvalidResponse =>
       'Received unexpected release metadata from GitHub.';
-
-  @override
-  String get updateErrorNoCompatibleAsset =>
-      'No compatible update package was found for your installation.';
 
   @override
   String get updateErrorUnsafeUrl => 'Blocked an untrusted download URL.';

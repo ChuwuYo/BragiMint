@@ -282,7 +282,7 @@ class _SidebarItem extends StatelessWidget {
     Widget iconWidget = Icon(icon);
     if (showBadge) {
       iconWidget = Badge(
-        smallSize: 6,
+        smallSize: AppConstants.sidebarBadgeSize,
         backgroundColor: scheme.primary,
         child: iconWidget,
       );

@@ -58,6 +58,41 @@ final class BoundedFetchRejected extends BoundedFetchResult {
   final BoundedFetchFailure reason;
 }
 
+/// Outcome of opening a bounded manual-redirect HTTPS response stream.
+sealed class BoundedStreamResult {
+  const BoundedStreamResult();
+}
+
+final class BoundedStreamSuccess extends BoundedStreamResult {
+  const BoundedStreamSuccess(
+    this.response, {
+    required this.deadline,
+    this.retryAfterHeader,
+  });
+
+  final http.StreamedResponse response;
+  final DateTime deadline;
+  final String? retryAfterHeader;
+}
+
+final class BoundedStreamHttpError extends BoundedStreamResult {
+  const BoundedStreamHttpError({
+    required this.statusCode,
+    required this.uri,
+    this.retryAfterHeader,
+  });
+
+  final int statusCode;
+  final Uri uri;
+  final String? retryAfterHeader;
+}
+
+final class BoundedStreamRejected extends BoundedStreamResult {
+  const BoundedStreamRejected(this.reason);
+
+  final BoundedFetchFailure reason;
+}
+
 /// Shared HTTP status, JSON decoding, and bounded-redirect fetch helpers.
 abstract final class HttpSourceSupport {
   static const Set<int> defaultRedirectStatusCodes = {301, 302, 303, 307, 308};
@@ -95,20 +130,20 @@ abstract final class HttpSourceSupport {
     }
   }
 
-  /// Executes an HTTPS GET with manual bounded redirects, per-hop [validateUri]
-  /// checks (for allowlists/SSRF/DNS validation), byte caps, and a single deadline.
-  static Future<BoundedFetchResult> fetchBoundedHttps(
+  /// Opens an HTTPS GET stream with manual bounded redirects, per-hop
+  /// [validateUri] checks, a single shared deadline, and late-response cleanup.
+  static Future<BoundedStreamResult> openBoundedHttpsStream(
     http.Client client,
     Uri initialUri, {
-    required int maxBytes,
     required Duration timeout,
     DateTime? deadline,
     DateTime Function()? clock,
     Map<String, String> headers = const {},
-    int maxRedirects = AppConstants.metadataCoverMaxRedirects,
+    int maxRedirects = AppConstants.httpMaxRedirects,
     Set<int> redirectStatusCodes = defaultRedirectStatusCodes,
     bool returnRedirectWithoutLocationAsHttpError = false,
-    bool swallowStreamErrors = false,
+    bool swallowSendErrors = false,
+    bool Function()? isCancelled,
     FutureOr<bool> Function(
       Uri uri,
       DateTime deadline,
@@ -121,20 +156,23 @@ abstract final class HttpSourceSupport {
     var currentUri = initialUri;
 
     for (var redirects = 0; redirects <= maxRedirects; redirects++) {
+      if (isCancelled?.call() == true) {
+        return const BoundedStreamRejected(BoundedFetchFailure.streamError);
+      }
       final preCheckRemaining = effectiveDeadline.difference(now());
       if (preCheckRemaining <= Duration.zero) {
-        return const BoundedFetchRejected(BoundedFetchFailure.timeout);
+        return const BoundedStreamRejected(BoundedFetchFailure.timeout);
       }
       if (currentUri.scheme.toLowerCase() != 'https') {
-        return const BoundedFetchRejected(BoundedFetchFailure.unsafeUri);
+        return const BoundedStreamRejected(BoundedFetchFailure.unsafeUri);
       }
       if (validateUri != null &&
           !await validateUri(currentUri, effectiveDeadline, now)) {
-        return const BoundedFetchRejected(BoundedFetchFailure.unsafeUri);
+        return const BoundedStreamRejected(BoundedFetchFailure.unsafeUri);
       }
       final sendRemaining = effectiveDeadline.difference(now());
       if (sendRemaining <= Duration.zero) {
-        return const BoundedFetchRejected(BoundedFetchFailure.timeout);
+        return const BoundedStreamRejected(BoundedFetchFailure.timeout);
       }
       final request = http.Request('GET', currentUri)
         ..followRedirects = false
@@ -150,7 +188,12 @@ abstract final class HttpSourceSupport {
             onError: (Object _, StackTrace _) {},
           ),
         );
-        return const BoundedFetchRejected(BoundedFetchFailure.timeout);
+        return const BoundedStreamRejected(BoundedFetchFailure.timeout);
+      } on Object {
+        if (swallowSendErrors) {
+          return const BoundedStreamRejected(BoundedFetchFailure.streamError);
+        }
+        rethrow;
       }
       if (redirectStatusCodes.contains(response.statusCode)) {
         final location = response.headers['location']?.trim();
@@ -158,16 +201,18 @@ abstract final class HttpSourceSupport {
         await cancelStream(response.stream);
         if (location == null || location.isEmpty) {
           if (returnRedirectWithoutLocationAsHttpError) {
-            return BoundedFetchHttpError(
+            return BoundedStreamHttpError(
               statusCode: response.statusCode,
               uri: currentUri,
               retryAfterHeader: retryAfter,
             );
           }
-          return const BoundedFetchRejected(BoundedFetchFailure.redirectFailed);
+          return const BoundedStreamRejected(
+            BoundedFetchFailure.redirectFailed,
+          );
         }
         if (redirects == maxRedirects) {
-          return const BoundedFetchRejected(
+          return const BoundedStreamRejected(
             BoundedFetchFailure.tooManyRedirects,
           );
         }
@@ -175,7 +220,9 @@ abstract final class HttpSourceSupport {
         try {
           nextUri = currentUri.resolve(location);
         } on FormatException {
-          return const BoundedFetchRejected(BoundedFetchFailure.redirectFailed);
+          return const BoundedStreamRejected(
+            BoundedFetchFailure.redirectFailed,
+          );
         }
         currentUri = nextUri;
         continue;
@@ -183,44 +230,106 @@ abstract final class HttpSourceSupport {
       final retryAfter = response.headers['retry-after'];
       if (response.statusCode != 200) {
         await cancelStream(response.stream);
-        return BoundedFetchHttpError(
+        return BoundedStreamHttpError(
           statusCode: response.statusCode,
           uri: currentUri,
           retryAfterHeader: retryAfter,
         );
       }
-      if (response.contentLength != null &&
-          response.contentLength! > maxBytes) {
-        await cancelStream(response.stream);
-        return const BoundedFetchRejected(BoundedFetchFailure.tooLarge);
-      }
-      final bodyRemaining = effectiveDeadline.difference(now());
-      if (bodyRemaining <= Duration.zero) {
-        await cancelStream(response.stream);
-        return const BoundedFetchRejected(BoundedFetchFailure.timeout);
-      }
-      try {
-        final bytes = await _collectBytes(
-          response.stream,
-          maxBytes: maxBytes,
-          timeout: bodyRemaining,
-          deadline: effectiveDeadline,
-          clock: clock,
+      return BoundedStreamSuccess(
+        response,
+        deadline: effectiveDeadline,
+        retryAfterHeader: retryAfter,
+      );
+    }
+    return const BoundedStreamRejected(BoundedFetchFailure.tooManyRedirects);
+  }
+
+  /// Executes an HTTPS GET with manual bounded redirects, per-hop [validateUri]
+  /// checks (for allowlists/SSRF/DNS validation), byte caps, and a single deadline.
+  static Future<BoundedFetchResult> fetchBoundedHttps(
+    http.Client client,
+    Uri initialUri, {
+    required int maxBytes,
+    required Duration timeout,
+    DateTime? deadline,
+    DateTime Function()? clock,
+    Map<String, String> headers = const {},
+    int maxRedirects = AppConstants.httpMaxRedirects,
+    Set<int> redirectStatusCodes = defaultRedirectStatusCodes,
+    bool returnRedirectWithoutLocationAsHttpError = false,
+    bool swallowStreamErrors = false,
+    FutureOr<bool> Function(
+      Uri uri,
+      DateTime deadline,
+      DateTime Function() clock,
+    )?
+    validateUri,
+  }) async {
+    final now = clock ?? DateTime.now;
+    final opened = await openBoundedHttpsStream(
+      client,
+      initialUri,
+      timeout: timeout,
+      deadline: deadline,
+      clock: clock,
+      headers: headers,
+      maxRedirects: maxRedirects,
+      redirectStatusCodes: redirectStatusCodes,
+      returnRedirectWithoutLocationAsHttpError:
+          returnRedirectWithoutLocationAsHttpError,
+      swallowSendErrors: swallowStreamErrors,
+      validateUri: validateUri,
+    );
+    switch (opened) {
+      case BoundedStreamHttpError(
+        :final statusCode,
+        :final uri,
+        :final retryAfterHeader,
+      ):
+        return BoundedFetchHttpError(
+          statusCode: statusCode,
+          uri: uri,
+          retryAfterHeader: retryAfterHeader,
         );
-        if (bytes == null) {
+      case BoundedStreamRejected(:final reason):
+        return BoundedFetchRejected(reason);
+      case BoundedStreamSuccess(
+        :final response,
+        :final deadline,
+        :final retryAfterHeader,
+      ):
+        if (response.contentLength != null &&
+            response.contentLength! > maxBytes) {
+          await cancelStream(response.stream);
           return const BoundedFetchRejected(BoundedFetchFailure.tooLarge);
         }
-        return BoundedFetchSuccess(bytes, retryAfterHeader: retryAfter);
-      } on TimeoutException {
-        return const BoundedFetchRejected(BoundedFetchFailure.timeout);
-      } on Object {
-        if (swallowStreamErrors) {
-          return const BoundedFetchRejected(BoundedFetchFailure.streamError);
+        final bodyRemaining = deadline.difference(now());
+        if (bodyRemaining <= Duration.zero) {
+          await cancelStream(response.stream);
+          return const BoundedFetchRejected(BoundedFetchFailure.timeout);
         }
-        rethrow;
-      }
+        try {
+          final bytes = await _collectBytes(
+            response.stream,
+            maxBytes: maxBytes,
+            timeout: bodyRemaining,
+            deadline: deadline,
+            clock: clock,
+          );
+          if (bytes == null) {
+            return const BoundedFetchRejected(BoundedFetchFailure.tooLarge);
+          }
+          return BoundedFetchSuccess(bytes, retryAfterHeader: retryAfterHeader);
+        } on TimeoutException {
+          return const BoundedFetchRejected(BoundedFetchFailure.timeout);
+        } on Object {
+          if (swallowStreamErrors) {
+            return const BoundedFetchRejected(BoundedFetchFailure.streamError);
+          }
+          rethrow;
+        }
     }
-    return const BoundedFetchRejected(BoundedFetchFailure.tooManyRedirects);
   }
 
   /// Best-effort cancellation of an aborted or rejected HTTP response stream.

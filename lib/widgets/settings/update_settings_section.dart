@@ -4,7 +4,9 @@ import 'package:provider/provider.dart';
 import '../../constants.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/update_provider.dart';
+import '../../services/error_message_mapper.dart';
 import '../../services/update/update_service.dart';
+import '../common/bragimint_snack_bar.dart';
 import '../common/setting_item_header.dart';
 import '../update/update_dialog.dart';
 import '../update/update_ui_helpers.dart';
@@ -53,7 +55,7 @@ class UpdateSettingsSection extends StatelessWidget {
         ),
       ),
       UpdateCheckStatus.error => Text(
-        UpdateUiHelpers.errorMessage(
+        ErrorMessageMapper.formatUpdateError(
           l10n,
           provider.errorKind ?? UpdateErrorKind.network,
         ),
@@ -64,6 +66,17 @@ class UpdateSettingsSection extends StatelessWidget {
 
     final lastChecked = provider.lastUpdateCheckAt;
     final skipped = provider.skippedUpdateVersion;
+    final checkDisabled = provider.isChecking || provider.isActionBusy;
+
+    Future<void> handleOpenReleasePage() async {
+      final ok = await provider.openReleasePage();
+      if (!ok && context.mounted) {
+        BragiMintSnackBar.showFloating(
+          context,
+          message: l10n.updateOpenLinkFailed,
+        );
+      }
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -85,24 +98,7 @@ class UpdateSettingsSection extends StatelessWidget {
                 fontWeight: FontWeight.w500,
               ),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppConstants.spacingSmall,
-                vertical: AppConstants.spacingTiny,
-              ),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(
-                  AppConstants.borderRadiusSmall,
-                ),
-              ),
-              child: Text(
-                channelLabel,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ),
+            UpdateChannelChip(label: channelLabel),
           ],
         ),
         if (lastChecked != null) ...[
@@ -123,7 +119,7 @@ class UpdateSettingsSection extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             FilledButton.tonalIcon(
-              onPressed: provider.isChecking
+              onPressed: checkDisabled
                   ? null
                   : () => provider.checkForUpdates(manual: true),
               icon: provider.isChecking
@@ -151,7 +147,7 @@ class UpdateSettingsSection extends StatelessWidget {
               ),
             if (provider.status == UpdateCheckStatus.error)
               TextButton(
-                onPressed: provider.openReleasePage,
+                onPressed: handleOpenReleasePage,
                 child: Text(l10n.updateOpenReleasePage),
               ),
           ],
