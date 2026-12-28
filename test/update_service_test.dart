@@ -444,6 +444,22 @@ void main() {
       expect(summary, isNot(contains('Downloads')));
       expect(summary, isNot(contains('<details>')));
       expect(summary, isNot(contains('old checksum block')));
+
+      final twoLineNotes = UpdateService.summarizeReleaseNotes('''
+## BragiMint v0.3.5
+
+> - Windows installer is unsigned.
+> - FFmpeg is not bundled on Windows or Linux. See [README](https://example.com) for setup notes.
+
+> Unsigned Windows installer; legacy note.
+
+## What's Changed
+* [feat] Support Windows system proxy
+''');
+      expect(twoLineNotes, isNot(contains('Windows installer is unsigned')));
+      expect(twoLineNotes, isNot(contains('FFmpeg is not bundled')));
+      expect(twoLineNotes, isNot(contains('Unsigned Windows installer')));
+      expect(twoLineNotes, contains('Support Windows system proxy'));
     });
 
     test('escapes single quotes in deb install command', () {

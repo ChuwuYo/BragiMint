@@ -225,19 +225,34 @@ void main() {
       await provider.maybeAutoCheckOnStartup();
       expect(service.fetchCount, 0);
 
-      provider.setLastUpdateCheckAt(
-        now.subtract(const Duration(hours: 25)).toIso8601String(),
-      );
+      final staleTimestamp = now
+          .subtract(const Duration(hours: 25))
+          .toIso8601String();
+      provider.setLastUpdateCheckAt(staleTimestamp);
       service.errorToThrow = const UpdateException(UpdateErrorKind.network);
       await provider.maybeAutoCheckOnStartup();
       expect(service.fetchCount, 1);
       expect(provider.status, UpdateCheckStatus.idle);
       expect(provider.errorKind, isNull);
+      expect(provider.lastUpdateCheckAt, staleTimestamp);
+
+      // Transient failures allow the next startup check to retry.
+      service.errorToThrow = const UpdateException(UpdateErrorKind.rateLimited);
+      await provider.maybeAutoCheckOnStartup();
+      expect(service.fetchCount, 2);
       expect(provider.lastUpdateCheckAt, now.toIso8601String());
 
-      // Second startup check within 24h of the failed attempt is throttled.
+      // Rate-limited failures back off for the full interval.
+      service.errorToThrow = const UpdateException(UpdateErrorKind.network);
       await provider.maybeAutoCheckOnStartup();
-      expect(service.fetchCount, 1);
+      expect(service.fetchCount, 2);
+
+      // A timestamp in the future (clock moved backward) does not lock checks.
+      provider.setLastUpdateCheckAt(
+        now.add(const Duration(hours: 2)).toIso8601String(),
+      );
+      await provider.maybeAutoCheckOnStartup();
+      expect(service.fetchCount, 3);
 
       await provider.checkForUpdates(manual: true);
       expect(provider.status, UpdateCheckStatus.error);
@@ -512,5 +527,12 @@ void main() {
     provider.clearSkippedVersion();
     expect(provider.skippedUpdateVersion, isNull);
     expect(provider.hasUnseenUpdate, isTrue);
+
+    provider.setSkippedUpdateVersion('0.3.3');
+    expect(provider.skippedUpdateVersion, isNull);
+    provider.setSkippedUpdateVersion('0.3.2');
+    expect(provider.skippedUpdateVersion, isNull);
+    provider.setSkippedUpdateVersion('0.4.0');
+    expect(provider.skippedUpdateVersion, '0.4.0');
   });
 }

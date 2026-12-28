@@ -136,7 +136,14 @@ class UpdateProvider extends ChangeNotifier {
 
   void setSkippedUpdateVersion(String? version) {
     final normalized = version?.trim();
-    final next = normalized == null || normalized.isEmpty ? null : normalized;
+    var next = normalized == null || normalized.isEmpty ? null : normalized;
+    if (next != null) {
+      final skipped = AppVersion.tryParse(next);
+      final current = AppVersion.tryParse(_currentVersionRaw);
+      if (skipped != null && current != null && !skipped.isNewerThan(current)) {
+        next = null;
+      }
+    }
     if (_skippedUpdateVersion == next) return;
     _skippedUpdateVersion = next;
     _notifySafely();
@@ -160,10 +167,12 @@ class UpdateProvider extends ChangeNotifier {
     if (!_autoCheckUpdates || _disposed || isActionBusy) return;
     if (_lastUpdateCheckAt != null) {
       final last = DateTime.tryParse(_lastUpdateCheckAt!);
-      if (last != null &&
-          _clock().toUtc().difference(last.toUtc()) <
-              AppConstants.updateAutoCheckInterval) {
-        return;
+      if (last != null) {
+        final elapsed = _clock().toUtc().difference(last.toUtc());
+        if (!elapsed.isNegative &&
+            elapsed < AppConstants.updateAutoCheckInterval) {
+          return;
+        }
       }
     }
     await checkForUpdates(manual: false);
@@ -261,7 +270,9 @@ class UpdateProvider extends ChangeNotifier {
         _status = UpdateCheckStatus.error;
         _errorKind = e.kind;
       } else {
-        _lastUpdateCheckAt = _clock().toUtc().toIso8601String();
+        if (e.kind == UpdateErrorKind.rateLimited) {
+          _lastUpdateCheckAt = _clock().toUtc().toIso8601String();
+        }
         _status = _availableRelease != null
             ? UpdateCheckStatus.available
             : UpdateCheckStatus.idle;
@@ -276,7 +287,6 @@ class UpdateProvider extends ChangeNotifier {
         _status = UpdateCheckStatus.error;
         _errorKind = UpdateErrorKind.network;
       } else {
-        _lastUpdateCheckAt = _clock().toUtc().toIso8601String();
         _status = _availableRelease != null
             ? UpdateCheckStatus.available
             : UpdateCheckStatus.idle;

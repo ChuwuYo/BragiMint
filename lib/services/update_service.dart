@@ -330,7 +330,11 @@ class UpdateService {
       (m) => m.group(1) ?? '',
     );
     text = text.replaceAll(
-      RegExp(r'^>\s*Unsigned Windows installer.*$', multiLine: true),
+      RegExp(
+        r'^>\s*(?:-\s*)?(?:Unsigned Windows installer|Windows installer is unsigned|FFmpeg is not bundled).*$',
+        multiLine: true,
+        caseSensitive: false,
+      ),
       '',
     );
     text = text.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
