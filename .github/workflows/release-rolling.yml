@@ -69,6 +69,7 @@ jobs:
       - name: Generate release notes
         if: steps.gate.outputs.ready == 'true'
         run: |
+          BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${ROLLING_TAG}"
           SHORT_SHA="${SHA::7}"
           BUILD_TIME="$(date -u '+%Y-%m-%d %H:%M UTC')"
           CHECKSUMS="$(cd dist && for f in *; do echo "- \`$f\`: \`$(sha256sum "$f" | awk '{print $1}')\`"; done)"
@@ -81,17 +82,21 @@ jobs:
 
           - **Commit**: \`${SHORT_SHA}\` — ${COMMIT_MSG}
           - **Built at**: ${BUILD_TIME}
-          - **SHA-256**:
+
+          ### Downloads
+
+          | Platform | Package | Notes |
+          | --- | --- | --- |
+          | **Windows x64** | [\`${WINDOWS_INSTALLER}\`](${BASE_URL}/${WINDOWS_INSTALLER}) | Recommended installer (English / Simplified Chinese; per-user default). Unsigned — if SmartScreen warns, click **More info → Run anyway**. |
+          | **Windows x64** | [\`${WINDOWS_ARCHIVE}\`](${BASE_URL}/${WINDOWS_ARCHIVE}) | Portable build; extract and run \`bragimint.exe\`. |
+          | **Linux x64** | [\`BragiMint-linux-x64-nightly.deb\`](${BASE_URL}/BragiMint-linux-x64-nightly.deb) | \`sudo apt install ./BragiMint-linux-x64-nightly.deb\` (recommends \`ffmpeg\`). |
+          | **Linux x64** | [\`BragiMint-linux-x64-nightly.AppImage\`](${BASE_URL}/BragiMint-linux-x64-nightly.AppImage) | \`chmod +x\` and run (needs \`libfuse2\`, or \`libfuse2t64\` on Ubuntu 24.04+; fallback: \`--appimage-extract-and-run\`). |
+          | **Linux x64** | [\`BragiMint-linux-x64-nightly.tar.gz\`](${BASE_URL}/BragiMint-linux-x64-nightly.tar.gz) | Extract and run \`BragiMint/bragimint\`. |
+
+          FFmpeg/FFprobe are **not bundled** on either platform; install them on \`PATH\` or place them in the FFmpeg folder for transcoding and cover compression (Linux: all cover compression; Windows: WebP only).
+
+          ### SHA-256
           ${CHECKSUMS}
-
-          **Windows x64** (FFmpeg/FFprobe are not bundled; install them on \`PATH\` or place them in the FFmpeg folder for transcoding and WebP cover compression):
-          - \`${WINDOWS_INSTALLER}\`: recommended installer (supports English and Simplified Chinese; defaults to per-user install without admin rights). Unsigned — if SmartScreen warns, click **More info → Run anyway**.
-          - \`${WINDOWS_ARCHIVE}\`: portable build; extract and run \`bragimint.exe\`.
-
-          **Linux x64** (FFmpeg/FFprobe are not bundled; install \`ffmpeg\` for transcoding and cover compression):
-          - \`BragiMint-linux-x64-nightly.deb\`: \`sudo apt install ./BragiMint-linux-x64-nightly.deb\` (recommends \`ffmpeg\`).
-          - \`BragiMint-linux-x64-nightly.AppImage\`: \`chmod +x\` and run (needs \`libfuse2\`, or \`libfuse2t64\` on Ubuntu 24.04+; fallback: \`--appimage-extract-and-run\`).
-          - \`BragiMint-linux-x64-nightly.tar.gz\`: extract and run \`BragiMint/bragimint\`.
           EOF
 
       - name: Create or update rolling pre-release
