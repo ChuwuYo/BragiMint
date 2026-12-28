@@ -25,6 +25,14 @@ void main() {
       expect(v1.tag, 'v0.3.3');
       expect(v1.isNewerThan(v2), isFalse);
       expect(AppVersion.tryParse('0.3.4-beta.1')!.tag, 'v0.3.4-beta.1');
+      expect(AppVersion.tryParse('0.0.0'), isNotNull);
+      expect(AppVersion.tryParse('1.0.0-alpha.0'), isNotNull);
+      expect(AppVersion.tryParse('1.0.0-0a'), isNotNull);
+      expect(AppVersion.tryParse('01.2.3'), isNull);
+      expect(AppVersion.tryParse('1.02.3'), isNull);
+      expect(AppVersion.tryParse('1.2.03'), isNull);
+      expect(AppVersion.tryParse('1.0.0-alpha.01'), isNull);
+      expect(AppConstants.windowsInstallerSilentArgs, contains('/SP-'));
       expect(AppVersion.tryParse('not-a-version'), isNull);
       expect(AppVersion.tryParse('1.2'), isNull);
       expect(AppVersion.tryParse('1.2.3-alpha..1'), isNull);
@@ -503,9 +511,16 @@ void main() {
     test(
       'maps rate limits, server errors, draft, and malformed JSON',
       () async {
-        for (final status in [403, 429]) {
+        final rateLimitedResponses = <(int, Map<String, String>)>[
+          (429, const {}),
+          (403, const {'x-ratelimit-remaining': '0'}),
+          (403, const {'retry-after': '60'}),
+        ];
+        for (final (status, headers) in rateLimitedResponses) {
           final service = UpdateService(
-            client: MockClient((_) async => http.Response('{}', status)),
+            client: MockClient(
+              (_) async => http.Response('{}', status, headers: headers),
+            ),
           );
           await expectLater(
             service.fetchLatestRelease(),
@@ -518,6 +533,21 @@ void main() {
             ),
           );
         }
+
+        // Plain 403 without rate-limit headers maps to network error.
+        final forbidden = UpdateService(
+          client: MockClient((_) async => http.Response('{}', 403)),
+        );
+        await expectLater(
+          forbidden.fetchLatestRelease(),
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.network,
+            ),
+          ),
+        );
 
         final serverError = UpdateService(
           client: MockClient((_) async => http.Response('{}', 500)),

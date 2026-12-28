@@ -50,11 +50,13 @@ final class BoundedFetchHttpError extends BoundedFetchResult {
     required this.statusCode,
     required this.uri,
     this.retryAfterHeader,
+    this.rateLimitRemainingHeader,
   });
 
   final int statusCode;
   final Uri uri;
   final String? retryAfterHeader;
+  final String? rateLimitRemainingHeader;
 }
 
 final class BoundedFetchRejected extends BoundedFetchResult {
@@ -85,11 +87,13 @@ final class BoundedStreamHttpError extends BoundedStreamResult {
     required this.statusCode,
     required this.uri,
     this.retryAfterHeader,
+    this.rateLimitRemainingHeader,
   });
 
   final int statusCode;
   final Uri uri;
   final String? retryAfterHeader;
+  final String? rateLimitRemainingHeader;
 }
 
 final class BoundedStreamRejected extends BoundedStreamResult {
@@ -220,6 +224,7 @@ abstract final class HttpSourceSupport {
       if (redirectStatusCodes.contains(response.statusCode)) {
         final location = response.headers['location']?.trim();
         final retryAfter = response.headers['retry-after'];
+        final rateLimitRemaining = response.headers['x-ratelimit-remaining'];
         await cancelStream(response.stream);
         if (location == null || location.isEmpty) {
           if (returnRedirectWithoutLocationAsHttpError) {
@@ -227,6 +232,7 @@ abstract final class HttpSourceSupport {
               statusCode: response.statusCode,
               uri: currentUri,
               retryAfterHeader: retryAfter,
+              rateLimitRemainingHeader: rateLimitRemaining,
             );
           }
           return const BoundedStreamRejected(
@@ -250,12 +256,14 @@ abstract final class HttpSourceSupport {
         continue;
       }
       final retryAfter = response.headers['retry-after'];
+      final rateLimitRemaining = response.headers['x-ratelimit-remaining'];
       if (response.statusCode != 200) {
         await cancelStream(response.stream);
         return BoundedStreamHttpError(
           statusCode: response.statusCode,
           uri: currentUri,
           retryAfterHeader: retryAfter,
+          rateLimitRemainingHeader: rateLimitRemaining,
         );
       }
       return BoundedStreamSuccess(
@@ -309,11 +317,13 @@ abstract final class HttpSourceSupport {
         :final statusCode,
         :final uri,
         :final retryAfterHeader,
+        :final rateLimitRemainingHeader,
       ):
         return BoundedFetchHttpError(
           statusCode: statusCode,
           uri: uri,
           retryAfterHeader: retryAfterHeader,
+          rateLimitRemainingHeader: rateLimitRemainingHeader,
         );
       case BoundedStreamRejected(:final reason):
         return BoundedFetchRejected(reason);

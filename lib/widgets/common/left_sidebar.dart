@@ -31,12 +31,7 @@ class _LeftSidebarState extends State<LeftSidebar> {
     final navController = context.watch<NavigationController>();
     final currentPage = navController.currentPage;
     final userWantsExpanded = navController.sidebarExpanded;
-    var hasUpdateBadge = false;
-    try {
-      hasUpdateBadge = context.watch<UpdateProvider>().hasUnseenUpdate;
-    } on ProviderNotFoundException {
-      hasUpdateBadge = false;
-    }
+    final hasUpdateBadge = context.watch<UpdateProvider>().hasUnseenUpdate;
 
     // 响应式：订阅窗口宽度变化，宽度不足时自动收起
     final windowWidth = MediaQuery.sizeOf(context).width;

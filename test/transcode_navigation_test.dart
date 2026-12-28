@@ -13,6 +13,7 @@ import 'package:bragimint/providers/lyrics_provider.dart';
 import 'package:bragimint/providers/navigation_provider.dart';
 import 'package:bragimint/providers/theme_provider.dart';
 import 'package:bragimint/providers/transcode_provider.dart';
+import 'package:bragimint/providers/update_provider.dart';
 import 'package:bragimint/services/ffmpeg_binary_service.dart';
 import 'package:bragimint/widgets/transcode/transcode_control_panel.dart';
 
@@ -30,6 +31,8 @@ void main() {
     final transcodeProvider = TranscodeProvider(
       binaryService: const FakeBinaryService.missing(),
     );
+    final updateProvider = UpdateProvider();
+    addTearDown(updateProvider.dispose);
 
     await tester.pumpWidget(
       MultiProvider(
@@ -40,6 +43,7 @@ void main() {
           ChangeNotifierProvider.value(value: localeController),
           ChangeNotifierProvider.value(value: themeController),
           ChangeNotifierProvider.value(value: navigationController),
+          ChangeNotifierProvider.value(value: updateProvider),
         ],
         child: const MyApp(),
       ),
@@ -73,6 +77,8 @@ void main() {
           : const FfmpegBinaryResolution.error(FfmpegBinaryErrorKind.missing),
     );
     final transcodeProvider = TranscodeProvider(binaryService: binaryService);
+    final updateProvider = UpdateProvider();
+    addTearDown(updateProvider.dispose);
 
     await tester.pumpWidget(
       MultiProvider(
@@ -87,6 +93,7 @@ void main() {
           ChangeNotifierProvider.value(
             value: NavigationController()..navigateTo(AppPage.transcode),
           ),
+          ChangeNotifierProvider.value(value: updateProvider),
         ],
         child: const MyApp(),
       ),

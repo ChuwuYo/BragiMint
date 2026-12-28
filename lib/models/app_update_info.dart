@@ -19,7 +19,7 @@ class AppVersion implements Comparable<AppVersion> {
   final List<String> prerelease;
 
   static final RegExp _semverPattern = RegExp(
-    r'^[vV]?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$',
+    r'^[vV]?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$',
   );
   static final RegExp _digitsOnly = RegExp(r'^\d+$');
 
@@ -37,7 +37,13 @@ class AppVersion implements Comparable<AppVersion> {
     final prerelease = rawPre == null || rawPre.isEmpty
         ? const <String>[]
         : rawPre.split('.');
-    if (prerelease.any((id) => id.isEmpty)) return null;
+    if (prerelease.any(
+      (id) =>
+          id.isEmpty ||
+          (id.length > 1 && id.startsWith('0') && _digitsOnly.hasMatch(id)),
+    )) {
+      return null;
+    }
     return AppVersion(
       major: major,
       minor: minor,

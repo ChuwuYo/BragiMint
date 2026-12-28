@@ -671,6 +671,7 @@ class AppConstants {
   static const String updateAppImageStagingSuffix = '.download';
   static const String windowsInstallerRelaunchArg = '/RELAUNCH=1';
   static const List<String> windowsInstallerSilentArgs = [
+    '/SP-',
     '/SILENT',
     '/NORESTART',
     '/CLOSEAPPLICATIONS',

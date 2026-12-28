@@ -22,6 +22,7 @@ import 'package:bragimint/providers/lyrics_provider.dart';
 import 'package:bragimint/providers/navigation_provider.dart';
 import 'package:bragimint/providers/theme_provider.dart';
 import 'package:bragimint/providers/transcode_provider.dart';
+import 'package:bragimint/providers/update_provider.dart';
 import 'package:bragimint/services/error_message_mapper.dart';
 import 'package:bragimint/services/file_service.dart';
 import 'package:bragimint/services/lyrics/lyrics_repository.dart';
@@ -117,6 +118,8 @@ void main() {
         final lyrics = LyricsProvider();
         final locale = LocaleController()..setLocale(const Locale('en'));
         final theme = ThemeController();
+        final update = UpdateProvider();
+        addTearDown(update.dispose);
 
         Future<void> pumpSidebarAtWidth(double width) async {
           await tester.binding.setSurfaceSize(Size(width, 800));
@@ -130,6 +133,7 @@ void main() {
                 ChangeNotifierProvider.value(value: lyrics),
                 ChangeNotifierProvider.value(value: locale),
                 ChangeNotifierProvider.value(value: theme),
+                ChangeNotifierProvider.value(value: update),
               ],
               child: _wrapApp(
                 const Row(

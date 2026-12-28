@@ -449,8 +449,16 @@ class UpdateService {
     );
 
     switch (result) {
-      case BoundedFetchHttpError(:final statusCode):
-        throw _httpErrorToException(statusCode);
+      case BoundedFetchHttpError(
+        :final statusCode,
+        :final retryAfterHeader,
+        :final rateLimitRemainingHeader,
+      ):
+        throw _httpErrorToException(
+          statusCode,
+          retryAfterHeader: retryAfterHeader,
+          rateLimitRemainingHeader: rateLimitRemainingHeader,
+        );
       case BoundedFetchRejected(:final reason):
         throw _rejectedFailureToException(reason);
       case BoundedFetchSuccess(:final bytes):
@@ -620,8 +628,16 @@ class UpdateService {
     final http.StreamedResponse response;
     final DateTime deadline;
     switch (opened) {
-      case BoundedStreamHttpError(:final statusCode):
-        throw _httpErrorToException(statusCode);
+      case BoundedStreamHttpError(
+        :final statusCode,
+        :final retryAfterHeader,
+        :final rateLimitRemainingHeader,
+      ):
+        throw _httpErrorToException(
+          statusCode,
+          retryAfterHeader: retryAfterHeader,
+          rateLimitRemainingHeader: rateLimitRemainingHeader,
+        );
       case BoundedStreamRejected(:final reason):
         throw _rejectedFailureToException(reason);
       case BoundedStreamSuccess(
@@ -853,8 +869,18 @@ class UpdateService {
     }
   }
 
-  static UpdateException _httpErrorToException(int statusCode) {
-    if (statusCode == 403 || statusCode == 429) {
+  static UpdateException _httpErrorToException(
+    int statusCode, {
+    String? retryAfterHeader,
+    String? rateLimitRemainingHeader,
+  }) {
+    final isRateLimited =
+        statusCode == 429 ||
+        (statusCode == 403 &&
+            (rateLimitRemainingHeader?.trim() == '0' ||
+                (retryAfterHeader != null &&
+                    retryAfterHeader.trim().isNotEmpty)));
+    if (isRateLimited) {
       return UpdateException(UpdateErrorKind.rateLimited, '$statusCode');
     }
     return UpdateException(UpdateErrorKind.network, '$statusCode');
