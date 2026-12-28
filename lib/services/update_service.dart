@@ -3,14 +3,16 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 
-import '../../constants.dart';
-import '../../models/app_update_info.dart';
-import '../http_source_support.dart';
-import '../platform_launcher.dart';
-import '../platform_paths.dart';
+import '../constants.dart';
+import '../models/app_update_info.dart';
+import 'http_source_support.dart';
+import 'platform_launcher.dart';
+import 'platform_paths.dart';
 
 /// Structured failure kinds surfaced by [UpdateService].
 enum UpdateErrorKind {
@@ -43,13 +45,19 @@ class UpdateException implements Exception {
 /// Cooperative cancellation handle that aborts active stream downloads immediately.
 class UpdateCancelToken {
   bool _cancelled = false;
+  final Completer<void> _cancelCompleter = Completer<void>();
   final List<void Function()> _listeners = [];
 
   bool get isCancelled => _cancelled;
 
+  Future<void> get cancelled => _cancelCompleter.future;
+
   void cancel() {
     if (_cancelled) return;
     _cancelled = true;
+    if (!_cancelCompleter.isCompleted) {
+      _cancelCompleter.complete();
+    }
     final snapshot = List<void Function()>.of(_listeners);
     _listeners.clear();
     for (final listener in snapshot) {
@@ -84,6 +92,15 @@ class UpdatePlatformLauncher {
 
   Future<bool> revealFile(String filePath) {
     return PlatformLauncher.openInFileManager(filePath, selectFile: true);
+  }
+
+  Future<bool> copyToClipboard(String text) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      return true;
+    } on Object {
+      return false;
+    }
   }
 
   Future<bool> launchWindowsInstaller(String installerPath) async {
@@ -201,13 +218,19 @@ class UpdateService {
     return InstallChannel.unsupported;
   }
 
-  /// Returns the current AppImage file path when running as an AppImage.
+  /// Returns the exact AppImage file path when running as an AppImage.
   String? currentAppImagePath({Map<String, String>? environment}) {
     if (_appImagePathOverride != null) return _appImagePathOverride;
     final raw = (environment ?? Platform.environment)['APPIMAGE'];
-    if (raw == null) return null;
-    final trimmed = raw.trim();
-    return trimmed.isEmpty ? null : trimmed;
+    if (raw == null || raw.trim().isEmpty) return null;
+    return raw;
+  }
+
+  /// Formats an ISO-8601 UTC timestamp for display in [localeName].
+  static String formatLastChecked(String isoUtc, String localeName) {
+    final dt = DateTime.tryParse(isoUtc)?.toLocal();
+    if (dt == null) return isoUtc;
+    return DateFormat('yyyy-MM-dd HH:mm', localeName).format(dt);
   }
 
   /// Checks whether [dirPath] accepts creating and removing a temporary file.
@@ -398,6 +421,7 @@ class UpdateService {
       },
       validateUri: (target, _, _) => isTrustedUpdateUri(target),
       swallowStreamErrors: true,
+      swallowSendErrors: true,
     );
 
     switch (result) {
@@ -541,6 +565,7 @@ class UpdateService {
       headers: const {'User-Agent': AppConstants.appUserAgent},
       swallowSendErrors: true,
       isCancelled: () => cancelToken?.isCancelled ?? false,
+      cancelFuture: cancelToken?.cancelled,
       validateUri: (target, _, _) => isTrustedUpdateUri(target),
     );
     if (cancelToken?.isCancelled == true) {
@@ -618,6 +643,17 @@ class UpdateService {
         });
       }
 
+      unawaited(
+        sink.done.catchError((Object error, StackTrace stack) {
+          finishError(
+            error is FileSystemException
+                ? UpdateException(UpdateErrorKind.fileSystem, error.message)
+                : UpdateException(UpdateErrorKind.fileSystem, error.toString()),
+            stack,
+          );
+        }),
+      );
+
       if (!completer.isCompleted) {
         sub = response.stream.listen(
           (chunk) {
@@ -655,15 +691,30 @@ class UpdateService {
       }
 
       await completer.future;
+      if (cancelToken?.isCancelled == true) {
+        throw const UpdateException(UpdateErrorKind.cancelled);
+      }
+      if (asset.size > 0 && received != asset.size) {
+        throw UpdateException(
+          UpdateErrorKind.network,
+          'Incomplete download ($received / ${asset.size})',
+        );
+      }
       await sink.flush();
       await sink.close();
       sink = null;
+      if (cancelToken?.isCancelled == true) {
+        throw const UpdateException(UpdateErrorKind.cancelled);
+      }
 
       onVerifying?.call();
       hasher.close();
       final actualHex = digestSink.value!.toString().toLowerCase();
       if (asset.hasSha256 && actualHex != asset.sha256) {
         throw const UpdateException(UpdateErrorKind.checksumMismatch);
+      }
+      if (cancelToken?.isCancelled == true) {
+        throw const UpdateException(UpdateErrorKind.cancelled);
       }
 
       await _replaceFileSafely(partFile, File(finalPath));

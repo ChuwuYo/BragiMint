@@ -661,8 +661,7 @@ class AppConstants {
     milliseconds: 100,
   );
   static const double updateProgressNotifyMinDelta = 0.01;
-  static const double updateDialogMaxHeight = 420.0;
-  static const double updateDialogHorizontalInset = 160.0;
+  static const double updateNotesInlineMaxHeight = 180.0;
   static const double sidebarBadgeSize = 6.0;
   static const String monospaceFontFamily = 'monospace';
   static const String updateAssetPlatformWindowsX64 = 'windows-x64';

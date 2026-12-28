@@ -5,6 +5,10 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:bragimint/constants.dart';
 
+class _SendCancelledException implements Exception {
+  const _SendCancelledException();
+}
+
 /// Shared HTTP error thrown by online lyrics and metadata sources.
 class SourceHttpException extends http.ClientException {
   SourceHttpException(
@@ -144,6 +148,7 @@ abstract final class HttpSourceSupport {
     bool returnRedirectWithoutLocationAsHttpError = false,
     bool swallowSendErrors = false,
     bool Function()? isCancelled,
+    Future<void>? cancelFuture,
     FutureOr<bool> Function(
       Uri uri,
       DateTime deadline,
@@ -180,7 +185,20 @@ abstract final class HttpSourceSupport {
       final sendFuture = client.send(request);
       final http.StreamedResponse response;
       try {
-        response = await sendFuture.timeout(sendRemaining);
+        response = await _awaitSendWithCancel(
+          sendFuture,
+          timeout: sendRemaining,
+          cancelFuture: cancelFuture,
+          isCancelled: isCancelled,
+        );
+      } on _SendCancelledException {
+        unawaited(
+          sendFuture.then(
+            (lateResponse) => cancelStream(lateResponse.stream),
+            onError: (Object _, StackTrace _) {},
+          ),
+        );
+        return const BoundedStreamRejected(BoundedFetchFailure.streamError);
       } on TimeoutException {
         unawaited(
           sendFuture.then(
@@ -259,6 +277,7 @@ abstract final class HttpSourceSupport {
     Set<int> redirectStatusCodes = defaultRedirectStatusCodes,
     bool returnRedirectWithoutLocationAsHttpError = false,
     bool swallowStreamErrors = false,
+    bool swallowSendErrors = false,
     FutureOr<bool> Function(
       Uri uri,
       DateTime deadline,
@@ -278,7 +297,7 @@ abstract final class HttpSourceSupport {
       redirectStatusCodes: redirectStatusCodes,
       returnRedirectWithoutLocationAsHttpError:
           returnRedirectWithoutLocationAsHttpError,
-      swallowSendErrors: swallowStreamErrors,
+      swallowSendErrors: swallowSendErrors,
       validateUri: validateUri,
     );
     switch (opened) {
@@ -345,6 +364,53 @@ abstract final class HttpSourceSupport {
     } on Object {
       // The stream may already be closed after a timeout or cancellation.
     }
+  }
+
+  static Future<http.StreamedResponse> _awaitSendWithCancel(
+    Future<http.StreamedResponse> sendFuture, {
+    required Duration timeout,
+    Future<void>? cancelFuture,
+    bool Function()? isCancelled,
+  }) {
+    if (cancelFuture == null) {
+      if (isCancelled?.call() == true) {
+        return Future.error(const _SendCancelledException());
+      }
+      return sendFuture.timeout(timeout);
+    }
+    final completer = Completer<http.StreamedResponse>();
+    final timer = Timer(timeout, () {
+      if (!completer.isCompleted) {
+        completer.completeError(
+          TimeoutException('HTTP send timed out', timeout),
+        );
+      }
+    });
+    if (isCancelled?.call() == true) {
+      timer.cancel();
+      return Future.error(const _SendCancelledException());
+    }
+    cancelFuture.then((_) {
+      if (!completer.isCompleted) {
+        timer.cancel();
+        completer.completeError(const _SendCancelledException());
+      }
+    });
+    sendFuture.then(
+      (response) {
+        if (!completer.isCompleted) {
+          timer.cancel();
+          completer.complete(response);
+        }
+      },
+      onError: (Object error, StackTrace stack) {
+        if (!completer.isCompleted) {
+          timer.cancel();
+          completer.completeError(error, stack);
+        }
+      },
+    );
+    return completer.future;
   }
 
   static void _cancelSubscription(StreamSubscription<List<int>>? sub) {

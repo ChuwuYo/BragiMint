@@ -792,7 +792,6 @@
       }
     }
   },
-  "updateViewAction": "View update",
   "updateSkippedBadge": "Skipped: {version}",
   "@updateSkippedBadge": {
     "placeholders": {
@@ -802,15 +801,6 @@
     }
   },
   "updateRestoreSkipped": "Show again",
-  "updateBannerMessage": "BragiMint {version} is available",
-  "@updateBannerMessage": {
-    "placeholders": {
-      "version": {
-        "type": "String"
-      }
-    }
-  },
-  "updateDialogTitle": "Update available",
   "updateVersionTransition": "{current} → {latest}",
   "@updateVersionTransition": {
     "placeholders": {
@@ -857,9 +847,23 @@
   "updateInstallingAppImage": "Replacing AppImage...",
   "updateReadyToRestart": "Update installed. Restart BragiMint to use the new version.",
   "updateRestartNow": "Restart now",
-  "updateDownloadedPortable": "Package saved to your downloads folder. Extract and replace the existing files to finish updating.",
+  "updateDownloadedPortable": "Package saved to {path}. Extract and replace the existing files to finish updating.",
+  "@updateDownloadedPortable": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "updateDownloadedDeb": "Package downloaded. Run this command in a terminal to install:",
-  "updateDownloadedAppImageManual": "AppImage saved to your downloads folder because the current directory is read-only. Replace the existing file to finish updating.",
+  "updateDownloadedAppImageManual": "AppImage saved to {path} because the current directory is read-only. Grant execute permission (chmod +x) and replace the existing file to finish updating.",
+  "@updateDownloadedAppImageManual": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "updateCopyCommand": "Copy command",
   "updateCommandCopied": "Install command copied",
   "updateOpenFolder": "Open folder",
@@ -867,7 +871,6 @@
   "updateOpenLinkFailed": "Failed to open the release page.",
   "updateOpenReleasePage": "Open release page",
   "updateSkipVersion": "Skip this version",
-  "updateRemindLater": "Later",
   "updateDownloadCancelled": "Download cancelled",
   "updateChannelWindowsInstaller": "Windows installer",
   "updateChannelWindowsPortable": "Windows portable",

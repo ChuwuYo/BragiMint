@@ -98,18 +98,24 @@ class AppConfigsStore {
 
   /// Cancels any pending debounce timer and waits until the latest queued
   /// settings snapshot is written to disk.
-  Future<void> flush() async {
-    _debounce?.cancel();
-    _debounce = null;
+  ///
+  /// Returns `false` if a write fails so shutdown paths never retry forever.
+  Future<bool> flush() async {
     while (true) {
+      _debounce?.cancel();
+      _debounce = null;
       final inFlight = _inFlightSave;
       if (inFlight != null) {
-        await inFlight;
+        final saved = await inFlight;
+        if (!saved && _lastQueued != null && _lastSaved != _lastQueued) {
+          return false;
+        }
         continue;
       }
       final toSave = _lastQueued;
-      if (toSave == null || _lastSaved == toSave) return;
-      await _runQueuedSave();
+      if (toSave == null || _lastSaved == toSave) return true;
+      final saved = await _runQueuedSave();
+      if (!saved) return false;
     }
   }
 
@@ -120,13 +126,20 @@ class AppConfigsStore {
     if (toSave == null || _lastSaved == toSave) return true;
     final future = _save(toSave);
     _inFlightSave = future;
+    var saved = false;
     try {
-      final saved = await future;
+      saved = await future;
       if (saved) _lastSaved = toSave;
       return saved;
     } finally {
       if (identical(_inFlightSave, future)) {
         _inFlightSave = null;
+      }
+      if (saved && _lastQueued != null && _lastSaved != _lastQueued) {
+        _debounce?.cancel();
+        _debounce = Timer(AppConstants.settingsSaveDebounce, () {
+          unawaited(_runQueuedSave());
+        });
       }
     }
   }

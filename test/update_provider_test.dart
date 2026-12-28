@@ -6,17 +6,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/app_update_info.dart';
 import 'package:bragimint/providers/update_provider.dart';
-import 'package:bragimint/services/update/update_service.dart';
+import 'package:bragimint/services/update_service.dart';
 
 class _FakeLauncher extends UpdatePlatformLauncher {
   final List<String> events = [];
   bool exited = false;
   bool launchInstallerResult = true;
   bool launchExecutableResult = true;
+  bool copyResult = true;
   String? launchedInstaller;
   String? launchedExecutable;
   String? revealedPath;
+  String? copiedText;
   Uri? openedUrl;
+  Completer<bool>? pendingLaunchExecutable;
 
   @override
   Future<bool> launchWindowsInstaller(String installerPath) async {
@@ -29,6 +32,9 @@ class _FakeLauncher extends UpdatePlatformLauncher {
   Future<bool> launchExecutable(String executablePath) async {
     launchedExecutable = executablePath;
     events.add('launchExecutable');
+    if (pendingLaunchExecutable != null) {
+      return pendingLaunchExecutable!.future;
+    }
     return launchExecutableResult;
   }
 
@@ -36,6 +42,12 @@ class _FakeLauncher extends UpdatePlatformLauncher {
   Future<bool> revealFile(String filePath) async {
     revealedPath = filePath;
     return true;
+  }
+
+  @override
+  Future<bool> copyToClipboard(String text) async {
+    copiedText = text;
+    return copyResult;
   }
 
   @override
@@ -68,6 +80,7 @@ class _FakeUpdateService extends UpdateService {
   bool appImageDirWritable;
   bool destinationWritableAtDownload = true;
   Completer<String>? pendingDownload;
+  bool cancelBeforeReturn = false;
   int fetchCount = 0;
   bool appliedAppImage = false;
   bool? lastRequireSha256;
@@ -111,6 +124,10 @@ class _FakeUpdateService extends UpdateService {
   }) async {
     lastRequireSha256 = requireSha256;
     lastTargetFileName = targetFileName;
+    if (cancelBeforeReturn) {
+      cancelToken?.cancel();
+      return '/tmp/${targetFileName ?? asset.name}';
+    }
     if (pendingDownload != null) {
       final detach = cancelToken?.onCancel(() {
         if (!pendingDownload!.isCompleted) {
@@ -180,7 +197,7 @@ AppUpdateRelease _makeRelease(String version) {
 
 void main() {
   test(
-    'throttles automatic checks to 24h and stays silent on failure',
+    'throttles automatic checks to 24h including failures and stays silent',
     () async {
       final now = DateTime.utc(2026, 12, 28, 12);
       final launcher = _FakeLauncher();
@@ -214,6 +231,11 @@ void main() {
       expect(service.fetchCount, 1);
       expect(provider.status, UpdateCheckStatus.idle);
       expect(provider.errorKind, isNull);
+      expect(provider.lastUpdateCheckAt, now.toIso8601String());
+
+      // Second startup check within 24h of the failed attempt is throttled.
+      await provider.maybeAutoCheckOnStartup();
+      expect(service.fetchCount, 1);
 
       await provider.checkForUpdates(manual: true);
       expect(provider.status, UpdateCheckStatus.error);
@@ -222,9 +244,10 @@ void main() {
   );
 
   test(
-    'windows installer flushes settings before exit and handles launch failure',
+    'windows installer flushes before launch and handles flush/launch failure',
     () async {
       final launcher = _FakeLauncher();
+      var flushResult = false;
       final service = _FakeUpdateService(
         channel: InstallChannel.windowsInstaller,
         launcherFake: launcher,
@@ -233,36 +256,41 @@ void main() {
       final provider = UpdateProvider(
         service: service,
         currentVersion: '0.3.3',
-        beforeExit: () async => launcher.events.add('flush'),
+        beforeExit: () async {
+          launcher.events.add('flush');
+          return flushResult;
+        },
       );
 
       await provider.checkForUpdates(manual: true);
       expect(provider.hasUnseenUpdate, isTrue);
-      expect(provider.shouldShowUpdateBanner, isTrue);
       expect(provider.supportsDirectApply, isTrue);
       expect(provider.availableReleaseNotes, contains('Faster updates'));
 
+      await provider.startDownloadAndApply();
+      expect(provider.actionState, UpdateActionState.error);
+      expect(provider.errorKind, UpdateErrorKind.fileSystem);
+      expect(launcher.launchedInstaller, isNull);
+      expect(launcher.exited, isFalse);
+
+      flushResult = true;
       launcher.launchInstallerResult = false;
       await provider.startDownloadAndApply();
       expect(provider.actionState, UpdateActionState.error);
       expect(provider.errorKind, UpdateErrorKind.launchFailed);
       expect(launcher.exited, isFalse);
 
+      launcher.events.clear();
       launcher.launchInstallerResult = true;
       await provider.startDownloadAndApply();
       expect(service.lastRequireSha256, isTrue);
-      expect(launcher.events, [
-        'launchInstaller',
-        'launchInstaller',
-        'flush',
-        'exitApp',
-      ]);
+      expect(launcher.events, ['flush', 'launchInstaller', 'exitApp']);
       expect(launcher.exited, isTrue);
     },
   );
 
   test(
-    'blocks checkForUpdates while download is active and supports cancellation',
+    'blocks checkForUpdates while downloading and honours late cancellation',
     () async {
       final launcher = _FakeLauncher();
       final service = _FakeUpdateService(
@@ -289,11 +317,19 @@ void main() {
       provider.cancelDownload();
       await downloadFuture;
       expect(provider.actionState, UpdateActionState.cancelled);
+
+      // Even if downloadAsset returns after cancellation, installer must not launch.
+      service.pendingDownload = null;
+      service.cancelBeforeReturn = true;
+      await provider.startDownloadAndApply();
+      expect(provider.actionState, UpdateActionState.cancelled);
+      expect(launcher.launchedInstaller, isNull);
+      expect(launcher.exited, isFalse);
     },
   );
 
   test(
-    'linux AppImage stages separately when writable and degrades cleanly when read-only',
+    'linux AppImage preserves readyToRestart across re-check, guards relaunch, and flushes first',
     () async {
       final launcher = _FakeLauncher();
       final service = _FakeUpdateService(
@@ -306,6 +342,10 @@ void main() {
       final provider = UpdateProvider(
         service: service,
         currentVersion: '0.3.3',
+        beforeExit: () async {
+          launcher.events.add('flush');
+          return true;
+        },
       );
 
       await provider.checkForUpdates(manual: true);
@@ -329,9 +369,30 @@ void main() {
       );
       expect(service.appliedAppImage, isTrue);
       expect(provider.actionState, UpdateActionState.readyToRestart);
-      expect(await provider.relaunchAppImage(), isTrue);
+
+      // Re-checking the same release keeps the readyToRestart state.
+      await provider.checkForUpdates(manual: true);
+      expect(provider.actionState, UpdateActionState.readyToRestart);
+
+      // Launch failure retains readyToRestart so user can retry.
+      launcher.launchExecutableResult = false;
+      expect(await provider.relaunchAppImage(), isFalse);
+      expect(provider.actionState, UpdateActionState.readyToRestart);
+      expect(provider.errorKind, UpdateErrorKind.launchFailed);
+      expect(launcher.exited, isFalse);
+
+      // Concurrent relaunch clicks only start one executable.
+      launcher.events.clear();
+      launcher.pendingLaunchExecutable = Completer<bool>();
+      final first = provider.relaunchAppImage();
+      final second = provider.relaunchAppImage();
+      await Future<void>.delayed(Duration.zero);
+      expect(provider.isRestarting, isTrue);
+      expect(await second, isFalse);
+      launcher.pendingLaunchExecutable!.complete(true);
+      expect(await first, isTrue);
+      expect(launcher.events, ['flush', 'launchExecutable', 'exitApp']);
       expect(launcher.launchedExecutable, '/home/u/Apps/BragiMint.AppImage');
-      expect(launcher.exited, isTrue);
     },
   );
 
@@ -359,12 +420,17 @@ void main() {
         provider.debInstallCommand,
         "sudo apt install '/tmp/BragiMint-linux-x64-0.4.0.deb'",
       );
+      expect(await provider.copyDebInstallCommand(), isTrue);
+      expect(
+        launcher.copiedText,
+        "sudo apt install '/tmp/BragiMint-linux-x64-0.4.0.deb'",
+      );
       expect(await provider.openDownloadedLocation(), isTrue);
       expect(launcher.revealedPath, '/tmp/BragiMint-linux-x64-0.4.0.deb');
     },
   );
 
-  test('skip and restore update control badge and banner visibility', () async {
+  test('skip and restore update control settings badge visibility', () async {
     final launcher = _FakeLauncher();
     final service = _FakeUpdateService(
       channel: InstallChannel.windowsInstaller,
@@ -374,8 +440,6 @@ void main() {
     final provider = UpdateProvider(service: service, currentVersion: '0.3.3');
 
     await provider.checkForUpdates(manual: true);
-    provider.dismissBanner();
-    expect(provider.shouldShowUpdateBanner, isFalse);
     expect(provider.hasUnseenUpdate, isTrue);
 
     provider.skipCurrentUpdate();
@@ -384,6 +448,6 @@ void main() {
 
     provider.clearSkippedVersion();
     expect(provider.skippedUpdateVersion, isNull);
-    expect(provider.shouldShowUpdateBanner, isTrue);
+    expect(provider.hasUnseenUpdate, isTrue);
   });
 }

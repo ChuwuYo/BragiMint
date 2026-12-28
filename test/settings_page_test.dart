@@ -13,7 +13,7 @@ import 'package:bragimint/providers/theme_provider.dart';
 import 'package:bragimint/providers/transcode_provider.dart';
 import 'package:bragimint/providers/update_provider.dart';
 import 'package:bragimint/screens/settings_page.dart';
-import 'package:bragimint/services/update/update_service.dart';
+import 'package:bragimint/services/update_service.dart';
 import 'package:bragimint/widgets/common/category_tab_bar.dart';
 import 'package:bragimint/widgets/common/selectable_card.dart';
 import 'package:bragimint/widgets/common/setting_item_header.dart';

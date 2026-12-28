@@ -148,6 +148,32 @@ void main() {
       expect(userFile.existsSync(), isFalse);
     });
 
+    test('flush returns false instead of looping when writes fail', () async {
+      final dir = await Directory.systemTemp.createTemp('configs_fail_');
+      addTearDown(() => dir.delete(recursive: true));
+      // Use directories as file targets so writes deterministically fail on all OSes.
+      final badExe = File(p.join(dir.path, 'exe_dir'));
+      final badUser = File(p.join(dir.path, 'user_dir'));
+      await Directory(badExe.path).create();
+      await Directory(badUser.path).create();
+
+      final store = AppConfigsStore(
+        exeConfigFile: badExe,
+        userConfigFile: badUser,
+        legacyConfigFiles: const [],
+        isSystemLocationOverride: false,
+      );
+      store.scheduleSave(
+        AppConfigs.fromJson({
+          ...AppConfigs.defaults().toJson(),
+          'sidebarExpanded': false,
+        }),
+      );
+
+      final result = await store.flush();
+      expect(result, isFalse);
+    });
+
     test(
       'flush persists debounced settings immediately and atomically',
       () async {

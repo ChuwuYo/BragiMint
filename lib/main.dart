@@ -21,7 +21,7 @@ import 'services/cover_image_service.dart';
 import 'services/file_task_coordinator.dart';
 import 'services/lyrics/lyrics_repository.dart';
 import 'services/metadata/metadata_repository.dart';
-import 'services/update/update_service.dart';
+import 'services/update_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();

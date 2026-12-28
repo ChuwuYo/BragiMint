@@ -5,14 +5,14 @@ import 'package:path/path.dart' as p;
 
 import '../constants.dart';
 import '../models/app_update_info.dart';
-import '../services/update/update_service.dart';
+import '../services/update_service.dart';
 
 class UpdateProvider extends ChangeNotifier {
   UpdateProvider({
     UpdateService? service,
     String currentVersion = AppConstants.appVersion,
     DateTime Function()? clock,
-    Future<void> Function()? beforeExit,
+    Future<bool> Function()? beforeExit,
   }) : _service = service ?? UpdateService(),
        _currentVersionRaw = currentVersion,
        _clock = clock ?? DateTime.now,
@@ -21,7 +21,7 @@ class UpdateProvider extends ChangeNotifier {
   final UpdateService _service;
   final String _currentVersionRaw;
   final DateTime Function() _clock;
-  final Future<void> Function()? _beforeExit;
+  final Future<bool> Function()? _beforeExit;
 
   bool _autoCheckUpdates = AppConstants.defaultAutoCheckUpdates;
   String? _lastUpdateCheckAt;
@@ -37,8 +37,9 @@ class UpdateProvider extends ChangeNotifier {
   int _downloadedBytes = 0;
   int _totalBytes = 0;
   String? _downloadedFilePath;
+  String? _installedAppImageVersion;
   UpdateErrorKind? _errorKind;
-  String? _dismissedBannerVersion;
+  bool _isRestarting = false;
   UpdateCancelToken? _activeCancelToken;
   DateTime? _lastProgressNotifyAt;
   double _lastNotifiedProgress = 0;
@@ -87,10 +88,13 @@ class UpdateProvider extends ChangeNotifier {
 
   bool get isChecking => _status == UpdateCheckStatus.checking;
 
+  bool get isRestarting => _isRestarting;
+
   bool get isActionBusy =>
       _actionState == UpdateActionState.downloading ||
       _actionState == UpdateActionState.verifying ||
-      _actionState == UpdateActionState.installing;
+      _actionState == UpdateActionState.installing ||
+      _isRestarting;
 
   bool get hasAvailableUpdate =>
       _status == UpdateCheckStatus.available && _availableRelease != null;
@@ -102,14 +106,6 @@ class UpdateProvider extends ChangeNotifier {
 
   /// Controls the subtle dot badge on the Settings navigation item.
   bool get hasUnseenUpdate => hasAvailableUpdate && !isCurrentUpdateSkipped;
-
-  /// Controls the dismissible top banner on the Home page.
-  bool get shouldShowUpdateBanner {
-    if (!hasAvailableUpdate) return false;
-    final version = _availableRelease!.version.normalized;
-    return version != _skippedUpdateVersion &&
-        version != _dismissedBannerVersion;
-  }
 
   String? get debInstallCommand {
     if (installChannel != InstallChannel.linuxDeb ||
@@ -146,21 +142,12 @@ class UpdateProvider extends ChangeNotifier {
     final version = _availableRelease?.version.normalized;
     if (version == null) return;
     _skippedUpdateVersion = version;
-    _dismissedBannerVersion = version;
     _notifySafely();
   }
 
   void clearSkippedVersion() {
     if (_skippedUpdateVersion == null) return;
     _skippedUpdateVersion = null;
-    _dismissedBannerVersion = null;
-    _notifySafely();
-  }
-
-  void dismissBanner() {
-    final version = _availableRelease?.version.normalized;
-    if (version == null) return;
-    _dismissedBannerVersion = version;
     _notifySafely();
   }
 
@@ -196,7 +183,7 @@ class UpdateProvider extends ChangeNotifier {
     if (_disposed || isActionBusy) return;
     _status = UpdateCheckStatus.checking;
     _errorKind = null;
-    if (manual) {
+    if (manual && _actionState != UpdateActionState.readyToRestart) {
       _actionState = UpdateActionState.idle;
     }
     _notifySafely();
@@ -231,15 +218,20 @@ class UpdateProvider extends ChangeNotifier {
         _canAutoApplyAppImage = writableAppImage;
         _status = UpdateCheckStatus.available;
         _errorKind = null;
-        if (manual && _dismissedBannerVersion == release.version.normalized) {
-          _dismissedBannerVersion = null;
+        if (_installedAppImageVersion != null &&
+            release.version.normalized == _installedAppImageVersion &&
+            appImagePath != null) {
+          _downloadedFilePath = appImagePath;
+          _actionState = UpdateActionState.readyToRestart;
         }
       } else {
         _setAvailableRelease(null);
         _targetAsset = null;
         _canAutoApplyAppImage = false;
-        _downloadedFilePath = null;
-        _actionState = UpdateActionState.idle;
+        if (_actionState != UpdateActionState.readyToRestart) {
+          _downloadedFilePath = null;
+          _actionState = UpdateActionState.idle;
+        }
         _status = UpdateCheckStatus.upToDate;
         _errorKind = null;
       }
@@ -249,6 +241,7 @@ class UpdateProvider extends ChangeNotifier {
         _status = UpdateCheckStatus.error;
         _errorKind = e.kind;
       } else {
+        _lastUpdateCheckAt = _clock().toUtc().toIso8601String();
         _status = _availableRelease != null
             ? UpdateCheckStatus.available
             : UpdateCheckStatus.idle;
@@ -259,6 +252,7 @@ class UpdateProvider extends ChangeNotifier {
         _status = UpdateCheckStatus.error;
         _errorKind = UpdateErrorKind.network;
       } else {
+        _lastUpdateCheckAt = _clock().toUtc().toIso8601String();
         _status = _availableRelease != null
             ? UpdateCheckStatus.available
             : UpdateCheckStatus.idle;
@@ -292,6 +286,7 @@ class UpdateProvider extends ChangeNotifier {
     _downloadedBytes = 0;
     _totalBytes = asset.size;
     _downloadedFilePath = null;
+    _installedAppImageVersion = null;
     _actionState = UpdateActionState.downloading;
     _notifySafely();
 
@@ -327,11 +322,24 @@ class UpdateProvider extends ChangeNotifier {
         },
       );
       if (_disposed) return;
+      if (cancelToken.isCancelled) {
+        _actionState = UpdateActionState.cancelled;
+        _errorKind = null;
+        _notifySafely();
+        return;
+      }
       _downloadedFilePath = filePath;
 
       if (channel == InstallChannel.windowsInstaller) {
         _actionState = UpdateActionState.installing;
         _notifySafely();
+        final flushed = await (_beforeExit?.call() ?? Future.value(true));
+        if (!flushed) {
+          _actionState = UpdateActionState.error;
+          _errorKind = UpdateErrorKind.fileSystem;
+          _notifySafely();
+          return;
+        }
         final started = await _service.launcher.launchWindowsInstaller(
           filePath,
         );
@@ -341,7 +349,7 @@ class UpdateProvider extends ChangeNotifier {
           _notifySafely();
           return;
         }
-        await _flushAndExit();
+        _service.launcher.exitApp();
         return;
       }
 
@@ -353,6 +361,7 @@ class UpdateProvider extends ChangeNotifier {
           appImagePath: appImagePath,
         );
         if (_disposed) return;
+        _installedAppImageVersion = _availableRelease?.version.normalized;
         _downloadedFilePath = appImagePath;
         _actionState = UpdateActionState.readyToRestart;
         _notifySafely();
@@ -422,23 +431,38 @@ class UpdateProvider extends ChangeNotifier {
     return _service.launcher.revealFile(path);
   }
 
-  Future<bool> relaunchAppImage() async {
-    final path = _downloadedFilePath ?? _service.currentAppImagePath();
-    if (path == null) return false;
-    final launched = await _service.launcher.launchExecutable(path);
-    if (!launched) {
-      _actionState = UpdateActionState.error;
-      _errorKind = UpdateErrorKind.launchFailed;
-      _notifySafely();
-      return false;
-    }
-    await _flushAndExit();
-    return true;
+  Future<bool> copyDebInstallCommand() {
+    final cmd = debInstallCommand;
+    if (cmd == null) return Future.value(false);
+    return _service.launcher.copyToClipboard(cmd);
   }
 
-  Future<void> _flushAndExit() async {
-    await _beforeExit?.call();
-    _service.launcher.exitApp();
+  Future<bool> relaunchAppImage() async {
+    if (isActionBusy || _actionState != UpdateActionState.readyToRestart) {
+      return false;
+    }
+    final path = _downloadedFilePath ?? _service.currentAppImagePath();
+    if (path == null) return false;
+    _isRestarting = true;
+    _errorKind = null;
+    _notifySafely();
+    try {
+      final flushed = await (_beforeExit?.call() ?? Future.value(true));
+      if (!flushed) {
+        _errorKind = UpdateErrorKind.fileSystem;
+        return false;
+      }
+      final launched = await _service.launcher.launchExecutable(path);
+      if (!launched) {
+        _errorKind = UpdateErrorKind.launchFailed;
+        return false;
+      }
+      _service.launcher.exitApp();
+      return true;
+    } finally {
+      _isRestarting = false;
+      _notifySafely();
+    }
   }
 
   void _setAvailableRelease(AppUpdateRelease? release) {

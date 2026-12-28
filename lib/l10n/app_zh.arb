@@ -792,7 +792,6 @@
       }
     }
   },
-  "updateViewAction": "查看更新",
   "updateSkippedBadge": "已跳过：{version}",
   "@updateSkippedBadge": {
     "placeholders": {
@@ -802,15 +801,6 @@
     }
   },
   "updateRestoreSkipped": "恢复提示",
-  "updateBannerMessage": "发现新版本 BragiMint {version}",
-  "@updateBannerMessage": {
-    "placeholders": {
-      "version": {
-        "type": "String"
-      }
-    }
-  },
-  "updateDialogTitle": "发现新版本",
   "updateVersionTransition": "{current} → {latest}",
   "@updateVersionTransition": {
     "placeholders": {
@@ -857,9 +847,23 @@
   "updateInstallingAppImage": "正在替换 AppImage...",
   "updateReadyToRestart": "更新已完成，重启 BragiMint 即可使用新版本。",
   "updateRestartNow": "立即重启",
-  "updateDownloadedPortable": "安装包已保存到下载目录，解压并替换现有文件即可完成更新。",
+  "updateDownloadedPortable": "安装包已保存到 {path}，解压并替换现有文件即可完成更新。",
+  "@updateDownloadedPortable": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "updateDownloadedDeb": "安装包已下载完成，请在终端执行以下命令进行安装：",
-  "updateDownloadedAppImageManual": "当前 AppImage 所在目录不可写，新版本已保存到下载目录，请手动替换。",
+  "updateDownloadedAppImageManual": "当前 AppImage 所在目录不可写，新版本已保存到 {path}。请赋予可执行权限（chmod +x）后手动替换。",
+  "@updateDownloadedAppImageManual": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "updateCopyCommand": "复制命令",
   "updateCommandCopied": "已复制安装命令",
   "updateOpenFolder": "打开文件夹",
@@ -867,7 +871,6 @@
   "updateOpenLinkFailed": "无法打开发布页面。",
   "updateOpenReleasePage": "打开发布页",
   "updateSkipVersion": "跳过此版本",
-  "updateRemindLater": "稍后提醒",
   "updateDownloadCancelled": "已取消下载",
   "updateChannelWindowsInstaller": "Windows 安装版",
   "updateChannelWindowsPortable": "Windows 便携版",

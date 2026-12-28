@@ -6,11 +6,12 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/app_update_info.dart';
-import 'package:bragimint/services/update/update_service.dart';
+import 'package:bragimint/services/update_service.dart';
 
 void main() {
   group('AppVersion', () {
@@ -322,6 +323,29 @@ void main() {
         r"sudo apt install '/home/o'\''brien/Downloads/app.deb'",
       );
     });
+
+    test(
+      'preserves exact non-blank APPIMAGE path and formats timestamps',
+      () async {
+        await initializeDateFormatting('en');
+        final service = UpdateService();
+        expect(
+          service.currentAppImagePath(
+            environment: {'APPIMAGE': '/home/u/BragiMint.AppImage '},
+          ),
+          '/home/u/BragiMint.AppImage ',
+        );
+        expect(
+          service.currentAppImagePath(environment: {'APPIMAGE': '   '}),
+          isNull,
+        );
+        expect(UpdateService.formatLastChecked('invalid', 'en'), 'invalid');
+        expect(
+          UpdateService.formatLastChecked('2026-12-28T12:00:00.000Z', 'en'),
+          matches(RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$')),
+        );
+      },
+    );
   });
 
   group('UpdateService fetchLatestRelease', () {
@@ -508,8 +532,41 @@ void main() {
     });
 
     test(
-      'aborts stalled stream immediately on UpdateCancelToken.cancel()',
+      'aborts pending send and stalled stream immediately on cancel',
       () async {
+        final sendCompleter = Completer<http.StreamedResponse>();
+        final sendClient = MockClient.streaming((_, _) => sendCompleter.future);
+        final sendToken = UpdateCancelToken();
+        final asset = UpdateAsset(
+          name: 'BragiMint-windows-x64-0.4.0-setup.exe',
+          downloadUrl: Uri.parse(
+            'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/setup.exe',
+          ),
+          size: 100,
+          sha256: 'a' * 64,
+        );
+        final sendFuture = UpdateService(client: sendClient).downloadAsset(
+          asset,
+          targetDirectory: tempDir,
+          requireSha256: true,
+          cancelToken: sendToken,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        sendToken.cancel();
+        await expectLater(
+          sendFuture,
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.cancelled,
+            ),
+          ),
+        );
+        sendCompleter.complete(
+          http.StreamedResponse(const Stream.empty(), 200, contentLength: 100),
+        );
+
         final controller = StreamController<List<int>>();
         final client = MockClient.streaming((request, _) async {
           return http.StreamedResponse(
@@ -520,14 +577,6 @@ void main() {
         });
         final service = UpdateService(client: client);
         final cancelToken = UpdateCancelToken();
-        final asset = UpdateAsset(
-          name: 'BragiMint-windows-x64-0.4.0-setup.exe',
-          downloadUrl: Uri.parse(
-            'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/setup.exe',
-          ),
-          size: 100,
-          sha256: 'a' * 64,
-        );
 
         final future = service.downloadAsset(
           asset,
@@ -549,6 +598,40 @@ void main() {
           ),
         );
         await controller.close();
+        expect(await tempDir.list().toList(), isEmpty);
+      },
+    );
+
+    test(
+      'rejects incomplete response when Content-Length and SHA-256 are absent',
+      () async {
+        final service = UpdateService(
+          client: MockClient.streaming((_, _) async {
+            return http.StreamedResponse(const Stream.empty(), 200);
+          }),
+        );
+        final asset = UpdateAsset(
+          name: 'BragiMint-linux-x64-0.4.0.deb',
+          downloadUrl: Uri.parse(
+            'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/app.deb',
+          ),
+          size: 100,
+        );
+
+        await expectLater(
+          service.downloadAsset(
+            asset,
+            targetDirectory: tempDir,
+            requireSha256: false,
+          ),
+          throwsA(
+            isA<UpdateException>().having(
+              (e) => e.kind,
+              'kind',
+              UpdateErrorKind.network,
+            ),
+          ),
+        );
         expect(await tempDir.list().toList(), isEmpty);
       },
     );

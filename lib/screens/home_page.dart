@@ -8,7 +8,6 @@ import '../providers/navigation_provider.dart';
 import '../widgets/common/left_sidebar.dart';
 import '../widgets/common/list_state.dart';
 import '../widgets/common/title_bar.dart';
-import '../widgets/update/update_banner.dart';
 import '../widgets/home/bottom_right_panel.dart';
 import '../widgets/home/file_list_item.dart';
 import '../widgets/home/rename_control_panel.dart';
@@ -33,53 +32,45 @@ class HomePage extends StatelessWidget {
               children: [
                 const LeftSidebar(),
                 Expanded(
-                  child: Column(
-                    children: [
-                      const UpdateBanner(),
-                      Expanded(
-                        child: AnimatedSwitcher(
-                          duration: AppConstants.defaultAnimationDuration,
-                          transitionBuilder: (child, animation) {
-                            final isIncoming =
-                                child.key == ValueKey(currentPage);
-                            final curved = CurvedAnimation(
-                              parent: animation,
-                              curve: Curves.easeInOut,
-                            );
-                            final offsetAnimation = Tween<Offset>(
-                              begin: Offset(
-                                0,
-                                isIncoming
-                                    ? AppConstants.pageTransitionSlideOffset
-                                    : -AppConstants.pageTransitionSlideOffset,
-                              ),
-                              end: Offset.zero,
-                            ).animate(curved);
-                            return FadeTransition(
-                              opacity: curved,
-                              child: SlideTransition(
-                                position: offsetAnimation,
-                                child: child,
-                              ),
-                            );
-                          },
-                          child: switch (currentPage) {
-                            AppPage.home => const _HomeContent(
-                              key: ValueKey(AppPage.home),
-                            ),
-                            AppPage.transcode => const TranscodePage(
-                              key: ValueKey(AppPage.transcode),
-                            ),
-                            AppPage.lyrics => const LyricsPage(
-                              key: ValueKey(AppPage.lyrics),
-                            ),
-                            AppPage.settings => const SettingsPage(
-                              key: ValueKey(AppPage.settings),
-                            ),
-                          },
+                  child: AnimatedSwitcher(
+                    duration: AppConstants.defaultAnimationDuration,
+                    transitionBuilder: (child, animation) {
+                      final isIncoming = child.key == ValueKey(currentPage);
+                      final curved = CurvedAnimation(
+                        parent: animation,
+                        curve: Curves.easeInOut,
+                      );
+                      final offsetAnimation = Tween<Offset>(
+                        begin: Offset(
+                          0,
+                          isIncoming
+                              ? AppConstants.pageTransitionSlideOffset
+                              : -AppConstants.pageTransitionSlideOffset,
                         ),
+                        end: Offset.zero,
+                      ).animate(curved);
+                      return FadeTransition(
+                        opacity: curved,
+                        child: SlideTransition(
+                          position: offsetAnimation,
+                          child: child,
+                        ),
+                      );
+                    },
+                    child: switch (currentPage) {
+                      AppPage.home => const _HomeContent(
+                        key: ValueKey(AppPage.home),
                       ),
-                    ],
+                      AppPage.transcode => const TranscodePage(
+                        key: ValueKey(AppPage.transcode),
+                      ),
+                      AppPage.lyrics => const LyricsPage(
+                        key: ValueKey(AppPage.lyrics),
+                      ),
+                      AppPage.settings => const SettingsPage(
+                        key: ValueKey(AppPage.settings),
+                      ),
+                    },
                   ),
                 ),
               ],

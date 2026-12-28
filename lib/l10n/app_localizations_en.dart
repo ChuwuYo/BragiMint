@@ -1538,23 +1538,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get updateViewAction => 'View update';
-
-  @override
   String updateSkippedBadge(String version) {
     return 'Skipped: $version';
   }
 
   @override
   String get updateRestoreSkipped => 'Show again';
-
-  @override
-  String updateBannerMessage(String version) {
-    return 'BragiMint $version is available';
-  }
-
-  @override
-  String get updateDialogTitle => 'Update available';
 
   @override
   String updateVersionTransition(String current, String latest) {
@@ -1614,16 +1603,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateRestartNow => 'Restart now';
 
   @override
-  String get updateDownloadedPortable =>
-      'Package saved to your downloads folder. Extract and replace the existing files to finish updating.';
+  String updateDownloadedPortable(String path) {
+    return 'Package saved to $path. Extract and replace the existing files to finish updating.';
+  }
 
   @override
   String get updateDownloadedDeb =>
       'Package downloaded. Run this command in a terminal to install:';
 
   @override
-  String get updateDownloadedAppImageManual =>
-      'AppImage saved to your downloads folder because the current directory is read-only. Replace the existing file to finish updating.';
+  String updateDownloadedAppImageManual(String path) {
+    return 'AppImage saved to $path because the current directory is read-only. Grant execute permission (chmod +x) and replace the existing file to finish updating.';
+  }
 
   @override
   String get updateCopyCommand => 'Copy command';
@@ -1645,9 +1636,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get updateSkipVersion => 'Skip this version';
-
-  @override
-  String get updateRemindLater => 'Later';
 
   @override
   String get updateDownloadCancelled => 'Download cancelled';

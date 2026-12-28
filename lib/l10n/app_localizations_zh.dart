@@ -1486,23 +1486,12 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get updateViewAction => '查看更新';
-
-  @override
   String updateSkippedBadge(String version) {
     return '已跳过：$version';
   }
 
   @override
   String get updateRestoreSkipped => '恢复提示';
-
-  @override
-  String updateBannerMessage(String version) {
-    return '发现新版本 BragiMint $version';
-  }
-
-  @override
-  String get updateDialogTitle => '发现新版本';
 
   @override
   String updateVersionTransition(String current, String latest) {
@@ -1559,14 +1548,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateRestartNow => '立即重启';
 
   @override
-  String get updateDownloadedPortable => '安装包已保存到下载目录，解压并替换现有文件即可完成更新。';
+  String updateDownloadedPortable(String path) {
+    return '安装包已保存到 $path，解压并替换现有文件即可完成更新。';
+  }
 
   @override
   String get updateDownloadedDeb => '安装包已下载完成，请在终端执行以下命令进行安装：';
 
   @override
-  String get updateDownloadedAppImageManual =>
-      '当前 AppImage 所在目录不可写，新版本已保存到下载目录，请手动替换。';
+  String updateDownloadedAppImageManual(String path) {
+    return '当前 AppImage 所在目录不可写，新版本已保存到 $path。请赋予可执行权限（chmod +x）后手动替换。';
+  }
 
   @override
   String get updateCopyCommand => '复制命令';
@@ -1588,9 +1580,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get updateSkipVersion => '跳过此版本';
-
-  @override
-  String get updateRemindLater => '稍后提醒';
 
   @override
   String get updateDownloadCancelled => '已取消下载';

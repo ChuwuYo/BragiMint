@@ -2828,12 +2828,6 @@ abstract class AppLocalizations {
   /// **'Last checked: {time}'**
   String updateLastChecked(String time);
 
-  /// No description provided for @updateViewAction.
-  ///
-  /// In en, this message translates to:
-  /// **'View update'**
-  String get updateViewAction;
-
   /// No description provided for @updateSkippedBadge.
   ///
   /// In en, this message translates to:
@@ -2845,18 +2839,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show again'**
   String get updateRestoreSkipped;
-
-  /// No description provided for @updateBannerMessage.
-  ///
-  /// In en, this message translates to:
-  /// **'BragiMint {version} is available'**
-  String updateBannerMessage(String version);
-
-  /// No description provided for @updateDialogTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Update available'**
-  String get updateDialogTitle;
 
   /// No description provided for @updateVersionTransition.
   ///
@@ -2957,8 +2939,8 @@ abstract class AppLocalizations {
   /// No description provided for @updateDownloadedPortable.
   ///
   /// In en, this message translates to:
-  /// **'Package saved to your downloads folder. Extract and replace the existing files to finish updating.'**
-  String get updateDownloadedPortable;
+  /// **'Package saved to {path}. Extract and replace the existing files to finish updating.'**
+  String updateDownloadedPortable(String path);
 
   /// No description provided for @updateDownloadedDeb.
   ///
@@ -2969,8 +2951,8 @@ abstract class AppLocalizations {
   /// No description provided for @updateDownloadedAppImageManual.
   ///
   /// In en, this message translates to:
-  /// **'AppImage saved to your downloads folder because the current directory is read-only. Replace the existing file to finish updating.'**
-  String get updateDownloadedAppImageManual;
+  /// **'AppImage saved to {path} because the current directory is read-only. Grant execute permission (chmod +x) and replace the existing file to finish updating.'**
+  String updateDownloadedAppImageManual(String path);
 
   /// No description provided for @updateCopyCommand.
   ///
@@ -3013,12 +2995,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Skip this version'**
   String get updateSkipVersion;
-
-  /// No description provided for @updateRemindLater.
-  ///
-  /// In en, this message translates to:
-  /// **'Later'**
-  String get updateRemindLater;
 
   /// No description provided for @updateDownloadCancelled.
   ///

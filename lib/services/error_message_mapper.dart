@@ -5,7 +5,7 @@ import '../constants.dart';
 import '../l10n/app_localizations.dart';
 import 'ffmpeg_binary_service.dart';
 import 'lyrics/lyrics_io_service.dart';
-import 'update/update_service.dart';
+import 'update_service.dart';
 
 /// Converts internal errors and structured keys into safe localized UI text.
 class ErrorMessageMapper {
