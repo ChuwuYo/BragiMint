@@ -2767,6 +2767,360 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Audio tags saved, but external cover update failed: {error}'**
   String coverPartialSaveWarning(String error);
+
+  /// No description provided for @updateSectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Software updates'**
+  String get updateSectionTitle;
+
+  /// No description provided for @updateSectionHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks GitHub Releases for new stable versions. BragiMint never installs updates automatically without your confirmation.'**
+  String get updateSectionHelp;
+
+  /// No description provided for @updateAutoCheckLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Check automatically on startup'**
+  String get updateAutoCheckLabel;
+
+  /// No description provided for @updateAutoCheckHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Silently checks at most once every 24 hours when enabled.'**
+  String get updateAutoCheckHelp;
+
+  /// No description provided for @updateCurrentVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Current version: {version}'**
+  String updateCurrentVersion(String version);
+
+  /// No description provided for @updateCheckNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Check for updates'**
+  String get updateCheckNow;
+
+  /// No description provided for @updateChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking...'**
+  String get updateChecking;
+
+  /// No description provided for @updateUpToDate.
+  ///
+  /// In en, this message translates to:
+  /// **'You are up to date'**
+  String get updateUpToDate;
+
+  /// No description provided for @updateAvailableLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Update available: {version}'**
+  String updateAvailableLabel(String version);
+
+  /// No description provided for @updateLastChecked.
+  ///
+  /// In en, this message translates to:
+  /// **'Last checked: {time}'**
+  String updateLastChecked(String time);
+
+  /// No description provided for @updateViewAction.
+  ///
+  /// In en, this message translates to:
+  /// **'View update'**
+  String get updateViewAction;
+
+  /// No description provided for @updateSkippedBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Skipped: {version}'**
+  String updateSkippedBadge(String version);
+
+  /// No description provided for @updateRestoreSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'Show again'**
+  String get updateRestoreSkipped;
+
+  /// No description provided for @updateBannerMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'BragiMint {version} is available'**
+  String updateBannerMessage(String version);
+
+  /// No description provided for @updateDialogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update available'**
+  String get updateDialogTitle;
+
+  /// No description provided for @updateVersionTransition.
+  ///
+  /// In en, this message translates to:
+  /// **'{current} → {latest}'**
+  String updateVersionTransition(String current, String latest);
+
+  /// No description provided for @updateNotesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Release notes'**
+  String get updateNotesTitle;
+
+  /// No description provided for @updateNoNotes.
+  ///
+  /// In en, this message translates to:
+  /// **'No release notes provided.'**
+  String get updateNoNotes;
+
+  /// No description provided for @updateNoCompatibleAsset.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching package was found for this platform. Open the release page to download manually.'**
+  String get updateNoCompatibleAsset;
+
+  /// No description provided for @updateAssetMeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Package: {fileName} ({size})'**
+  String updateAssetMeta(String fileName, String size);
+
+  /// No description provided for @updateChecksumVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'SHA-256 verified'**
+  String get updateChecksumVerified;
+
+  /// No description provided for @updateChecksumUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Checksum unavailable from GitHub API. Open the release page to verify manually.'**
+  String get updateChecksumUnavailable;
+
+  /// No description provided for @updateDownloadAndInstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Download & install'**
+  String get updateDownloadAndInstall;
+
+  /// No description provided for @updateDownloadAndUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Download & update'**
+  String get updateDownloadAndUpdate;
+
+  /// No description provided for @updateDownloadPackage.
+  ///
+  /// In en, this message translates to:
+  /// **'Download package'**
+  String get updateDownloadPackage;
+
+  /// No description provided for @updateDownloadingProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading... {received} / {total}'**
+  String updateDownloadingProgress(String received, String total);
+
+  /// No description provided for @updateVerifying.
+  ///
+  /// In en, this message translates to:
+  /// **'Verifying SHA-256 checksum...'**
+  String get updateVerifying;
+
+  /// No description provided for @updateInstallingWindows.
+  ///
+  /// In en, this message translates to:
+  /// **'Launching installer...'**
+  String get updateInstallingWindows;
+
+  /// No description provided for @updateInstallingAppImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Replacing AppImage...'**
+  String get updateInstallingAppImage;
+
+  /// No description provided for @updateReadyToRestart.
+  ///
+  /// In en, this message translates to:
+  /// **'Update installed. Restart BragiMint to use the new version.'**
+  String get updateReadyToRestart;
+
+  /// No description provided for @updateRestartNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart now'**
+  String get updateRestartNow;
+
+  /// No description provided for @updateDownloadedPortable.
+  ///
+  /// In en, this message translates to:
+  /// **'Package saved to your downloads folder. Extract and replace the existing files to finish updating.'**
+  String get updateDownloadedPortable;
+
+  /// No description provided for @updateDownloadedDeb.
+  ///
+  /// In en, this message translates to:
+  /// **'Package downloaded. Run this command in a terminal to install:'**
+  String get updateDownloadedDeb;
+
+  /// No description provided for @updateDownloadedAppImageManual.
+  ///
+  /// In en, this message translates to:
+  /// **'AppImage saved to your downloads folder because the current directory is read-only. Replace the existing file to finish updating.'**
+  String get updateDownloadedAppImageManual;
+
+  /// No description provided for @updateCopyCommand.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy command'**
+  String get updateCopyCommand;
+
+  /// No description provided for @updateCommandCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Install command copied'**
+  String get updateCommandCopied;
+
+  /// No description provided for @updateOpenFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Open folder'**
+  String get updateOpenFolder;
+
+  /// No description provided for @updateOpenReleasePage.
+  ///
+  /// In en, this message translates to:
+  /// **'Open release page'**
+  String get updateOpenReleasePage;
+
+  /// No description provided for @updateSkipVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip this version'**
+  String get updateSkipVersion;
+
+  /// No description provided for @updateRemindLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get updateRemindLater;
+
+  /// No description provided for @updateDownloadCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Download cancelled'**
+  String get updateDownloadCancelled;
+
+  /// No description provided for @updateChannelWindowsInstaller.
+  ///
+  /// In en, this message translates to:
+  /// **'Windows installer'**
+  String get updateChannelWindowsInstaller;
+
+  /// No description provided for @updateChannelWindowsPortable.
+  ///
+  /// In en, this message translates to:
+  /// **'Windows portable'**
+  String get updateChannelWindowsPortable;
+
+  /// No description provided for @updateChannelLinuxDeb.
+  ///
+  /// In en, this message translates to:
+  /// **'Linux .deb'**
+  String get updateChannelLinuxDeb;
+
+  /// No description provided for @updateChannelLinuxAppImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Linux AppImage'**
+  String get updateChannelLinuxAppImage;
+
+  /// No description provided for @updateChannelLinuxTarGz.
+  ///
+  /// In en, this message translates to:
+  /// **'Linux tar.gz'**
+  String get updateChannelLinuxTarGz;
+
+  /// No description provided for @updateChannelUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported platform'**
+  String get updateChannelUnsupported;
+
+  /// No description provided for @updateErrorNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to reach GitHub. Check your network connection and try again.'**
+  String get updateErrorNetwork;
+
+  /// No description provided for @updateErrorRateLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'GitHub API rate limit reached. Please try again later or open the release page.'**
+  String get updateErrorRateLimited;
+
+  /// No description provided for @updateErrorInvalidResponse.
+  ///
+  /// In en, this message translates to:
+  /// **'Received unexpected release metadata from GitHub.'**
+  String get updateErrorInvalidResponse;
+
+  /// No description provided for @updateErrorNoCompatibleAsset.
+  ///
+  /// In en, this message translates to:
+  /// **'No compatible update package was found for your installation.'**
+  String get updateErrorNoCompatibleAsset;
+
+  /// No description provided for @updateErrorUnsafeUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked an untrusted download URL.'**
+  String get updateErrorUnsafeUrl;
+
+  /// No description provided for @updateErrorTooManyRedirects.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many redirects while downloading the update.'**
+  String get updateErrorTooManyRedirects;
+
+  /// No description provided for @updateErrorTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Update file exceeded the maximum allowed size.'**
+  String get updateErrorTooLarge;
+
+  /// No description provided for @updateErrorTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'The request timed out. Please try again.'**
+  String get updateErrorTimeout;
+
+  /// No description provided for @updateErrorChecksumMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'SHA-256 checksum is missing, so automatic installation was blocked.'**
+  String get updateErrorChecksumMissing;
+
+  /// No description provided for @updateErrorChecksumMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'SHA-256 verification failed. The downloaded file was deleted.'**
+  String get updateErrorChecksumMismatch;
+
+  /// No description provided for @updateErrorFileSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to write update files. Check folder permissions.'**
+  String get updateErrorFileSystem;
+
+  /// No description provided for @updateErrorLaunchFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to start the updater or new binary. Try opening the downloaded file manually.'**
+  String get updateErrorLaunchFailed;
 }
 
 class _AppLocalizationsDelegate

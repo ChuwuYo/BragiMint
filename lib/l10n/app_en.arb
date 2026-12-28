@@ -760,6 +760,130 @@
         "type": "String"
       }
     }
-  }
+  },
+  "updateSectionTitle": "Software updates",
+  "updateSectionHelp": "Checks GitHub Releases for new stable versions. BragiMint never installs updates automatically without your confirmation.",
+  "updateAutoCheckLabel": "Check automatically on startup",
+  "updateAutoCheckHelp": "Silently checks at most once every 24 hours when enabled.",
+  "updateCurrentVersion": "Current version: {version}",
+  "@updateCurrentVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateCheckNow": "Check for updates",
+  "updateChecking": "Checking...",
+  "updateUpToDate": "You are up to date",
+  "updateAvailableLabel": "Update available: {version}",
+  "@updateAvailableLabel": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateLastChecked": "Last checked: {time}",
+  "@updateLastChecked": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "updateViewAction": "View update",
+  "updateSkippedBadge": "Skipped: {version}",
+  "@updateSkippedBadge": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateRestoreSkipped": "Show again",
+  "updateBannerMessage": "BragiMint {version} is available",
+  "@updateBannerMessage": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateDialogTitle": "Update available",
+  "updateVersionTransition": "{current} → {latest}",
+  "@updateVersionTransition": {
+    "placeholders": {
+      "current": {
+        "type": "String"
+      },
+      "latest": {
+        "type": "String"
+      }
+    }
+  },
+  "updateNotesTitle": "Release notes",
+  "updateNoNotes": "No release notes provided.",
+  "updateNoCompatibleAsset": "No matching package was found for this platform. Open the release page to download manually.",
+  "updateAssetMeta": "Package: {fileName} ({size})",
+  "@updateAssetMeta": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "updateChecksumVerified": "SHA-256 verified",
+  "updateChecksumUnavailable": "Checksum unavailable from GitHub API. Open the release page to verify manually.",
+  "updateDownloadAndInstall": "Download & install",
+  "updateDownloadAndUpdate": "Download & update",
+  "updateDownloadPackage": "Download package",
+  "updateDownloadingProgress": "Downloading... {received} / {total}",
+  "@updateDownloadingProgress": {
+    "placeholders": {
+      "received": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "updateVerifying": "Verifying SHA-256 checksum...",
+  "updateInstallingWindows": "Launching installer...",
+  "updateInstallingAppImage": "Replacing AppImage...",
+  "updateReadyToRestart": "Update installed. Restart BragiMint to use the new version.",
+  "updateRestartNow": "Restart now",
+  "updateDownloadedPortable": "Package saved to your downloads folder. Extract and replace the existing files to finish updating.",
+  "updateDownloadedDeb": "Package downloaded. Run this command in a terminal to install:",
+  "updateDownloadedAppImageManual": "AppImage saved to your downloads folder because the current directory is read-only. Replace the existing file to finish updating.",
+  "updateCopyCommand": "Copy command",
+  "updateCommandCopied": "Install command copied",
+  "updateOpenFolder": "Open folder",
+  "updateOpenReleasePage": "Open release page",
+  "updateSkipVersion": "Skip this version",
+  "updateRemindLater": "Later",
+  "updateDownloadCancelled": "Download cancelled",
+  "updateChannelWindowsInstaller": "Windows installer",
+  "updateChannelWindowsPortable": "Windows portable",
+  "updateChannelLinuxDeb": "Linux .deb",
+  "updateChannelLinuxAppImage": "Linux AppImage",
+  "updateChannelLinuxTarGz": "Linux tar.gz",
+  "updateChannelUnsupported": "Unsupported platform",
+  "updateErrorNetwork": "Failed to reach GitHub. Check your network connection and try again.",
+  "updateErrorRateLimited": "GitHub API rate limit reached. Please try again later or open the release page.",
+  "updateErrorInvalidResponse": "Received unexpected release metadata from GitHub.",
+  "updateErrorNoCompatibleAsset": "No compatible update package was found for your installation.",
+  "updateErrorUnsafeUrl": "Blocked an untrusted download URL.",
+  "updateErrorTooManyRedirects": "Too many redirects while downloading the update.",
+  "updateErrorTooLarge": "Update file exceeded the maximum allowed size.",
+  "updateErrorTimeout": "The request timed out. Please try again.",
+  "updateErrorChecksumMissing": "SHA-256 checksum is missing, so automatic installation was blocked.",
+  "updateErrorChecksumMismatch": "SHA-256 verification failed. The downloaded file was deleted.",
+  "updateErrorFileSystem": "Failed to write update files. Check folder permissions.",
+  "updateErrorLaunchFailed": "Failed to start the updater or new binary. Try opening the downloaded file manually."
 }
 

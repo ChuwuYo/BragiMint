@@ -9,6 +9,7 @@ import '../../providers/lyrics_provider.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/transcode_provider.dart';
+import '../../providers/update_provider.dart';
 import 'menu_check_icon.dart';
 
 /// 左侧竖向工具栏：支持展开（图标+文字）和收起（仅图标）两种状态。
@@ -30,6 +31,12 @@ class _LeftSidebarState extends State<LeftSidebar> {
     final navController = context.watch<NavigationController>();
     final currentPage = navController.currentPage;
     final userWantsExpanded = navController.sidebarExpanded;
+    var hasUpdateBadge = false;
+    try {
+      hasUpdateBadge = context.watch<UpdateProvider>().hasUnseenUpdate;
+    } on ProviderNotFoundException {
+      hasUpdateBadge = false;
+    }
 
     // 响应式：订阅窗口宽度变化，宽度不足时自动收起
     final windowWidth = MediaQuery.sizeOf(context).width;
@@ -129,6 +136,7 @@ class _LeftSidebarState extends State<LeftSidebar> {
                         : Icons.settings_outlined,
                     label: l10n.navSettings,
                     expanded: expanded,
+                    showBadge: hasUpdateBadge,
                     isActive: currentPage == AppPage.settings,
                     onPressed: () => context
                         .read<NavigationController>()

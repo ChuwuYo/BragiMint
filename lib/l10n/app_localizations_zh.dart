@@ -1447,4 +1447,199 @@ class AppLocalizationsZh extends AppLocalizations {
   String coverPartialSaveWarning(String error) {
     return '音频标签已保存，但外挂封面写入失败：$error';
   }
+
+  @override
+  String get updateSectionTitle => '软件更新';
+
+  @override
+  String get updateSectionHelp =>
+      '从 GitHub Releases 检查正式版本更新。未经确认，BragiMint 不会自动安装或覆盖文件。';
+
+  @override
+  String get updateAutoCheckLabel => '启动时自动检查更新';
+
+  @override
+  String get updateAutoCheckHelp => '开启后将在启动时静默检查，且每 24 小时最多检查一次。';
+
+  @override
+  String updateCurrentVersion(String version) {
+    return '当前版本：$version';
+  }
+
+  @override
+  String get updateCheckNow => '检查更新';
+
+  @override
+  String get updateChecking => '检查中...';
+
+  @override
+  String get updateUpToDate => '已是最新版本';
+
+  @override
+  String updateAvailableLabel(String version) {
+    return '发现新版本：$version';
+  }
+
+  @override
+  String updateLastChecked(String time) {
+    return '上次检查：$time';
+  }
+
+  @override
+  String get updateViewAction => '查看更新';
+
+  @override
+  String updateSkippedBadge(String version) {
+    return '已跳过：$version';
+  }
+
+  @override
+  String get updateRestoreSkipped => '恢复提示';
+
+  @override
+  String updateBannerMessage(String version) {
+    return '发现新版本 BragiMint $version';
+  }
+
+  @override
+  String get updateDialogTitle => '发现新版本';
+
+  @override
+  String updateVersionTransition(String current, String latest) {
+    return '$current → $latest';
+  }
+
+  @override
+  String get updateNotesTitle => '更新说明';
+
+  @override
+  String get updateNoNotes => '暂无更新说明。';
+
+  @override
+  String get updateNoCompatibleAsset => '未找到适配当前安装方式的安装包，请前往发布页手动下载。';
+
+  @override
+  String updateAssetMeta(String fileName, String size) {
+    return '安装包：$fileName（$size）';
+  }
+
+  @override
+  String get updateChecksumVerified => '支持 SHA-256 校验';
+
+  @override
+  String get updateChecksumUnavailable => 'GitHub API 未提供校验值，建议前往发布页核对后手动下载。';
+
+  @override
+  String get updateDownloadAndInstall => '下载并安装';
+
+  @override
+  String get updateDownloadAndUpdate => '下载并更新';
+
+  @override
+  String get updateDownloadPackage => '下载安装包';
+
+  @override
+  String updateDownloadingProgress(String received, String total) {
+    return '正在下载... $received / $total';
+  }
+
+  @override
+  String get updateVerifying => '正在校验 SHA-256...';
+
+  @override
+  String get updateInstallingWindows => '正在启动安装程序...';
+
+  @override
+  String get updateInstallingAppImage => '正在替换 AppImage...';
+
+  @override
+  String get updateReadyToRestart => '更新已完成，重启 BragiMint 即可使用新版本。';
+
+  @override
+  String get updateRestartNow => '立即重启';
+
+  @override
+  String get updateDownloadedPortable => '安装包已保存到下载目录，解压并替换现有文件即可完成更新。';
+
+  @override
+  String get updateDownloadedDeb => '安装包已下载完成，请在终端执行以下命令进行安装：';
+
+  @override
+  String get updateDownloadedAppImageManual =>
+      '当前 AppImage 所在目录不可写，新版本已保存到下载目录，请手动替换。';
+
+  @override
+  String get updateCopyCommand => '复制命令';
+
+  @override
+  String get updateCommandCopied => '已复制安装命令';
+
+  @override
+  String get updateOpenFolder => '打开文件夹';
+
+  @override
+  String get updateOpenReleasePage => '打开发布页';
+
+  @override
+  String get updateSkipVersion => '跳过此版本';
+
+  @override
+  String get updateRemindLater => '稍后提醒';
+
+  @override
+  String get updateDownloadCancelled => '已取消下载';
+
+  @override
+  String get updateChannelWindowsInstaller => 'Windows 安装版';
+
+  @override
+  String get updateChannelWindowsPortable => 'Windows 便携版';
+
+  @override
+  String get updateChannelLinuxDeb => 'Linux .deb';
+
+  @override
+  String get updateChannelLinuxAppImage => 'Linux AppImage';
+
+  @override
+  String get updateChannelLinuxTarGz => 'Linux tar.gz';
+
+  @override
+  String get updateChannelUnsupported => '暂不支持';
+
+  @override
+  String get updateErrorNetwork => '无法连接 GitHub，请检查网络后重试。';
+
+  @override
+  String get updateErrorRateLimited => '触发 GitHub API 请求频率限制，请稍后重试或打开发布页。';
+
+  @override
+  String get updateErrorInvalidResponse => 'GitHub 返回的发布信息格式异常。';
+
+  @override
+  String get updateErrorNoCompatibleAsset => '未找到适配当前安装方式的安装包。';
+
+  @override
+  String get updateErrorUnsafeUrl => '已阻止不安全的下载链接。';
+
+  @override
+  String get updateErrorTooManyRedirects => '下载重定向次数过多。';
+
+  @override
+  String get updateErrorTooLarge => '安装包大小超出安全上限。';
+
+  @override
+  String get updateErrorTimeout => '请求超时，请重试。';
+
+  @override
+  String get updateErrorChecksumMissing => '缺少 SHA-256 校验值，已阻止自动安装。';
+
+  @override
+  String get updateErrorChecksumMismatch => 'SHA-256 校验失败，已删除损坏文件。';
+
+  @override
+  String get updateErrorFileSystem => '写入更新文件失败，请检查目录权限。';
+
+  @override
+  String get updateErrorLaunchFailed => '无法启动安装程序或新版应用，请手动打开下载的文件。';
 }

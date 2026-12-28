@@ -635,6 +635,42 @@ class AppConstants {
   static const String appName = 'BragiMint';
   static const String appVersion = '0.3.3';
 
+  /// 应用更新相关常量
+  static const String githubRepositoryOwner = 'ChuwuYo';
+  static const String githubRepositoryName = 'BragiMint';
+  static const String githubLatestReleaseApiUrl =
+      'https://api.github.com/repos/$githubRepositoryOwner/$githubRepositoryName/releases/latest';
+  static const String githubReleasesLatestPageUrl =
+      'https://github.com/$githubRepositoryOwner/$githubRepositoryName/releases/latest';
+  static const String githubApiAcceptHeader = 'application/vnd.github+json';
+  static const String githubApiVersionHeader = '2022-11-28';
+  static const List<String> trustedUpdateDownloadHostSuffixes = [
+    'github.com',
+    'githubusercontent.com',
+  ];
+  static const bool defaultAutoCheckUpdates = true;
+  static const Duration updateAutoCheckInterval = Duration(hours: 24);
+  static const Duration updateStartupCheckDelay = Duration(seconds: 4);
+  static const Duration updateApiTimeout = Duration(seconds: 12);
+  static const Duration updateDownloadTimeout = Duration(minutes: 10);
+  static const int updateApiMaxBytes = 2 * 1024 * 1024;
+  static const int updateAssetMaxBytes = 256 * 1024 * 1024;
+  static const int updateMaxRedirects = 5;
+  static const String updateCacheFolderName = 'updates';
+  static const String updatePartFileSuffix = '.part';
+  static const String windowsInstallerRelaunchArg = '/RELAUNCH=1';
+  static const List<String> windowsInstallerSilentArgs = [
+    '/SILENT',
+    '/NORESTART',
+    '/CLOSEAPPLICATIONS',
+    windowsInstallerRelaunchArg,
+  ];
+  static const String updateWindowsInstallerAssetSuffix = '-setup.exe';
+  static const String updateWindowsPortableAssetSuffix = '.zip';
+  static const String updateLinuxDebAssetSuffix = '.deb';
+  static const String updateLinuxAppImageAssetSuffix = '.AppImage';
+  static const String updateLinuxTarGzAssetSuffix = '.tar.gz';
+
   /// UI 尺寸常量
   static const double defaultMenuWidth = 260.0;
   static const double menuMinWidth = 140.0;

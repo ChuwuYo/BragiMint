@@ -7,6 +7,7 @@ import '../../providers/audio_provider.dart';
 import '../../providers/locale_provider.dart';
 import '../common/selectable_card.dart';
 import '../common/setting_item_header.dart';
+import 'update_settings_section.dart';
 
 class GeneralSettings extends StatelessWidget {
   const GeneralSettings({super.key});
@@ -19,6 +20,10 @@ class GeneralSettings extends StatelessWidget {
         _LanguageSelector(),
         SizedBox(height: AppConstants.spacingLarge),
         _FileAddModeSelector(),
+        SizedBox(height: AppConstants.spacingLarge),
+        Divider(height: 1),
+        SizedBox(height: AppConstants.spacingLarge),
+        UpdateSettingsSection(),
       ],
     );
   }

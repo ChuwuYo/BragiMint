@@ -56,6 +56,9 @@ void main() {
         'lyricFilter': 'invalid',
         'lyricSortCriteria': 'unknown',
         'lyricSortAscending': 'not_bool',
+        'autoCheckUpdates': 'not_bool',
+        'lastUpdateCheckAt': 'not-a-timestamp',
+        'skippedUpdateVersion': '   ',
       });
       expect(parsed.toJson(), defaults.toJson());
       expect(parsed, defaults);
@@ -119,6 +122,9 @@ void main() {
         'lyricFilter': 'lineOnly',
         'lyricSortCriteria': 'artist',
         'lyricSortAscending': false,
+        'autoCheckUpdates': false,
+        'lastUpdateCheckAt': '2026-12-28T10:00:00.000Z',
+        'skippedUpdateVersion': '  0.4.0 ',
       };
       final config = AppConfigs.fromJson(input);
       expect(config.fontFamily, 'Segoe UI');
@@ -141,6 +147,9 @@ void main() {
         LyricSourceId.qq,
         LyricSourceId.netease,
       ]);
+      expect(config.autoCheckUpdates, isFalse);
+      expect(config.lastUpdateCheckAt, '2026-12-28T10:00:00.000Z');
+      expect(config.skippedUpdateVersion, '0.4.0');
 
       final json = config.toJson();
       expect(json.containsKey('seedColor'), isFalse);
@@ -185,6 +194,14 @@ void main() {
             'metadataEnabledSources': ['itunes'],
           }),
         ),
+      );
+      expect(
+        config,
+        isNot(AppConfigs.fromJson({...json, 'autoCheckUpdates': true})),
+      );
+      expect(
+        config,
+        isNot(AppConfigs.fromJson({...json, 'skippedUpdateVersion': '0.5.0'})),
       );
     },
   );

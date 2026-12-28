@@ -14,12 +14,14 @@ import 'providers/lyrics_provider.dart';
 import 'providers/navigation_provider.dart';
 import 'providers/theme_provider.dart';
 import 'providers/transcode_provider.dart';
+import 'providers/update_provider.dart';
 import 'screens/home_page.dart';
 import 'services/configs_service.dart';
 import 'services/cover_image_service.dart';
 import 'services/file_task_coordinator.dart';
 import 'services/lyrics/lyrics_repository.dart';
 import 'services/metadata/metadata_repository.dart';
+import 'services/update/update_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -55,6 +57,9 @@ void main() async {
   final localeController = LocaleController();
   final themeController = ThemeController();
   final navigationController = NavigationController();
+  final updateProvider = UpdateProvider(
+    service: UpdateService(client: sharedHttpClient),
+  );
 
   final settings = await configsStore.load();
   final loadedSchemaVersion =
@@ -120,6 +125,9 @@ void main() async {
     lyricsProvider.setFilter(settings.lyricFilter);
     lyricsProvider.setSortCriteria(settings.lyricSortCriteria);
     lyricsProvider.setSortAscending(settings.lyricSortAscending);
+    updateProvider.setAutoCheckUpdates(settings.autoCheckUpdates);
+    updateProvider.setLastUpdateCheckAt(settings.lastUpdateCheckAt);
+    updateProvider.setSkippedUpdateVersion(settings.skippedUpdateVersion);
   }
 
   AppConfigs currentConfigsSnapshot() {
@@ -171,6 +179,9 @@ void main() async {
       lyricFilter: lyricsProvider.filter,
       lyricSortCriteria: lyricsProvider.sortCriteria,
       lyricSortAscending: lyricsProvider.sortAscending,
+      autoCheckUpdates: updateProvider.autoCheckUpdates,
+      lastUpdateCheckAt: updateProvider.lastUpdateCheckAt,
+      skippedUpdateVersion: updateProvider.skippedUpdateVersion,
     );
   }
 
@@ -191,6 +202,7 @@ void main() async {
   transcodeProvider.addListener(scheduleSave);
   lyricsProvider.addListener(scheduleSave);
   navigationController.addListener(scheduleSave);
+  updateProvider.addListener(scheduleSave);
 
   if (AppConstants.usesCustomWindowChrome) {
     const windowOptions = WindowOptions(
@@ -220,8 +232,16 @@ void main() async {
         ChangeNotifierProvider.value(value: localeController),
         ChangeNotifierProvider.value(value: themeController),
         ChangeNotifierProvider.value(value: navigationController),
+        ChangeNotifierProvider.value(value: updateProvider),
       ],
       child: const MyApp(),
+    ),
+  );
+
+  unawaited(
+    Future<void>.delayed(
+      AppConstants.updateStartupCheckDelay,
+      () => updateProvider.maybeAutoCheckOnStartup(),
     ),
   );
 }

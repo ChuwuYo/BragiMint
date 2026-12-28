@@ -760,6 +760,130 @@
         "type": "String"
       }
     }
-  }
+  },
+  "updateSectionTitle": "软件更新",
+  "updateSectionHelp": "从 GitHub Releases 检查正式版本更新。未经确认，BragiMint 不会自动安装或覆盖文件。",
+  "updateAutoCheckLabel": "启动时自动检查更新",
+  "updateAutoCheckHelp": "开启后将在启动时静默检查，且每 24 小时最多检查一次。",
+  "updateCurrentVersion": "当前版本：{version}",
+  "@updateCurrentVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateCheckNow": "检查更新",
+  "updateChecking": "检查中...",
+  "updateUpToDate": "已是最新版本",
+  "updateAvailableLabel": "发现新版本：{version}",
+  "@updateAvailableLabel": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateLastChecked": "上次检查：{time}",
+  "@updateLastChecked": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "updateViewAction": "查看更新",
+  "updateSkippedBadge": "已跳过：{version}",
+  "@updateSkippedBadge": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateRestoreSkipped": "恢复提示",
+  "updateBannerMessage": "发现新版本 BragiMint {version}",
+  "@updateBannerMessage": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateDialogTitle": "发现新版本",
+  "updateVersionTransition": "{current} → {latest}",
+  "@updateVersionTransition": {
+    "placeholders": {
+      "current": {
+        "type": "String"
+      },
+      "latest": {
+        "type": "String"
+      }
+    }
+  },
+  "updateNotesTitle": "更新说明",
+  "updateNoNotes": "暂无更新说明。",
+  "updateNoCompatibleAsset": "未找到适配当前安装方式的安装包，请前往发布页手动下载。",
+  "updateAssetMeta": "安装包：{fileName}（{size}）",
+  "@updateAssetMeta": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "updateChecksumVerified": "支持 SHA-256 校验",
+  "updateChecksumUnavailable": "GitHub API 未提供校验值，建议前往发布页核对后手动下载。",
+  "updateDownloadAndInstall": "下载并安装",
+  "updateDownloadAndUpdate": "下载并更新",
+  "updateDownloadPackage": "下载安装包",
+  "updateDownloadingProgress": "正在下载... {received} / {total}",
+  "@updateDownloadingProgress": {
+    "placeholders": {
+      "received": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "updateVerifying": "正在校验 SHA-256...",
+  "updateInstallingWindows": "正在启动安装程序...",
+  "updateInstallingAppImage": "正在替换 AppImage...",
+  "updateReadyToRestart": "更新已完成，重启 BragiMint 即可使用新版本。",
+  "updateRestartNow": "立即重启",
+  "updateDownloadedPortable": "安装包已保存到下载目录，解压并替换现有文件即可完成更新。",
+  "updateDownloadedDeb": "安装包已下载完成，请在终端执行以下命令进行安装：",
+  "updateDownloadedAppImageManual": "当前 AppImage 所在目录不可写，新版本已保存到下载目录，请手动替换。",
+  "updateCopyCommand": "复制命令",
+  "updateCommandCopied": "已复制安装命令",
+  "updateOpenFolder": "打开文件夹",
+  "updateOpenReleasePage": "打开发布页",
+  "updateSkipVersion": "跳过此版本",
+  "updateRemindLater": "稍后提醒",
+  "updateDownloadCancelled": "已取消下载",
+  "updateChannelWindowsInstaller": "Windows 安装版",
+  "updateChannelWindowsPortable": "Windows 便携版",
+  "updateChannelLinuxDeb": "Linux .deb",
+  "updateChannelLinuxAppImage": "Linux AppImage",
+  "updateChannelLinuxTarGz": "Linux tar.gz",
+  "updateChannelUnsupported": "暂不支持",
+  "updateErrorNetwork": "无法连接 GitHub，请检查网络后重试。",
+  "updateErrorRateLimited": "触发 GitHub API 请求频率限制，请稍后重试或打开发布页。",
+  "updateErrorInvalidResponse": "GitHub 返回的发布信息格式异常。",
+  "updateErrorNoCompatibleAsset": "未找到适配当前安装方式的安装包。",
+  "updateErrorUnsafeUrl": "已阻止不安全的下载链接。",
+  "updateErrorTooManyRedirects": "下载重定向次数过多。",
+  "updateErrorTooLarge": "安装包大小超出安全上限。",
+  "updateErrorTimeout": "请求超时，请重试。",
+  "updateErrorChecksumMissing": "缺少 SHA-256 校验值，已阻止自动安装。",
+  "updateErrorChecksumMismatch": "SHA-256 校验失败，已删除损坏文件。",
+  "updateErrorFileSystem": "写入更新文件失败，请检查目录权限。",
+  "updateErrorLaunchFailed": "无法启动安装程序或新版应用，请手动打开下载的文件。"
 }
 

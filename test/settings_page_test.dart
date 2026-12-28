@@ -11,7 +11,9 @@ import 'package:bragimint/providers/lyrics_provider.dart';
 import 'package:bragimint/providers/navigation_provider.dart';
 import 'package:bragimint/providers/theme_provider.dart';
 import 'package:bragimint/providers/transcode_provider.dart';
+import 'package:bragimint/providers/update_provider.dart';
 import 'package:bragimint/screens/settings_page.dart';
+import 'package:bragimint/services/update/update_service.dart';
 import 'package:bragimint/widgets/common/category_tab_bar.dart';
 import 'package:bragimint/widgets/common/selectable_card.dart';
 import 'package:bragimint/widgets/common/setting_item_header.dart';
@@ -24,6 +26,7 @@ Widget _buildTestApp({
   required ThemeController themeController,
   required TranscodeProvider transcodeProvider,
   required LyricsProvider lyricsProvider,
+  UpdateProvider? updateProvider,
 }) {
   return MultiProvider(
     providers: [
@@ -33,6 +36,15 @@ Widget _buildTestApp({
       ChangeNotifierProvider.value(value: transcodeProvider),
       ChangeNotifierProvider.value(value: lyricsProvider),
       ChangeNotifierProvider(create: (_) => NavigationController()),
+      ChangeNotifierProvider.value(
+        value:
+            updateProvider ??
+            UpdateProvider(
+              service: UpdateService(
+                channelOverride: InstallChannel.windowsInstaller,
+              ),
+            ),
+      ),
     ],
     child: const MaterialApp(
       locale: Locale('zh'),
@@ -66,9 +78,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Starts on General category with language selector & unified file import mode.
+    // Starts on General category with language selector, file import mode, and updates.
     expect(find.text('语言'), findsOneWidget);
     expect(find.text('文件导入方式'), findsOneWidget);
+    expect(find.text('软件更新'), findsOneWidget);
     expect(find.text('主题模式'), findsNothing);
 
     // Language selector updates LocaleController and uses active styling.

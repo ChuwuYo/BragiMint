@@ -137,3 +137,28 @@ enum CoverSidecarNaming { cover, folder, trackName }
 
 /// 在线匹配封面保存目标
 enum CoverSaveTarget { embedded, sidecar, both }
+
+/// Distribution package channel detected at runtime.
+enum InstallChannel {
+  windowsInstaller,
+  windowsPortable,
+  linuxDeb,
+  linuxAppImage,
+  linuxTarGz,
+  unsupported,
+}
+
+/// Lifecycle state for checking the latest release.
+enum UpdateCheckStatus { idle, checking, upToDate, available, error }
+
+/// Lifecycle state for downloading and applying an available update.
+enum UpdateActionState {
+  idle,
+  downloading,
+  verifying,
+  downloaded,
+  installing,
+  readyToRestart,
+  cancelled,
+  error,
+}
