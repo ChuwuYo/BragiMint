@@ -1,1 +1,2 @@
 *.iss text eol=crlf
+lib/l10n/app_localizations*.dart linguist-generated=true
