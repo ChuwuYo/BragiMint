@@ -1,8 +1,13 @@
 #include "flutter_window.h"
 
+#include <shellapi.h>
+
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "utils.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -82,6 +87,12 @@ bool FlutterWindow::OnCreate() {
         result->NotImplemented();
       });
 
+  file_drop_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "bragimint/file_drop",
+          &flutter::StandardMethodCodec::GetInstance());
+  DragAcceptFiles(GetHandle(), TRUE);
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -95,6 +106,11 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (HWND hwnd = GetHandle()) {
+    DragAcceptFiles(hwnd, FALSE);
+  }
+  file_drop_channel_ = nullptr;
+  window_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -109,6 +125,32 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case WM_GETMINMAXINFO:
       return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+    case WM_DROPFILES: {
+      HDROP hdrop = reinterpret_cast<HDROP>(wparam);
+      const UINT count = DragQueryFileW(hdrop, 0xFFFFFFFF, nullptr, 0);
+      flutter::EncodableList paths;
+      paths.reserve(count);
+      for (UINT i = 0; i < count; ++i) {
+        const UINT length = DragQueryFileW(hdrop, i, nullptr, 0);
+        if (length == 0) continue;
+        std::wstring buffer(length + 1, L'\0');
+        const UINT copied = DragQueryFileW(hdrop, i, buffer.data(), length + 1);
+        if (copied > 0) {
+          buffer.resize(copied);
+          const std::string utf8 = Utf8FromUtf16(buffer.c_str());
+          if (!utf8.empty()) {
+            paths.push_back(flutter::EncodableValue(utf8));
+          }
+        }
+      }
+      DragFinish(hdrop);
+      if (!paths.empty() && file_drop_channel_) {
+        file_drop_channel_->InvokeMethod(
+            "onFilesDropped",
+            std::make_unique<flutter::EncodableValue>(std::move(paths)));
+      }
+      return 0;
+    }
     case WM_ERASEBKGND:
       return 1;
     case WM_ENTERSIZEMOVE:

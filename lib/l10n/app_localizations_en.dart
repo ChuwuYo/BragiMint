@@ -1702,5 +1702,132 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get updateErrorBusyTasks =>
-      'Finish or cancel ongoing audio, lyrics, or transcode tasks before installing or restarting.';
+      'Finish or cancel ongoing audio, lyrics, transcode, or spectrogram tasks before installing or restarting.';
+
+  @override
+  String get navSpectrogram => 'Spectrogram';
+
+  @override
+  String get spectrogramEmptyTitle => 'Drop or add audio files to inspect';
+
+  @override
+  String get spectrogramEmptySubtitle =>
+      'Tracks are analyzed only when you open them';
+
+  @override
+  String get spectrogramDropHint =>
+      'Drag and drop audio files or folders anywhere on this page';
+
+  @override
+  String get spectrogramDropOverlay => 'Drop audio files or folders to add';
+
+  @override
+  String get spectrogramDropNoValidFiles =>
+      'No supported audio files found in the dropped items';
+
+  @override
+  String spectrogramDropAdded(int count) {
+    return 'Added $count audio files';
+  }
+
+  @override
+  String get spectrogramCached => 'Cached';
+
+  @override
+  String spectrogramTrackCount(int count) {
+    return '$count tracks';
+  }
+
+  @override
+  String spectrogramCachedCount(int count) {
+    return '$count cached';
+  }
+
+  @override
+  String get spectrogramBackToList => 'Back to list (Esc)';
+
+  @override
+  String get spectrogramPreviousTrack => 'Previous track (←)';
+
+  @override
+  String get spectrogramNextTrack => 'Next track (→)';
+
+  @override
+  String get spectrogramRegenerate => 'Regenerate';
+
+  @override
+  String get spectrogramExportPng => 'Export PNG';
+
+  @override
+  String get spectrogramExportSuccess => 'Spectrogram saved as PNG';
+
+  @override
+  String get spectrogramExportFailed => 'Failed to export spectrogram';
+
+  @override
+  String get spectrogramPalette => 'Color palette';
+
+  @override
+  String get spectrogramPaletteFire => 'Fire';
+
+  @override
+  String get spectrogramPaletteMagma => 'Magma';
+
+  @override
+  String get spectrogramPaletteViridis => 'Viridis';
+
+  @override
+  String get spectrogramPaletteRainbow => 'Rainbow';
+
+  @override
+  String get spectrogramPaletteIntensity => 'Intensity';
+
+  @override
+  String get spectrogramFrequencyRange => 'Frequency range';
+
+  @override
+  String get spectrogramRangeFull => 'Full (Nyquist)';
+
+  @override
+  String get spectrogramRange24k => '0–24 kHz';
+
+  @override
+  String get spectrogramRange20k => '0–20 kHz';
+
+  @override
+  String get spectrogramRange16k => '0–16 kHz';
+
+  @override
+  String get spectrogramZoomIn => 'Zoom in (+)';
+
+  @override
+  String get spectrogramZoomOut => 'Zoom out (-)';
+
+  @override
+  String get spectrogramZoomReset => 'Reset zoom (0)';
+
+  @override
+  String get spectrogramGenerating => 'Generating spectrogram...';
+
+  @override
+  String get spectrogramErrorNoAudioStream =>
+      'No valid audio stream found in this file.';
+
+  @override
+  String get spectrogramErrorInvalidOutput =>
+      'Failed to decode the generated spectrogram image.';
+
+  @override
+  String get spectrogramRetry => 'Retry';
+
+  @override
+  String get spectrogramChannelMono => 'Mono';
+
+  @override
+  String get spectrogramChannelStereo => 'Stereo';
+
+  @override
+  String spectrogramChannelCount(int count) {
+    return '$count ch';
+  }
 }

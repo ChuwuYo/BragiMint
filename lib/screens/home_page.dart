@@ -13,6 +13,7 @@ import '../widgets/home/file_list_item.dart';
 import '../widgets/home/rename_control_panel.dart';
 import 'lyrics_page.dart';
 import 'settings_page.dart';
+import 'spectrogram_page.dart';
 import 'transcode_page.dart';
 
 class HomePage extends StatelessWidget {
@@ -66,6 +67,9 @@ class HomePage extends StatelessWidget {
                       ),
                       AppPage.lyrics => const LyricsPage(
                         key: ValueKey(AppPage.lyrics),
+                      ),
+                      AppPage.spectrogram => const SpectrogramPage(
+                        key: ValueKey(AppPage.spectrogram),
                       ),
                       AppPage.settings => const SettingsPage(
                         key: ValueKey(AppPage.settings),

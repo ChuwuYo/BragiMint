@@ -167,6 +167,52 @@ class FileService {
     return files;
   }
 
+  /// Expands a mixed list of dropped file and directory paths into deduplicated
+  /// audio file paths matching [allowedExtensions].
+  static Future<List<String>> expandDroppedAudioPaths(
+    List<String> rawPaths, {
+    List<String>? allowedExtensions,
+  }) async {
+    final whitelist = (allowedExtensions ?? supportedExtensions)
+        .map((extension) => extension.toLowerCase())
+        .toSet();
+    final seen = <String>{};
+    final result = <String>[];
+
+    void addUnique(String path) {
+      final key = canonicalPathKey(path);
+      if (key.isNotEmpty && seen.add(key)) {
+        result.add(path);
+      }
+    }
+
+    for (final raw in rawPaths) {
+      final path = raw.trim();
+      if (path.isEmpty) continue;
+      FileSystemEntityType type;
+      try {
+        type = await FileSystemEntity.type(path);
+      } on FileSystemException {
+        continue;
+      }
+      if (type == FileSystemEntityType.directory) {
+        final scanned = await scanDirectory(
+          path,
+          allowedExtensions: allowedExtensions,
+        );
+        for (final filePath in scanned) {
+          addUnique(filePath);
+        }
+      } else if (type == FileSystemEntityType.file) {
+        final ext = p.extension(path).toLowerCase().replaceAll('.', '');
+        if (whitelist.contains(ext)) {
+          addUnique(path);
+        }
+      }
+    }
+    return result;
+  }
+
   static Future<bool> renameFile(String oldPath, String newName) async {
     try {
       final file = File(oldPath);

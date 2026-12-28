@@ -8,6 +8,7 @@ import '../../providers/transcode_provider.dart';
 import '../../services/error_message_mapper.dart';
 import '../common/app_dropdown_menu.dart';
 import '../common/control_panel_card.dart';
+import '../common/ffmpeg_binary_banner.dart';
 import '../common/file_import_buttons.dart';
 import '../common/number_setting_field.dart';
 import '../common/bragimint_snack_bar.dart';
@@ -57,7 +58,6 @@ class TranscodeControlPanel extends StatelessWidget {
     final provider = context.read<TranscodeProvider>();
     final outputMode = state.outputMode;
     final controlsLocked = state.isBusy;
-    final colorScheme = Theme.of(context).colorScheme;
 
     Future<void> handleAddFiles() async {
       await context.read<TranscodeProvider>().pickAndAddFiles();
@@ -121,116 +121,16 @@ class TranscodeControlPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (state.binaryError != null)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(AppConstants.spacingMediumSmall),
-              decoration: BoxDecoration(
-                color: colorScheme.error.withValues(
-                  alpha: AppConstants.bannerErrorBackgroundAlpha,
-                ),
-                borderRadius: BorderRadius.circular(
-                  AppConstants.borderRadiusMedium,
-                ),
-                border: Border.all(
-                  color: colorScheme.error.withValues(
-                    alpha: AppConstants.bannerErrorBorderAlpha,
-                  ),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.error_outline,
-                        size: AppConstants.iconSizeNotice,
-                        color: colorScheme.error,
-                      ),
-                      const SizedBox(width: AppConstants.spacingSmall),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _localizedBinaryMessage(l10n, state.binaryError!),
-                              style: TextStyle(
-                                color: colorScheme.error,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            if (state.binaryError ==
-                                AppConstants.transcodeSkipBinaryMissing)
-                              Text(
-                                ErrorMessageMapper.formatBinaryMissingHint(
-                                  l10n,
-                                ),
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(color: colorScheme.error),
-                              ),
-                            if (state.binaryErrorPath != null)
-                              Tooltip(
-                                message: state.binaryErrorPath!,
-                                child: Text(
-                                  state.binaryErrorPath!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(color: colorScheme.error),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppConstants.spacingSmall),
-                  Wrap(
-                    spacing: AppConstants.spacingSmall,
-                    runSpacing: AppConstants.spacingSmall,
-                    children: [
-                      for (final (icon, label, action) in [
-                        (
-                          Icons.refresh,
-                          l10n.transcodeRefreshBinary,
-                          handleRefreshBinaryStatus,
-                        ),
-                        (
-                          Icons.settings_outlined,
-                          l10n.transcodeConfigureBinaryPath,
-                          () => context
-                              .read<NavigationController>()
-                              .navigateToSettings(SettingsCategory.transcode),
-                        ),
-                        (
-                          Icons.open_in_new,
-                          l10n.transcodeOpenDownloadPage,
-                          handleOpenDownloadPage,
-                        ),
-                        (
-                          Icons.folder_open,
-                          l10n.transcodeOpenBinaryFolder,
-                          handleOpenBinaryFolder,
-                        ),
-                      ])
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: colorScheme.error,
-                            side: BorderSide(
-                              color: colorScheme.error.withValues(
-                                alpha:
-                                    AppConstants.bannerErrorButtonBorderAlpha,
-                              ),
-                            ),
-                          ),
-                          onPressed: controlsLocked ? null : action,
-                          icon: Icon(icon),
-                          label: Text(label),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
+            FfmpegBinaryBanner(
+              binaryError: state.binaryError!,
+              binaryErrorPath: state.binaryErrorPath,
+              enabled: !controlsLocked,
+              onRefresh: handleRefreshBinaryStatus,
+              onConfigurePath: () => context
+                  .read<NavigationController>()
+                  .navigateToSettings(SettingsCategory.transcode),
+              onOpenDownloadPage: handleOpenDownloadPage,
+              onOpenBinaryFolder: handleOpenBinaryFolder,
             ),
           if (state.binaryError != null)
             const SizedBox(height: AppConstants.spacingMedium),
@@ -514,7 +414,4 @@ class TranscodeControlPanel extends StatelessWidget {
       },
     );
   }
-
-  String _localizedBinaryMessage(AppLocalizations l10n, String message) =>
-      ErrorMessageMapper.formatBinaryErrorKey(l10n, message) ?? message;
 }

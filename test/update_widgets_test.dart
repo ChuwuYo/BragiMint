@@ -11,6 +11,7 @@ import 'package:bragimint/providers/audio_provider.dart';
 import 'package:bragimint/providers/locale_provider.dart';
 import 'package:bragimint/providers/lyrics_provider.dart';
 import 'package:bragimint/providers/navigation_provider.dart';
+import 'package:bragimint/providers/spectrogram_provider.dart';
 import 'package:bragimint/providers/theme_provider.dart';
 import 'package:bragimint/providers/transcode_provider.dart';
 import 'package:bragimint/providers/update_provider.dart';
@@ -325,6 +326,11 @@ void main() {
             ),
           ),
           ChangeNotifierProvider(create: (_) => LyricsProvider()),
+          ChangeNotifierProvider(
+            create: (_) => SpectrogramProvider(
+              binaryService: const FakeBinaryService.found(),
+            ),
+          ),
           ChangeNotifierProvider(create: (_) => LocaleController()),
           ChangeNotifierProvider(create: (_) => ThemeController()),
           ChangeNotifierProvider(create: (_) => NavigationController()),

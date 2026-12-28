@@ -889,6 +889,72 @@
   "updateErrorChecksumMismatch": "SHA-256 校验失败，已删除损坏文件。",
   "updateErrorFileSystem": "写入更新文件失败，请检查目录权限。",
   "updateErrorLaunchFailed": "无法启动安装程序或新版应用，请手动打开下载的文件。",
-  "updateErrorBusyTasks": "请等待当前音频、歌词或转码任务完成或取消后再安装或重启。"
+  "updateErrorBusyTasks": "请等待当前音频、歌词、转码或频谱分析任务完成或取消后再安装或重启。",
+  "navSpectrogram": "频谱分析",
+  "spectrogramEmptyTitle": "拖入或添加音频文件开始查看",
+  "spectrogramEmptySubtitle": "导入时仅列出清单，点击单曲后才开始生成频谱图",
+  "spectrogramDropHint": "支持将音频文件或文件夹直接拖放到此页面",
+  "spectrogramDropOverlay": "松开以添加音频文件或文件夹",
+  "spectrogramDropNoValidFiles": "未在拖入内容中找到受支持的音频文件",
+  "spectrogramDropAdded": "已添加 {count} 个音频文件",
+  "@spectrogramDropAdded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "spectrogramCached": "已缓存",
+  "spectrogramTrackCount": "共 {count} 首",
+  "@spectrogramTrackCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "spectrogramCachedCount": "已缓存 {count} 首",
+  "@spectrogramCachedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "spectrogramBackToList": "返回列表 (Esc)",
+  "spectrogramPreviousTrack": "上一首 (←)",
+  "spectrogramNextTrack": "下一首 (→)",
+  "spectrogramRegenerate": "重新生成",
+  "spectrogramExportPng": "导出 PNG",
+  "spectrogramExportSuccess": "频谱图已保存为 PNG",
+  "spectrogramExportFailed": "导出频谱图失败",
+  "spectrogramPalette": "配色方案",
+  "spectrogramPaletteFire": "火焰",
+  "spectrogramPaletteMagma": "岩浆",
+  "spectrogramPaletteViridis": "翠紫",
+  "spectrogramPaletteRainbow": "彩虹",
+  "spectrogramPaletteIntensity": "经典强度",
+  "spectrogramFrequencyRange": "频率范围",
+  "spectrogramRangeFull": "完整 (Nyquist)",
+  "spectrogramRange24k": "0–24 kHz",
+  "spectrogramRange20k": "0–20 kHz",
+  "spectrogramRange16k": "0–16 kHz",
+  "spectrogramZoomIn": "放大 (+)",
+  "spectrogramZoomOut": "缩小 (-)",
+  "spectrogramZoomReset": "重置缩放 (0)",
+  "spectrogramGenerating": "正在生成频谱图...",
+  "spectrogramErrorNoAudioStream": "未在该文件中检测到有效音频流。",
+  "spectrogramErrorInvalidOutput": "无法解析生成的频谱图图像。",
+  "spectrogramRetry": "重试",
+  "spectrogramChannelMono": "单声道",
+  "spectrogramChannelStereo": "立体声",
+  "spectrogramChannelCount": "{count} 声道",
+  "@spectrogramChannelCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }
 

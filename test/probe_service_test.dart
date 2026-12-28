@@ -644,4 +644,35 @@ void main() {
       ]);
     },
   );
+
+  test('parseProbeOutput extracts channels from JSON output', () {
+    final stereoJson = jsonEncode({
+      'streams': [
+        {
+          'codec_type': 'audio',
+          'codec_name': 'flac',
+          'sample_rate': '48000',
+          'bits_per_raw_sample': '24',
+          'channels': 2,
+          'duration': '60.0',
+        },
+      ],
+      'format': {'duration': '60.0'},
+    });
+    expect(service.parseProbeOutput('stereo.flac', stereoJson).channels, 2);
+
+    final surroundJson = jsonEncode({
+      'streams': [
+        {
+          'codec_type': 'audio',
+          'codec_name': 'flac',
+          'sample_rate': '44100',
+          'channels': 6,
+          'duration': '12.0',
+        },
+      ],
+      'format': {'duration': '12.0'},
+    });
+    expect(service.parseProbeOutput('surround.flac', surroundJson).channels, 6);
+  });
 }

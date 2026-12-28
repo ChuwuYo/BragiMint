@@ -14,6 +14,7 @@ class AudioProbeInfo {
   final int? sampleRate;
   final int? bitDepth;
   final int? bitRate;
+  final int? channels;
   final double? durationSeconds;
 
   const AudioProbeInfo({
@@ -25,6 +26,7 @@ class AudioProbeInfo {
     this.sampleRate,
     this.bitDepth,
     this.bitRate,
+    this.channels,
     this.durationSeconds,
   });
 

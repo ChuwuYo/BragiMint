@@ -94,7 +94,7 @@ class ListStateSliver extends StatelessWidget {
   }
 }
 
-/// 列表页通用骨架：控制面板 + 列表状态 + 悬浮底栏。
+/// 列表页通用骨架：控制面板 + 列表状态 + 可选悬浮底栏。
 class ListPageScaffold extends StatelessWidget {
   const ListPageScaffold({
     super.key,
@@ -104,7 +104,8 @@ class ListPageScaffold extends StatelessWidget {
     required this.noMatch,
     required this.itemCount,
     required this.itemBuilder,
-    required this.floatingPanel,
+    this.floatingPanel,
+    this.scrollController,
   });
 
   final ListState listState;
@@ -113,13 +114,18 @@ class ListPageScaffold extends StatelessWidget {
   final Widget noMatch;
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
-  final Widget floatingPanel;
+  final Widget? floatingPanel;
+  final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context) {
+    final bottomPadding = floatingPanel != null
+        ? AppConstants.homeListBottomPadding
+        : AppConstants.spacingMedium;
     return Stack(
       children: [
         CustomScrollView(
+          controller: scrollController,
           slivers: [
             SliverToBoxAdapter(child: controlPanel),
             ListStateSliver(
@@ -128,20 +134,22 @@ class ListPageScaffold extends StatelessWidget {
               noMatch: noMatch,
               itemCount: itemCount,
               itemBuilder: itemBuilder,
+              bottomPadding: bottomPadding,
             ),
           ],
         ),
-        Positioned(
-          left: AppConstants.spacingMedium,
-          right: AppConstants.spacingMedium,
-          bottom: AppConstants.spacingMedium,
-          child: SafeArea(
-            child: Align(
-              alignment: AlignmentDirectional.bottomEnd,
-              child: floatingPanel,
+        if (floatingPanel != null)
+          Positioned(
+            left: AppConstants.spacingMedium,
+            right: AppConstants.spacingMedium,
+            bottom: AppConstants.spacingMedium,
+            child: SafeArea(
+              child: Align(
+                alignment: AlignmentDirectional.bottomEnd,
+                child: floatingPanel!,
+              ),
             ),
           ),
-        ),
       ],
     );
   }

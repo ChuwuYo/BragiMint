@@ -54,6 +54,19 @@ class ErrorMessageMapper {
     UpdateErrorKind.cancelled => l10n.updateDownloadCancelled,
   };
 
+  static String formatSpectrogramError(
+    AppLocalizations l10n,
+    SpectrogramErrorKind kind,
+  ) => switch (kind) {
+    SpectrogramErrorKind.binaryMissing => l10n.transcodeSkipBinaryMissing,
+    SpectrogramErrorKind.fileNotFound => l10n.errorFileNotFound,
+    SpectrogramErrorKind.permissionDenied => l10n.errorPermissionDenied,
+    SpectrogramErrorKind.noAudioStream => l10n.spectrogramErrorNoAudioStream,
+    SpectrogramErrorKind.timeout => l10n.errorTimeout,
+    SpectrogramErrorKind.processFailed => l10n.errorAudioProcessFailed,
+    SpectrogramErrorKind.invalidOutput => l10n.spectrogramErrorInvalidOutput,
+  };
+
   static String formatBinaryRefreshMessage(
     AppLocalizations l10n,
     FfmpegBinaryErrorKind? errorKind,

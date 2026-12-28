@@ -285,6 +285,46 @@ class AppConstants {
     'wma',
   ];
 
+  /// 频谱分析支持的音频文件扩展名
+  static const List<String> supportedSpectrogramExtensions = [
+    'flac',
+    'wav',
+    'mp3',
+    'm4a',
+    'aac',
+    'ogg',
+    'opus',
+    'wma',
+    'wv',
+    'ape',
+    'aiff',
+    'aif',
+    'alac',
+    'dsf',
+    'dff',
+    'mka',
+  ];
+
+  /// 频谱分析默认配置与限制
+  static const SpectrogramColorPalette defaultSpectrogramColorPalette =
+      SpectrogramColorPalette.magma;
+  static const SpectrogramFrequencyRange defaultSpectrogramFrequencyRange =
+      SpectrogramFrequencyRange.full;
+  static const int spectrogramDefaultWidth = 2000;
+  static const int spectrogramDefaultHeight = 900;
+  static const int spectrogramDynamicRangeDb = 120;
+  static const Duration spectrogramRenderTimeout = Duration(seconds: 45);
+  static const int spectrogramMaxOutputBytes = 32 * 1024 * 1024;
+  static const int spectrogramCacheMaxEntries = 24;
+  static const int spectrogramCacheMaxTotalBytes = 48 * 1024 * 1024;
+  static const int spectrogramProbeConcurrency = 2;
+  static const double spectrogramMinZoom = 1.0;
+  static const double spectrogramMaxZoom = 12.0;
+  static const double spectrogramDoubleTapZoom = 2.5;
+  static const double spectrogramZoomStep = 1.25;
+  static const String spectrogramErrorLogFileName = 'spectrogram_errors.log';
+  static const String fileDropChannelName = 'bragimint/file_drop';
+
   /// 预定义的命名模式
   static const List<Map<String, String>> predefinedPatterns = [
     {'name': 'Artist - Title', 'pattern': '{artist} - {title}'},

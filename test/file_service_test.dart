@@ -119,4 +119,30 @@ void main() {
       await dir.delete(recursive: true);
     }
   });
+
+  test(
+    'expandDroppedAudioPaths expands folders, filters, and deduplicates',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('bragimint_drop_test_');
+      try {
+        final sub = await Directory(p.join(dir.path, 'album')).create();
+        final flac = File(p.join(dir.path, 'root.flac'));
+        final mp3 = File(p.join(sub.path, 'nested.mp3'));
+        final txt = File(p.join(sub.path, 'notes.txt'));
+        await flac.writeAsString('a');
+        await mp3.writeAsString('b');
+        await txt.writeAsString('c');
+
+        final result = await FileService.expandDroppedAudioPaths([
+          flac.path,
+          dir.path,
+          p.join(dir.path, 'missing.wav'),
+        ]);
+        expect(result, hasLength(2));
+        expect(result.map(p.basename).toSet(), {'root.flac', 'nested.mp3'});
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    },
+  );
 }
