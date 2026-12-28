@@ -118,6 +118,8 @@ void main() {
       expect(sys('/usr/bin'), isTrue);
       expect(sys('/tmp/.mount_BragiMabc'), isTrue);
       expect(sys('/home/u/BragiMint'), isFalse);
+      expect(sys('/home/u/program files/BragiMint'), isFalse);
+      expect(sys('/home/u/windowsapps/BragiMint'), isFalse);
       expect(sys('/home/u/app', {'APPDIR': '/home/u/app'}), isTrue);
     });
 

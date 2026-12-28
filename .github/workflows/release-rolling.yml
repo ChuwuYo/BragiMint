@@ -99,10 +99,15 @@ jobs:
         run: |
           STAGING_TAG="${ROLLING_TAG}-staging-${SHA::7}"
           draft_created=false
+          preserve_staging=false
           promoted=false
           cleanup() {
             if [ "$draft_created" = true ] && [ "$promoted" = false ]; then
-              gh release delete "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" --yes || true
+              if [ "$preserve_staging" = true ]; then
+                echo "::error::Failed to promote ${STAGING_TAG} to ${ROLLING_TAG}. Recover manually with: gh release edit '${STAGING_TAG}' --repo '${GITHUB_REPOSITORY}' --tag '${ROLLING_TAG}' --draft=false --prerelease --latest=false"
+              else
+                gh release delete "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" --yes || true
+              fi
             fi
           }
           trap cleanup EXIT
@@ -122,6 +127,8 @@ jobs:
           git push -f origin "refs/tags/${ROLLING_TAG}"
 
           if gh release view "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            # Never delete the staging draft once the existing rolling release is removed.
+            preserve_staging=true
             gh release delete "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" --yes
           fi
 

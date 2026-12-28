@@ -20,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
+      deb_version: ${{ steps.meta.outputs.deb_version }}
       is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
     steps:
       - uses: actions/checkout@v4
@@ -34,8 +35,10 @@ jobs:
             exit 1
           fi
           BASE_VERSION="${BASH_REMATCH[1]}"
+          PRERELEASE="${BASH_REMATCH[2]}"
           VERSION="${TAG#v}"
-          PUBSPEC_VERSION="$(sed -n 's/^version: *\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' pubspec.yaml)"
+          PUBSPEC_FULL="$(sed -n 's/^version: *\([0-9][0-9A-Za-z.+~-]*\).*/\1/p' pubspec.yaml)"
+          PUBSPEC_VERSION="${PUBSPEC_FULL%%+*}"
           if [ -z "$PUBSPEC_VERSION" ] || [ "$BASE_VERSION" != "$PUBSPEC_VERSION" ]; then
             echo "Tag version ($BASE_VERSION) does not match pubspec.yaml version ($PUBSPEC_VERSION)"
             exit 1
@@ -46,10 +49,19 @@ jobs:
             exit 1
           fi
           IS_PRERELEASE=false
-          if [[ "$VERSION" == *-* ]]; then
+          DEB_VERSION="$PUBSPEC_FULL"
+          if [ -n "$PRERELEASE" ]; then
             IS_PRERELEASE=true
+            # Debian Policy §5.6.12: prerelease markers use '~' to sort before the final release.
+            DEB_PRERELEASE="~${PRERELEASE#-}"
+            if [[ "$PUBSPEC_FULL" == *+* ]]; then
+              DEB_VERSION="${BASE_VERSION}${DEB_PRERELEASE}+${PUBSPEC_FULL#*+}"
+            else
+              DEB_VERSION="${BASE_VERSION}${DEB_PRERELEASE}"
+            fi
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "deb_version=$DEB_VERSION" >> "$GITHUB_OUTPUT"
           echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
 
   windows:
@@ -58,6 +70,7 @@ jobs:
     uses: ./.github/workflows/ci-windows.yml
     with:
       suffix: ${{ needs.prepare.outputs.version }}
+      display_version: ${{ needs.prepare.outputs.version }}
 
   linux:
     name: Build Linux x64
@@ -65,6 +78,7 @@ jobs:
     uses: ./.github/workflows/ci-linux.yml
     with:
       suffix: ${{ needs.prepare.outputs.version }}
+      deb_version: ${{ needs.prepare.outputs.deb_version }}
 
   publish:
     name: Publish GitHub Release
@@ -139,14 +153,30 @@ jobs:
             PRERELEASE_FLAG=(--latest)
           fi
 
-          existing_state="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq 'if .isDraft then "draft" else "published" end' 2>/dev/null || echo "missing")"
+          err_file="$(mktemp)"
+          trap 'rm -f "$err_file"' EXIT
+          if release_json="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft 2>"$err_file")"; then
+            existing_state="$(printf '%s' "$release_json" | jq -r 'if .isDraft then "draft" else "published" end')"
+          elif grep -qi 'release not found' "$err_file"; then
+            existing_state="missing"
+          else
+            cat "$err_file" >&2
+            exit 1
+          fi
+          rm -f "$err_file"
+
           if [ "$existing_state" = "published" ]; then
             STAGING_TAG="${TAG}-staging-${GITHUB_RUN_ID}"
             draft_created=false
+            preserve_staging=false
             promoted=false
             cleanup() {
               if [ "$draft_created" = true ] && [ "$promoted" = false ]; then
-                gh release delete "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" --yes || true
+                if [ "$preserve_staging" = true ]; then
+                  echo "::error::Failed to promote ${STAGING_TAG} to ${TAG}. Recover manually with: gh release edit '${STAGING_TAG}' --repo '${GITHUB_REPOSITORY}' --tag '${TAG}' --draft=false ${PRERELEASE_FLAG[*]}"
+                else
+                  gh release delete "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" --yes || true
+                fi
               fi
             }
             trap cleanup EXIT
@@ -158,11 +188,20 @@ jobs:
               "${PRERELEASE_FLAG[@]}"
             draft_created=true
 
+            # Never delete the staging draft once the existing live release is removed.
+            preserve_staging=true
             gh release delete "${TAG}" --repo "${GITHUB_REPOSITORY}" --yes
             gh release edit "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" \
               --tag "${TAG}" --draft=false "${PRERELEASE_FLAG[@]}"
             promoted=true
           elif [ "$existing_state" = "draft" ]; then
+            existing_assets="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name')"
+            while IFS= read -r asset_name; do
+              [ -z "$asset_name" ] && continue
+              if [ ! -e "dist/${asset_name}" ]; then
+                gh release delete-asset "${TAG}" "${asset_name}" --repo "${GITHUB_REPOSITORY}" --yes
+              fi
+            done <<< "$existing_assets"
             gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
             gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" \
               --title "BragiMint ${TAG}" --notes-file release_notes.md \

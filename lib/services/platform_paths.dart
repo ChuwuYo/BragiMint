@@ -56,12 +56,12 @@ class PlatformPaths {
     Map<String, String>? environment,
   }) {
     final env = environment ?? Platform.environment;
-    final lower = exeDir.toLowerCase();
-    if (lower.contains(AppConstants.programFilesPath) ||
-        lower.contains(AppConstants.windowsAppsPath)) {
-      return true;
-    }
     if (!isLinux) {
+      final lower = exeDir.toLowerCase();
+      if (lower.contains(AppConstants.programFilesPath) ||
+          lower.contains(AppConstants.windowsAppsPath)) {
+        return true;
+      }
       final normalizedWin = p.windows
           .normalize(exeDir.replaceAll('/', r'\'))
           .toLowerCase();
