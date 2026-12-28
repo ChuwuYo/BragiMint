@@ -326,6 +326,37 @@ void main() {
         ProcessSignal.sigkill,
       ]);
     });
+
+    test(
+      'cancels promptly when process exits with unclosed stdout pipe',
+      () async {
+        final stdoutController = StreamController<List<int>>();
+        addTearDown(stdoutController.close);
+        final proc = FakeProcess(
+          exitCode: 0,
+          stdoutStream: stdoutController.stream,
+        );
+        final token = SpectrogramCancelToken();
+        final service = SpectrogramService(
+          killGracePeriod: const Duration(milliseconds: 20),
+          processStarter: (_, _) async => proc,
+        );
+
+        final future = service.generateSpectrogram(
+          ffmpegExecutablePath: 'ffmpeg',
+          filePath: 'dangling_pipe.flac',
+          options: const SpectrogramViewOptions(),
+          cancelToken: token,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        token.cancel();
+
+        await expectLater(
+          future.timeout(const Duration(seconds: 2)),
+          throwsA(isA<SpectrogramCancelledException>()),
+        );
+      },
+    );
   });
 
   test('buildExportFileName sanitizes invalid names and traversal', () {

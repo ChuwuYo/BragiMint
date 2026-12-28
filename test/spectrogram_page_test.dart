@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/l10n/app_localizations.dart';
 import 'package:bragimint/models/spectrogram_models.dart';
+import 'package:bragimint/models/spectrogram_viewport.dart';
 import 'package:bragimint/providers/navigation_provider.dart';
 import 'package:bragimint/providers/spectrogram_provider.dart';
 import 'package:bragimint/screens/spectrogram_page.dart';
@@ -478,6 +479,201 @@ void main() {
       },
     );
   }
+
+  testWidgets('export skips save when user switches track while annotating PNG', (
+    WidgetTester tester,
+  ) async {
+    final annotateCompleter = Completer<Uint8List?>();
+    var saveCalls = 0;
+    final provider = SpectrogramProvider(
+      binaryService: const FakeBinaryService.found(),
+      spectrogramService: _TestSpectrogramService(),
+      fileStatResolver: (_) async =>
+          const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+      probeRunner: (_, _) async =>
+          'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=180.0\n',
+      saveBinaryFile:
+          ({
+            required String fileName,
+            required Uint8List bytes,
+            String mimeType = 'application/octet-stream',
+            String? dialogTitle,
+            String? initialDirectory,
+            List<String>? allowedExtensions,
+          }) async {
+            saveCalls++;
+            return '/exports/$fileName';
+          },
+    );
+    final nav = NavigationController();
+    addTearDown(provider.dispose);
+    addTearDown(nav.dispose);
+
+    provider.addFiles(['/music/a.flac', '/music/b.flac']);
+    await provider.openTrack('/music/a.flac');
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: provider),
+          ChangeNotifierProvider.value(value: nav),
+        ],
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SpectrogramDetailView(
+              annotatePngOverride:
+                  ({
+                    required Uint8List sourcePngBytes,
+                    required viewport,
+                    required palette,
+                    required maxFreqHz,
+                    durationSeconds,
+                    required title,
+                    required subtitle,
+                    style = SpectrogramCanvasStyle.darkFallback,
+                  }) => annotateCompleter.future,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Export PNG'));
+    await tester.pump();
+
+    await provider.openTrack('/music/b.flac');
+    await tester.pumpAndSettle();
+
+    annotateCompleter.complete(samplePngBytes);
+    await tester.pumpAndSettle();
+
+    expect(saveCalls, 0);
+    expect(find.text('Spectrogram saved as PNG'), findsNothing);
+  });
+
+  testWidgets('export saves annotated PNG and shows success SnackBar', (
+    WidgetTester tester,
+  ) async {
+    String? savedName;
+    Uint8List? savedBytes;
+    final annotatedBytes = Uint8List.fromList([...samplePngBytes, 7, 8]);
+    final provider = SpectrogramProvider(
+      binaryService: const FakeBinaryService.found(),
+      spectrogramService: _TestSpectrogramService(),
+      fileStatResolver: (_) async =>
+          const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+      probeRunner: (_, _) async =>
+          'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=180.0\n',
+      saveBinaryFile:
+          ({
+            required String fileName,
+            required Uint8List bytes,
+            String mimeType = 'application/octet-stream',
+            String? dialogTitle,
+            String? initialDirectory,
+            List<String>? allowedExtensions,
+          }) async {
+            savedName = fileName;
+            savedBytes = bytes;
+            return '/exports/$fileName';
+          },
+    );
+    final nav = NavigationController();
+    addTearDown(provider.dispose);
+    addTearDown(nav.dispose);
+
+    provider.addFiles(['/music/export_me.flac']);
+    await provider.openTrack('/music/export_me.flac');
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: provider),
+          ChangeNotifierProvider.value(value: nav),
+        ],
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SpectrogramDetailView(
+              annotatePngOverride:
+                  ({
+                    required Uint8List sourcePngBytes,
+                    required viewport,
+                    required palette,
+                    required maxFreqHz,
+                    durationSeconds,
+                    required title,
+                    required subtitle,
+                    style = SpectrogramCanvasStyle.darkFallback,
+                  }) async => annotatedBytes,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Export PNG'));
+    await tester.pumpAndSettle();
+
+    expect(savedName, 'export_me_spectrogram.png');
+    expect(savedBytes, annotatedBytes);
+    expect(find.text('Spectrogram saved as PNG'), findsOneWidget);
+  });
+
+  testWidgets(
+    'SpectrogramCanvas clears previous image when new PNG is corrupt',
+    (WidgetTester tester) async {
+      Widget buildCanvas(Uint8List bytes) {
+        return MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 400,
+              height: 240,
+              child: SpectrogramCanvas(
+                pngBytes: bytes,
+                viewport: const SpectrogramViewport.full(),
+                onViewportChanged: (_) {},
+                palette: SpectrogramColorPalette.magma,
+                maxFreqHz: 22050,
+              ),
+            ),
+          ),
+        );
+      }
+
+      SpectrogramCanvasPainter currentPainter() {
+        final paint = tester.widget<CustomPaint>(
+          find.descendant(
+            of: find.byType(SpectrogramCanvas),
+            matching: find.byType(CustomPaint),
+          ),
+        );
+        return paint.painter! as SpectrogramCanvasPainter;
+      }
+
+      await tester.pumpWidget(buildCanvas(samplePngBytes));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+      expect(currentPainter().image, isNotNull);
+
+      await tester.pumpWidget(buildCanvas(Uint8List.fromList([1, 2, 3])));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(currentPainter().image, isNull);
+    },
+  );
 }
 
 class _CompleterSpectrogramService extends SpectrogramService {

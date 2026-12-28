@@ -273,7 +273,13 @@ class SpectrogramService {
       if (aborted) {
         await terminationFuture;
       } else {
-        await Future.wait<void>([stdoutDone.future, stderrDone.future]);
+        await Future.any<void>([
+          Future.wait<void>([stdoutDone.future, stderrDone.future]),
+          runAbortCompleter.future,
+        ]);
+        if (aborted) {
+          await terminationFuture;
+        }
       }
 
       if (cancelToken?.isCancelled == true) {

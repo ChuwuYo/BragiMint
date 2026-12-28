@@ -661,13 +661,13 @@ Future<Uint8List?> renderAnnotatedSpectrogramPng({
   int height = 1000,
   SpectrogramCanvasStyle style = SpectrogramCanvasStyle.darkFallback,
 }) async {
+  ui.Codec? codec;
   ui.Image? sourceImage;
   ui.Image? rendered;
   ui.Picture? picture;
   try {
-    final codec = await ui.instantiateImageCodec(sourcePngBytes);
+    codec = await ui.instantiateImageCodec(sourcePngBytes);
     final frame = await codec.getNextFrame();
-    codec.dispose();
     sourceImage = frame.image;
 
     final recorder = ui.PictureRecorder();
@@ -689,6 +689,7 @@ Future<Uint8List?> renderAnnotatedSpectrogramPng({
     final byteData = await rendered.toByteData(format: ui.ImageByteFormat.png);
     return byteData?.buffer.asUint8List();
   } finally {
+    codec?.dispose();
     picture?.dispose();
     rendered?.dispose();
     sourceImage?.dispose();

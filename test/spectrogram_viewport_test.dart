@@ -1,9 +1,14 @@
+import 'dart:typed_data';
+
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/spectrogram_models.dart';
 import 'package:bragimint/models/spectrogram_viewport.dart';
+import 'package:bragimint/services/spectrogram_service.dart';
 import 'package:bragimint/widgets/spectrogram/spectrogram_canvas.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/image_fixtures.dart';
 
 void main() {
   test('default spectrogram palette and range are listed first', () {
@@ -211,6 +216,48 @@ void main() {
         otherResolved.colorScheme.primary,
         isNot(equals(firstResolved.colorScheme.primary)),
       );
+    });
+  });
+
+  group('renderAnnotatedSpectrogramPng', () {
+    testWidgets('renders valid annotated PNG bytes from source PNG', (
+      WidgetTester tester,
+    ) async {
+      final output = await tester.runAsync(
+        () => renderAnnotatedSpectrogramPng(
+          sourcePngBytes: samplePngBytes,
+          viewport: const SpectrogramViewport.full(),
+          palette: SpectrogramColorPalette.magma,
+          maxFreqHz: 22050,
+          durationSeconds: 120,
+          title: 'Track A.flac',
+          subtitle: 'FLAC · 44.1 kHz · 16-bit',
+          width: 320,
+          height: 180,
+        ),
+      );
+      expect(output, isNotNull);
+      expect(SpectrogramService.isValidPng(output!), isTrue);
+    });
+
+    testWidgets('throws cleanly on corrupted source bytes', (
+      WidgetTester tester,
+    ) async {
+      await tester.runAsync(() async {
+        await expectLater(
+          renderAnnotatedSpectrogramPng(
+            sourcePngBytes: Uint8List.fromList([1, 2, 3, 4]),
+            viewport: const SpectrogramViewport.full(),
+            palette: SpectrogramColorPalette.magma,
+            maxFreqHz: 22050,
+            title: 'Corrupt.flac',
+            subtitle: '',
+            width: 320,
+            height: 180,
+          ),
+          throwsA(isA<Object>()),
+        );
+      });
     });
   });
 }

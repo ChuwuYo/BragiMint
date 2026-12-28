@@ -60,7 +60,11 @@ extension SpectrogramProviderRender on SpectrogramProvider {
     String trackPath,
   ) {
     final cached = _cache.remove(cacheKey);
-    if (cached == null || cached.fingerprint != fingerprint) {
+    if (cached == null) {
+      return false;
+    }
+    if (cached.fingerprint != fingerprint) {
+      _cacheTotalBytes -= cached.pngBytes.length;
       return false;
     }
     _cache[cacheKey] = cached;
@@ -287,8 +291,7 @@ extension SpectrogramProviderRender on SpectrogramProvider {
     _cacheTotalBytes += result.pngBytes.length;
 
     while (_cache.length > AppConstants.spectrogramCacheMaxEntries ||
-        (_cacheTotalBytes > AppConstants.spectrogramCacheMaxTotalBytes &&
-            _cache.length > 1)) {
+        (_cacheTotalBytes > _cacheMaxTotalBytes && _cache.length > 1)) {
       final oldestKey = _cache.keys.first;
       final oldest = _cache.remove(oldestKey);
       if (oldest != null) {

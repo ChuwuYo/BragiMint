@@ -91,7 +91,25 @@ bool FlutterWindow::OnCreate() {
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), "bragimint/file_drop",
           &flutter::StandardMethodCodec::GetInstance());
-  DragAcceptFiles(GetHandle(), TRUE);
+  file_drop_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() != "setDropEnabled") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* enabled =
+            call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
+        if (!enabled) {
+          result->Error("invalid_args", "Expected boolean argument");
+          return;
+        }
+        if (HWND hwnd = GetHandle()) {
+          DragAcceptFiles(hwnd, *enabled ? TRUE : FALSE);
+        }
+        result->Success();
+      });
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();

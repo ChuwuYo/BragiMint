@@ -75,10 +75,10 @@ class _SpectrogramCanvasState extends State<SpectrogramCanvas> {
 
   Future<void> _decodePng(Uint8List bytes) async {
     final generation = ++_decodeGeneration;
+    ui.Codec? codec;
     try {
-      final codec = await ui.instantiateImageCodec(bytes);
+      codec = await ui.instantiateImageCodec(bytes);
       final frame = await codec.getNextFrame();
-      codec.dispose();
       if (!mounted || generation != _decodeGeneration) {
         frame.image.dispose();
         return;
@@ -87,7 +87,14 @@ class _SpectrogramCanvasState extends State<SpectrogramCanvas> {
       setState(() => _image = frame.image);
       previous?.dispose();
     } on Object {
-      // Keep the previous decoded frame if decoding fails unexpectedly.
+      if (!mounted || generation != _decodeGeneration) return;
+      final previous = _image;
+      if (previous != null) {
+        setState(() => _image = null);
+        previous.dispose();
+      }
+    } finally {
+      codec?.dispose();
     }
   }
 

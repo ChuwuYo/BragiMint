@@ -57,10 +57,8 @@ extension SpectrogramProviderSync on SpectrogramProvider {
 
     if (oldKey != newKey) {
       final migrated = <(_SpectrogramCacheKey, SpectrogramResult)>[];
-      final toRemove = <_SpectrogramCacheKey>[];
       for (final entry in _cache.entries) {
         if (entry.key.$1 == oldKey) {
-          toRemove.add(entry.key);
           migrated.add((
             (newKey, entry.key.$2),
             SpectrogramResult(
@@ -74,11 +72,9 @@ extension SpectrogramProviderSync on SpectrogramProvider {
           ));
         }
       }
-      for (final key in toRemove) {
-        _cache.remove(key);
-      }
+      _evictAllForPathKey(oldKey);
       for (final (key, value) in migrated) {
-        _cache[key] = value;
+        _putInCache(key, value);
       }
       if (wasSelected) {
         _selectedPathKey = newKey;

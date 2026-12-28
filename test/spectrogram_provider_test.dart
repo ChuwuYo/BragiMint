@@ -479,4 +479,268 @@ void main() {
       expect(provider.activeResult, isNotNull);
     },
   );
+
+  test(
+    'exportCurrentPng aborts when expectedResult no longer matches activeResult',
+    () async {
+      var saveCalls = 0;
+      final provider = SpectrogramProvider(
+        binaryService: const FakeBinaryService.found(),
+        spectrogramService: _FakeSpectrogramService(),
+        fileStatResolver: (_) async =>
+            const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+        saveBinaryFile:
+            ({
+              required String fileName,
+              required Uint8List bytes,
+              String mimeType = 'application/octet-stream',
+              String? dialogTitle,
+              String? initialDirectory,
+              List<String>? allowedExtensions,
+            }) async {
+              saveCalls++;
+              return '/exports/$fileName';
+            },
+      );
+      addTearDown(provider.dispose);
+      await provider.refreshBinaryStatus();
+
+      provider.addFiles(['/music/a.flac', '/music/b.flac']);
+      await provider.openTrack('/music/a.flac');
+      final resultA = provider.activeResult!;
+
+      await provider.openTrack('/music/b.flac');
+      expect(provider.selectedTrack?.filePath, '/music/b.flac');
+
+      final saved = await provider.exportCurrentPng(
+        pngBytesOverride: resultA.pngBytes,
+        expectedResult: resultA,
+      );
+      expect(saved, isNull);
+      expect(saveCalls, 0);
+    },
+  );
+
+  test(
+    'LRU cache enforces byte budget and tracks cacheTotalBytes accurately',
+    () async {
+      final bytes10 = Uint8List.fromList([...samplePngBytes, 1]);
+      final payloadSize = bytes10.length;
+      final provider = SpectrogramProvider(
+        binaryService: const FakeBinaryService.found(),
+        spectrogramService: _FakeSpectrogramService(
+          onGenerate: (_, _, _) async => bytes10,
+        ),
+        fileStatResolver: (_) async =>
+            const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+        cacheMaxTotalBytes: payloadSize * 2,
+      );
+      addTearDown(provider.dispose);
+      await provider.refreshBinaryStatus();
+
+      provider.addFiles(['/music/1.flac', '/music/2.flac', '/music/3.flac']);
+      await provider.openTrack('/music/1.flac');
+      await provider.openTrack('/music/2.flac');
+      expect(provider.cachedCount, 2);
+      expect(provider.cacheTotalBytes, payloadSize * 2);
+
+      await provider.openTrack('/music/3.flac');
+      expect(provider.cachedCount, 2);
+      expect(provider.cacheTotalBytes, payloadSize * 2);
+      expect(provider.hasCachedSpectrogram('/music/1.flac'), isFalse);
+      expect(provider.hasCachedSpectrogram('/music/2.flac'), isTrue);
+      expect(provider.hasCachedSpectrogram('/music/3.flac'), isTrue);
+
+      final singleOversized = SpectrogramProvider(
+        binaryService: const FakeBinaryService.found(),
+        spectrogramService: _FakeSpectrogramService(
+          onGenerate: (_, _, _) async => bytes10,
+        ),
+        fileStatResolver: (_) async =>
+            const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+        cacheMaxTotalBytes: 1,
+      );
+      addTearDown(singleOversized.dispose);
+      await singleOversized.refreshBinaryStatus();
+
+      singleOversized.addFiles(['/music/only1.flac', '/music/only2.flac']);
+      await singleOversized.openTrack('/music/only1.flac');
+      expect(singleOversized.cachedCount, 1);
+      expect(singleOversized.cacheTotalBytes, payloadSize);
+
+      await singleOversized.openTrack('/music/only2.flac');
+      expect(singleOversized.cachedCount, 1);
+      expect(singleOversized.cacheTotalBytes, payloadSize);
+    },
+  );
+
+  test(
+    'cacheTotalBytes stays accurate across rename overwrite and invalidation',
+    () async {
+      final coordinator = FileTaskCoordinator();
+      final bytesA = Uint8List.fromList([...samplePngBytes, 1, 2]);
+      final bytesB = Uint8List.fromList([...samplePngBytes, 3, 4, 5, 6]);
+      final bytesUpdated = Uint8List.fromList([...samplePngBytes, 9]);
+      var useUpdated = false;
+      var fingerprint = const SpectrogramFileFingerprint(
+        sizeBytes: 100,
+        modifiedMicros: 1,
+      );
+
+      final provider = SpectrogramProvider(
+        coordinator: coordinator,
+        binaryService: const FakeBinaryService.found(),
+        spectrogramService: _FakeSpectrogramService(
+          onGenerate: (path, _, _) async {
+            if (useUpdated) return bytesUpdated;
+            return path.endsWith('a.flac') ? bytesA : bytesB;
+          },
+        ),
+        fileStatResolver: (_) async => fingerprint,
+      );
+      addTearDown(provider.dispose);
+      await provider.refreshBinaryStatus();
+
+      provider.addFiles(['/music/a.flac', '/music/b.flac']);
+      await provider.openTrack('/music/a.flac');
+      await provider.openTrack('/music/b.flac');
+      expect(provider.cacheTotalBytes, bytesA.length + bytesB.length);
+
+      // Replace list with only A while B remains in cache, then rename A -> B.
+      provider.addFiles(['/music/a.flac'], replace: true);
+      coordinator.notifyFileRenamed('/music/a.flac', '/music/b.flac');
+      expect(provider.cacheTotalBytes, bytesA.length);
+      expect(provider.hasCachedSpectrogram('/music/b.flac'), isTrue);
+
+      // Change fingerprint and reopen B -> old entry evicted, new size tracked.
+      useUpdated = true;
+      fingerprint = const SpectrogramFileFingerprint(
+        sizeBytes: 200,
+        modifiedMicros: 2,
+      );
+      await provider.openTrack('/music/b.flac');
+      expect(provider.cacheTotalBytes, bytesUpdated.length);
+    },
+  );
+
+  test(
+    'mid-render palette and range switches cancel stale render and isolate cache',
+    () async {
+      final firstStarted = Completer<void>();
+      final firstGate = Completer<Uint8List>();
+      SpectrogramCancelToken? firstToken;
+      final magmaBytes = Uint8List.fromList([...samplePngBytes, 1]);
+      final viridisBytes = Uint8List.fromList([...samplePngBytes, 2]);
+      final rangeBytes = Uint8List.fromList([...samplePngBytes, 3]);
+
+      final provider = SpectrogramProvider(
+        binaryService: const FakeBinaryService.found(),
+        spectrogramService: _FakeSpectrogramService(
+          onGenerate: (_, options, cancelToken) async {
+            if (options.palette == SpectrogramColorPalette.magma &&
+                options.frequencyRange == SpectrogramFrequencyRange.full) {
+              firstToken = cancelToken;
+              if (!firstStarted.isCompleted) firstStarted.complete();
+              return firstGate.future;
+            }
+            if (options.palette == SpectrogramColorPalette.viridis &&
+                options.frequencyRange == SpectrogramFrequencyRange.full) {
+              return viridisBytes;
+            }
+            return rangeBytes;
+          },
+        ),
+        fileStatResolver: (_) async =>
+            const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+        probeRunner: (_, _) async =>
+            'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=180.0\n',
+      );
+      addTearDown(provider.dispose);
+      await provider.refreshBinaryStatus();
+
+      provider.addFiles(['/music/track.flac']);
+      final openInitial = provider.openTrack('/music/track.flac');
+      await firstStarted.future;
+
+      provider.setColorPalette(SpectrogramColorPalette.viridis);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(firstToken?.isCancelled, isTrue);
+      expect(provider.activeResult?.pngBytes, viridisBytes);
+
+      firstGate.complete(magmaBytes);
+      await openInitial;
+      expect(provider.activeResult?.pngBytes, viridisBytes);
+
+      provider.setFrequencyRange(SpectrogramFrequencyRange.upTo20k);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(provider.activeResult?.pngBytes, rangeBytes);
+      expect(provider.cacheTotalBytes, viridisBytes.length + rangeBytes.length);
+    },
+  );
+
+  test(
+    'removeItem and clearItems cancel active render and clear cacheTotalBytes',
+    () async {
+      final started = Completer<void>();
+      final gate = Completer<Uint8List>();
+      SpectrogramCancelToken? activeToken;
+      final provider = SpectrogramProvider(
+        binaryService: const FakeBinaryService.found(),
+        spectrogramService: _FakeSpectrogramService(
+          onGenerate: (_, _, token) {
+            activeToken = token;
+            if (!started.isCompleted) started.complete();
+            return gate.future;
+          },
+        ),
+        fileStatResolver: (_) async =>
+            const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+      );
+      addTearDown(provider.dispose);
+      await provider.refreshBinaryStatus();
+
+      provider.addFiles(['/music/a.flac', '/music/b.flac']);
+      final openA = provider.openTrack('/music/a.flac');
+      await started.future;
+
+      provider.removeItem('/music/a.flac');
+      expect(activeToken?.isCancelled, isTrue);
+      expect(provider.isRendering, isFalse);
+      expect(provider.isDetailMode, isFalse);
+      expect(provider.cacheTotalBytes, 0);
+      gate.completeError(const SpectrogramCancelledException());
+      await openA;
+
+      final startedB = Completer<void>();
+      final gateB = Completer<Uint8List>();
+      SpectrogramCancelToken? tokenB;
+      final clearProvider = SpectrogramProvider(
+        binaryService: const FakeBinaryService.found(),
+        spectrogramService: _FakeSpectrogramService(
+          onGenerate: (_, _, token) {
+            tokenB = token;
+            if (!startedB.isCompleted) startedB.complete();
+            return gateB.future;
+          },
+        ),
+        fileStatResolver: (_) async =>
+            const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+      );
+      addTearDown(clearProvider.dispose);
+      await clearProvider.refreshBinaryStatus();
+
+      clearProvider.addFiles(['/music/b.flac']);
+      final openB = clearProvider.openTrack('/music/b.flac');
+      await startedB.future;
+
+      clearProvider.clearItems();
+      expect(tokenB?.isCancelled, isTrue);
+      expect(clearProvider.isRendering, isFalse);
+      expect(clearProvider.isDetailMode, isFalse);
+      expect(clearProvider.totalFilesCount, 0);
+      expect(clearProvider.cacheTotalBytes, 0);
+      gateB.completeError(const SpectrogramCancelledException());
+      await openB;
+    },
+  );
 }

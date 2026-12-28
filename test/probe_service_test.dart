@@ -675,4 +675,26 @@ void main() {
     });
     expect(service.parseProbeOutput('surround.flac', surroundJson).channels, 6);
   });
+
+  test('parseProbeKeyValueOutput and probeFile extract channels', () async {
+    const stereoKv =
+        'codec_name=flac\nsample_rate=48000\nbits_per_raw_sample=24\nchannels=2\nduration=60.0\n';
+    const surroundKv =
+        'codec_name=flac\nsample_rate=44100\nchannels=6\nduration=12.0\n';
+    const missingKv =
+        'codec_name=flac\nsample_rate=44100\nchannels=N/A\nduration=12.0\n';
+
+    expect(service.parseProbeKeyValueOutput('s.flac', stereoKv).channels, 2);
+    expect(service.parseProbeKeyValueOutput('m.flac', surroundKv).channels, 6);
+    expect(
+      service.parseProbeKeyValueOutput('n.flac', missingKv).channels,
+      isNull,
+    );
+
+    final kvProbe = ProbeService(
+      ffprobeExecutablePath: 'ffprobe',
+      runner: (_, _) async => surroundKv,
+    );
+    expect((await kvProbe.probeFile('m.flac')).channels, 6);
+  });
 }

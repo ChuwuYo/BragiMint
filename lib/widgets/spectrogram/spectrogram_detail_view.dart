@@ -17,10 +17,25 @@ import '../common/sort_filter_buttons.dart';
 import 'spectrogram_canvas.dart';
 import 'spectrogram_item_card.dart';
 
+typedef SpectrogramPngAnnotator =
+    Future<Uint8List?> Function({
+      required Uint8List sourcePngBytes,
+      required SpectrogramViewport viewport,
+      required SpectrogramColorPalette palette,
+      required double maxFreqHz,
+      double? durationSeconds,
+      required String title,
+      required String subtitle,
+      SpectrogramCanvasStyle style,
+    });
+
 /// Full-width interactive spectrogram detail view with zoom, pan, keyboard
 /// navigation, view controls, and PNG export.
 class SpectrogramDetailView extends StatefulWidget {
-  const SpectrogramDetailView({super.key});
+  const SpectrogramDetailView({super.key, this.annotatePngOverride});
+
+  @visibleForTesting
+  final SpectrogramPngAnnotator? annotatePngOverride;
 
   @override
   State<SpectrogramDetailView> createState() => _SpectrogramDetailViewState();
@@ -30,6 +45,7 @@ class _SpectrogramDetailViewState extends State<SpectrogramDetailView> {
   final FocusNode _focusNode = FocusNode();
   SpectrogramViewport _viewport = const SpectrogramViewport.full();
   String? _lastTrackPath;
+  bool _isExporting = false;
 
   @override
   void dispose() {
@@ -77,24 +93,27 @@ class _SpectrogramDetailViewState extends State<SpectrogramDetailView> {
     required SpectrogramResult? activeResult,
     required SpectrogramCanvasStyle canvasStyle,
   }) async {
+    if (_isExporting || activeResult == null) return;
+    _isExporting = true;
     try {
-      Uint8List? annotatedBytes;
-      if (activeResult != null) {
-        final metrics = _resolveMetrics(track, activeResult);
-        annotatedBytes = await renderAnnotatedSpectrogramPng(
-          sourcePngBytes: activeResult.pngBytes,
-          viewport: _viewport,
-          palette: activeResult.options.palette,
-          maxFreqHz: metrics.maxFreqHz,
-          durationSeconds: metrics.durationSeconds,
-          title: track.fileName,
-          subtitle: specs,
-          style: canvasStyle,
-        );
-      }
+      final metrics = _resolveMetrics(track, activeResult);
+      final annotate =
+          widget.annotatePngOverride ?? renderAnnotatedSpectrogramPng;
+      final annotatedBytes = await annotate(
+        sourcePngBytes: activeResult.pngBytes,
+        viewport: _viewport,
+        palette: activeResult.options.palette,
+        maxFreqHz: metrics.maxFreqHz,
+        durationSeconds: metrics.durationSeconds,
+        title: track.fileName,
+        subtitle: specs,
+        style: canvasStyle,
+      );
+      if (!mounted || !identical(provider.activeResult, activeResult)) return;
       final savedPath = await provider.exportCurrentPng(
         dialogTitle: l10n.spectrogramExportPng,
         pngBytesOverride: annotatedBytes,
+        expectedResult: activeResult,
       );
       if (!mounted || savedPath == null) return;
       BragiMintSnackBar.showFloating(
@@ -108,6 +127,8 @@ class _SpectrogramDetailViewState extends State<SpectrogramDetailView> {
         message:
             '${l10n.spectrogramExportFailed}: ${ErrorMessageMapper.format(error, l10n)}',
       );
+    } finally {
+      _isExporting = false;
     }
   }
 

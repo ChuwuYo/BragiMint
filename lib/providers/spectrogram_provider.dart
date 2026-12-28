@@ -51,6 +51,7 @@ class SpectrogramProvider extends ChangeNotifier {
       List<String>? allowedExtensions,
     })?
     saveBinaryFile,
+    int cacheMaxTotalBytes = AppConstants.spectrogramCacheMaxTotalBytes,
   }) : _coordinator = coordinator ?? FileTaskCoordinator(),
        _binaryService = binaryService ?? const FfmpegBinaryService(),
        _spectrogramService = spectrogramService ?? SpectrogramService(),
@@ -63,7 +64,8 @@ class SpectrogramProvider extends ChangeNotifier {
        _scanDirectory = scanDirectory ?? FileService.scanDirectory,
        _expandDroppedPaths =
            expandDroppedPaths ?? FileService.expandDroppedAudioPaths,
-       _saveBinaryFile = saveBinaryFile ?? FileService.saveBinaryFile {
+       _saveBinaryFile = saveBinaryFile ?? FileService.saveBinaryFile,
+       _cacheMaxTotalBytes = cacheMaxTotalBytes {
     _coordinatorListener = FileTaskListener(
       onFileRenamed: _handleCoordinatorFileRenamed,
       onFileReplaced: _handleCoordinatorFileReplaced,
@@ -114,7 +116,11 @@ class SpectrogramProvider extends ChangeNotifier {
   final List<SpectrogramTrackItem> _items = [];
   final LinkedHashMap<_SpectrogramCacheKey, SpectrogramResult> _cache =
       LinkedHashMap<_SpectrogramCacheKey, SpectrogramResult>();
+  final int _cacheMaxTotalBytes;
   int _cacheTotalBytes = 0;
+
+  @visibleForTesting
+  int get cacheTotalBytes => _cacheTotalBytes;
 
   final Queue<String> _probeQueue = Queue<String>();
   final Set<String> _queuedProbeKeys = {};
@@ -541,9 +547,13 @@ class SpectrogramProvider extends ChangeNotifier {
   Future<String?> exportCurrentPng({
     String? dialogTitle,
     Uint8List? pngBytesOverride,
+    SpectrogramResult? expectedResult,
   }) async {
     final result = _activeResult;
     if (result == null || _isRendering) return null;
+    if (expectedResult != null && !identical(result, expectedResult)) {
+      return null;
+    }
     return _saveBinaryFile(
       fileName: SpectrogramService.buildExportFileName(result.filePath),
       bytes: pngBytesOverride ?? result.pngBytes,

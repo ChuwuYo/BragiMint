@@ -31,12 +31,14 @@ class FileDropTarget extends StatefulWidget {
 class _FileDropTargetState extends State<FileDropTarget> {
   StreamSubscription<List<String>>? _subscription;
   late FileDropService _service;
+  bool _registered = false;
 
   @override
   void initState() {
     super.initState();
     _service = widget.dropService ?? FileDropService.instance;
     _subscribe();
+    _syncRegistration();
   }
 
   @override
@@ -44,9 +46,24 @@ class _FileDropTargetState extends State<FileDropTarget> {
     super.didUpdateWidget(oldWidget);
     final nextService = widget.dropService ?? FileDropService.instance;
     if (!identical(nextService, _service)) {
+      if (_registered) {
+        _service.unregisterTarget();
+        _registered = false;
+      }
       _subscription?.cancel();
       _service = nextService;
       _subscribe();
+    }
+    _syncRegistration();
+  }
+
+  void _syncRegistration() {
+    if (widget.enabled && !_registered) {
+      _registered = true;
+      _service.registerTarget();
+    } else if (!widget.enabled && _registered) {
+      _registered = false;
+      _service.unregisterTarget();
     }
   }
 
@@ -61,6 +78,10 @@ class _FileDropTargetState extends State<FileDropTarget> {
 
   @override
   void dispose() {
+    if (_registered) {
+      _service.unregisterTarget();
+      _registered = false;
+    }
     _subscription?.cancel();
     super.dispose();
   }
