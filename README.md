@@ -67,16 +67,19 @@
 
 ### Windows
 
-Download the latest portable build from [GitHub Releases](https://github.com/ChuwuYo/BragiMint/releases/latest), unzip it, and run `bragimint.exe`. No installer required.
+Download from [GitHub Releases](https://github.com/ChuwuYo/BragiMint/releases/latest) (or the [rolling nightly pre-release](https://github.com/ChuwuYo/BragiMint/releases/tag/nightly)):
 
-Transcoding needs `ffmpeg.exe` and `ffprobe.exe`. If both `ffmpeg.exe` and `ffprobe.exe` are already on your `PATH`, nothing else is required. Otherwise the transcoding page tells you what is missing and links to the download page and the folder to put the two files in.
+*   **Installer (`*-windows-x64-setup.exe`, recommended)**: supports English and Simplified Chinese, defaults to per-user install (`%LOCALAPPDATA%\Programs\BragiMint`, no admin required) with optional desktop shortcut and clean uninstall/upgrade. Because the installer is unsigned, if Windows SmartScreen warns, click **More info → Run anyway**.
+*   **Portable (`*-windows-x64.zip`)**: extract and run `bragimint.exe` (no installer required).
+
+Transcoding (and WebP cover compression) needs `ffmpeg.exe` and `ffprobe.exe`. If both `ffmpeg.exe` and `ffprobe.exe` are already on your `PATH`, nothing else is required. Otherwise the transcoding page tells you what is missing and links to the download page and the folder to put the two files in.
 
 ### Linux x64
 
-Linux x64 packages are published on the [rolling nightly pre-release](https://github.com/ChuwuYo/BragiMint/releases/tag/nightly):
+Download from [GitHub Releases](https://github.com/ChuwuYo/BragiMint/releases/latest) (or the [rolling nightly pre-release](https://github.com/ChuwuYo/BragiMint/releases/tag/nightly)):
 
-*   **`.deb`**: `sudo apt install ./BragiMint-linux-x64-nightly.deb` (package `Version` retains the Flutter build number so newer builds upgrade cleanly via `apt`; recommends `ffmpeg`)
-*   **`.AppImage`**: `chmod +x BragiMint-linux-x64-nightly.AppImage` and run (requires `libfuse2`, or `libfuse2t64` on Ubuntu 24.04+; fallback: `--appimage-extract-and-run`)
+*   **`.deb`**: `sudo apt install ./BragiMint-linux-x64-*.deb` (package `Version` retains the Flutter build number so newer builds upgrade cleanly via `apt`; recommends `ffmpeg`)
+*   **`.AppImage`**: `chmod +x BragiMint-linux-x64-*.AppImage` and run (requires `libfuse2`, or `libfuse2t64` on Ubuntu 24.04+; fallback: `--appimage-extract-and-run`)
 *   **`.tar.gz`**: extract and run `BragiMint/bragimint`
 
 FFmpeg is **not bundled** on either Windows or Linux. It is required for transcoding and cover compression (on Linux, all cover compression requires FFmpeg; on Windows, only WebP cover compression uses it). On Linux, install `ffmpeg` via your package manager (for example `sudo apt install ffmpeg`), or place `ffmpeg` and `ffprobe` in the FFmpeg folder / configure custom paths in Settings.
@@ -100,7 +103,7 @@ flutter run -d windows   # or: flutter run -d linux
 Release build (Windows — see the header of [build.ps1](build.ps1) for all options):
 
 ```powershell
-.\build.ps1 -Version "<version>" -PackageZip
+.\build.ps1 -Version "<version>" -PackageZip -PackageInstaller
 ```
 
 Linux packaging (after `flutter build linux --release`, see [packaging/linux/package.sh](packaging/linux/package.sh)):

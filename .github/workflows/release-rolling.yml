@@ -18,6 +18,7 @@ concurrency:
 
 env:
   ROLLING_TAG: nightly
+  WINDOWS_INSTALLER: BragiMint-windows-x64-nightly-setup.exe
   WINDOWS_ARCHIVE: BragiMint-windows-x64-nightly.zip
 
 jobs:
@@ -83,7 +84,9 @@ jobs:
           - **SHA-256**:
           ${CHECKSUMS}
 
-          **Windows x64**: download \`${WINDOWS_ARCHIVE}\`, extract it and run \`bragimint.exe\` (portable, no installer). FFmpeg/FFprobe are not bundled; install them on \`PATH\` or place them in the FFmpeg folder for transcoding and WebP cover compression.
+          **Windows x64** (FFmpeg/FFprobe are not bundled; install them on \`PATH\` or place them in the FFmpeg folder for transcoding and WebP cover compression):
+          - \`${WINDOWS_INSTALLER}\`: recommended installer (supports English and Simplified Chinese; defaults to per-user install without admin rights). Unsigned — if SmartScreen warns, click **More info → Run anyway**.
+          - \`${WINDOWS_ARCHIVE}\`: portable build; extract and run \`bragimint.exe\`.
 
           **Linux x64** (FFmpeg/FFprobe are not bundled; install \`ffmpeg\` for transcoding and cover compression):
           - \`BragiMint-linux-x64-nightly.deb\`: \`sudo apt install ./BragiMint-linux-x64-nightly.deb\` (recommends \`ffmpeg\`).

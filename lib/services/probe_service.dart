@@ -264,6 +264,7 @@ class ProbeService {
     Directory? fallbackDirectory,
     Map<String, String>? environment,
     bool? useLinuxXdg,
+    bool? useWindowsUserLogs,
   }) {
     final trimmed = fileName.trim();
     if (trimmed.isEmpty ||
@@ -278,14 +279,26 @@ class ProbeService {
       p.join(Directory.current.path, AppConstants.logsDirectoryName, trimmed),
     );
     final isLinux = useLinuxXdg ?? Platform.isLinux;
+    final env = environment ?? Platform.environment;
+    final isWindowsInstalled =
+        useWindowsUserLogs ??
+        (!isLinux &&
+            Platform.isWindows &&
+            PlatformPaths.isSystemLocation(
+              PlatformPaths.executableDir(),
+              isLinux: false,
+              environment: env,
+            ));
     final stateBase = isLinux
         ? PlatformPaths.xdgDir(
             'XDG_STATE_HOME',
             '.local/state',
-            environment: environment,
+            environment: env,
           )
+        : isWindowsInstalled
+        ? PlatformPaths.windowsUserDataDir(environment: env)
         : null;
-    final xdgDir = stateBase == null
+    final userLogDir = stateBase == null
         ? null
         : Directory(
             p.join(
@@ -301,27 +314,21 @@ class ProbeService {
       }
     }
 
-    if (isLinux) {
-      if (xdgDir != null) {
-        addUnique(File(p.join(xdgDir.path, trimmed)));
-      }
-      addUnique(cwdFile);
-      if (fallbackDirectory != null) {
-        addUnique(File(p.join(fallbackDirectory.path, trimmed)));
-      }
-    } else {
-      addUnique(cwdFile);
-      if (fallbackDirectory != null) {
-        addUnique(File(p.join(fallbackDirectory.path, trimmed)));
-      }
+    if (userLogDir != null) {
+      addUnique(File(p.join(userLogDir.path, trimmed)));
+    }
+    addUnique(cwdFile);
+    if (fallbackDirectory != null) {
+      addUnique(File(p.join(fallbackDirectory.path, trimmed)));
     }
     return candidates;
   }
 
   /// Appends a diagnostic entry under the platform log directory
-  /// (`$XDG_STATE_HOME/BragiMint/logs/<fileName>` on Linux, `logs/<fileName>`
-  /// otherwise) when [fileName] is a plain filename (path separators and
-  /// `.`/`..` are ignored).
+  /// (`$XDG_STATE_HOME/BragiMint/logs/<fileName>` on Linux,
+  /// `%LOCALAPPDATA%/BragiMint/logs/<fileName>` for installed Windows builds,
+  /// `logs/<fileName>` otherwise) when [fileName] is a plain filename (path
+  /// separators and `.`/`..` are ignored).
   static void appendDiagnosticLog({
     required String fileName,
     required String stage,
@@ -331,12 +338,14 @@ class ProbeService {
     @visibleForTesting Directory? fallbackDirectory,
     @visibleForTesting Map<String, String>? environment,
     @visibleForTesting bool? useLinuxXdg,
+    @visibleForTesting bool? useWindowsUserLogs,
   }) {
     final candidates = _diagnosticLogCandidates(
       fileName,
       fallbackDirectory: fallbackDirectory,
       environment: environment,
       useLinuxXdg: useLinuxXdg,
+      useWindowsUserLogs: useWindowsUserLogs,
     );
     if (candidates.isEmpty) return;
     final timestamp = DateTime.now().toIso8601String();
@@ -372,12 +381,14 @@ class ProbeService {
     @visibleForTesting Directory? fallbackDirectory,
     @visibleForTesting Map<String, String>? environment,
     @visibleForTesting bool? useLinuxXdg,
+    @visibleForTesting bool? useWindowsUserLogs,
   }) {
     for (final logFile in _diagnosticLogCandidates(
       fileName,
       fallbackDirectory: fallbackDirectory,
       environment: environment,
       useLinuxXdg: useLinuxXdg,
+      useWindowsUserLogs: useWindowsUserLogs,
     )) {
       try {
         if (logFile.existsSync()) {

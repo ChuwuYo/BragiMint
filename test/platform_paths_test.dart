@@ -37,6 +37,80 @@ void main() {
       );
     });
 
+    test('isSystemLocation detects Windows install directories', () {
+      bool sys(String d, [Map<String, String> env = const {}]) =>
+          PlatformPaths.isSystemLocation(d, isLinux: false, environment: env);
+      expect(sys(r'C:\Program Files\BragiMint'), isTrue);
+      expect(sys(r'C:\Program Files\WindowsApps\BragiMint'), isTrue);
+      expect(
+        sys(r'C:\Users\u\AppData\Local\Programs\BragiMint', {
+          'LOCALAPPDATA': r'C:\Users\u\AppData\Local',
+        }),
+        isTrue,
+      );
+      expect(
+        sys(r'D:\CustomLocal\Programs\BragiMint', {
+          'LOCALAPPDATA': r'D:\CustomLocal',
+        }),
+        isTrue,
+      );
+      expect(
+        sys(r'C:\Users\u\AppData\Local\Programs', {
+          'LOCALAPPDATA': r'C:\Users\u\AppData\Local',
+        }),
+        isTrue,
+      );
+      expect(
+        sys('c:/users/u/appdata/local/programs/bragimint', {
+          'LOCALAPPDATA': r'C:\Users\u\AppData\Local',
+        }),
+        isTrue,
+      );
+      expect(
+        sys(r'C:\Users\u\AppData\Local\ProgramsExtra\BragiMint', {
+          'LOCALAPPDATA': r'C:\Users\u\AppData\Local',
+        }),
+        isFalse,
+      );
+      expect(sys(r'C:\Users\u\AppData\Local\Programs'), isTrue);
+      expect(sys(r'C:\Users\u\AppData\Local\Programs\BragiMint'), isTrue);
+      expect(sys(r'C:\Users\u\AppData\Local\ProgramsExtra\BragiMint'), isFalse);
+      expect(
+        sys(r'D:\Programs\BragiMint', {
+          'LOCALAPPDATA': r'C:\Users\u\AppData\Local',
+        }),
+        isFalse,
+      );
+      expect(
+        sys(r'C:\Users\u\Desktop\BragiMint', {
+          'LOCALAPPDATA': r'C:\Users\u\AppData\Local',
+        }),
+        isFalse,
+      );
+
+      final customDir = Directory.systemTemp.createTempSync('custom_install_');
+      addTearDown(() => customDir.deleteSync(recursive: true));
+      expect(sys(customDir.path), isFalse);
+      File(p.join(customDir.path, 'unins000.exe')).writeAsStringSync('');
+      expect(sys(customDir.path), isTrue);
+    });
+
+    test('windowsUserDataDir prefers LOCALAPPDATA over APPDATA', () {
+      expect(
+        PlatformPaths.windowsUserDataDir(
+          environment: {'LOCALAPPDATA': r'C:\Local', 'APPDATA': r'C:\Roaming'},
+        ),
+        r'C:\Local',
+      );
+      expect(
+        PlatformPaths.windowsUserDataDir(
+          environment: {'LOCALAPPDATA': '', 'APPDATA': r'C:\Roaming'},
+        ),
+        r'C:\Roaming',
+      );
+      expect(PlatformPaths.windowsUserDataDir(environment: const {}), isNull);
+    });
+
     test('isSystemLocation detects Linux read-only installs', () {
       bool sys(String d, [Map<String, String> env = const {}]) =>
           PlatformPaths.isSystemLocation(d, isLinux: true, environment: env);

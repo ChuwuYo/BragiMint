@@ -294,10 +294,10 @@ class FfmpegBinaryService {
   String? _userWritableBinaryFolderPath() {
     final platformDir = platformDirectoryName();
     if (Platform.isWindows) {
-      final localAppData = Platform.environment['LOCALAPPDATA'];
-      if (localAppData != null && localAppData.isNotEmpty) {
+      final dataBase = PlatformPaths.windowsUserDataDir();
+      if (dataBase != null) {
         return p.join(
-          localAppData,
+          dataBase,
           AppConstants.appName,
           AppConstants.bundledToolsDirectory,
           AppConstants.bundledFfmpegDirectory,
@@ -335,19 +335,30 @@ class FfmpegBinaryService {
   Future<bool> openBinaryFolder() async {
     try {
       final primaryPath = bundledBinaryFolderPath();
+      final userWritablePath = _userWritableBinaryFolderPath();
+      final preferUserWritable =
+          PlatformPaths.isSystemLocation(
+            PlatformPaths.executableDir(),
+            isLinux: Platform.isLinux,
+          ) &&
+          userWritablePath != null;
       String folderPath;
-      try {
-        await Directory(primaryPath).create(recursive: true);
-        folderPath = primaryPath;
-      } on FileSystemException {
-        // Executable directory may be read-only in installed builds;
-        // fall back to a user-writable application data directory.
-        final fallbackPath = _userWritableBinaryFolderPath();
-        if (fallbackPath != null) {
-          await Directory(fallbackPath).create(recursive: true);
-          folderPath = fallbackPath;
-        } else {
+      if (preferUserWritable) {
+        await Directory(userWritablePath).create(recursive: true);
+        folderPath = userWritablePath;
+      } else {
+        try {
+          await Directory(primaryPath).create(recursive: true);
           folderPath = primaryPath;
+        } on FileSystemException {
+          // Executable directory may be read-only in installed builds;
+          // fall back to a user-writable application data directory.
+          if (userWritablePath != null) {
+            await Directory(userWritablePath).create(recursive: true);
+            folderPath = userWritablePath;
+          } else {
+            folderPath = primaryPath;
+          }
         }
       }
 

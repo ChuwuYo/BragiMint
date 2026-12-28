@@ -67,16 +67,19 @@
 
 ### Windows
 
-从 [GitHub Releases](https://github.com/ChuwuYo/BragiMint/releases/latest) 下载最新便携版，解压后运行 `bragimint.exe` 即可，无需安装。
+从 [GitHub Releases](https://github.com/ChuwuYo/BragiMint/releases/latest)（或 [rolling nightly 预发布版](https://github.com/ChuwuYo/BragiMint/releases/tag/nightly)）下载：
 
-转码需要 `ffmpeg.exe` 与 `ffprobe.exe`。如果 `ffmpeg.exe` 与 `ffprobe.exe` 均已在系统 `PATH` 中，无需任何额外操作；否则转码页面会提示缺少的文件，并提供下载页面和存放文件夹的入口。
+*   **安装版（`*-windows-x64-setup.exe`，推荐）**：支持英文与简体中文，默认用户级安装到 `%LOCALAPPDATA%\Programs\BragiMint`（无需管理员权限），支持可选桌面快捷方式与卸载/覆盖升级。由于安装包未签名，若触发 Windows SmartScreen 提示，点击 **更多信息 → 仍要运行** 即可。
+*   **便携版（`*-windows-x64.zip`）**：解压后直接运行 `bragimint.exe`，无需安装。
+
+转码（及 WebP 封面压缩）需要 `ffmpeg.exe` 与 `ffprobe.exe`。如果 `ffmpeg.exe` 与 `ffprobe.exe` 均已在系统 `PATH` 中，无需任何额外操作；否则转码页面会提示缺少的文件，并提供下载页面和存放文件夹的入口。
 
 ### Linux x64
 
-Linux x64 安装包发布在 [rolling nightly 预发布版](https://github.com/ChuwuYo/BragiMint/releases/tag/nightly)：
+从 [GitHub Releases](https://github.com/ChuwuYo/BragiMint/releases/latest)（或 [rolling nightly 预发布版](https://github.com/ChuwuYo/BragiMint/releases/tag/nightly)）下载：
 
-*   **`.deb`**：`sudo apt install ./BragiMint-linux-x64-nightly.deb`（包内 `Version` 保留 Flutter build number，便于 `apt` 直接升级新构建；推荐安装 `ffmpeg`）
-*   **`.AppImage`**：`chmod +x BragiMint-linux-x64-nightly.AppImage` 后直接运行（需要 `libfuse2`，Ubuntu 24.04+ 为 `libfuse2t64`；备选参数：`--appimage-extract-and-run`）
+*   **`.deb`**：`sudo apt install ./BragiMint-linux-x64-*.deb`（包内 `Version` 保留 Flutter build number，便于 `apt` 直接升级新构建；推荐安装 `ffmpeg`）
+*   **`.AppImage`**：`chmod +x BragiMint-linux-x64-*.AppImage` 后直接运行（需要 `libfuse2`，Ubuntu 24.04+ 为 `libfuse2t64`；备选参数：`--appimage-extract-and-run`）
 *   **`.tar.gz`**：解压后运行 `BragiMint/bragimint`
 
 Windows 与 Linux 发行包均**不内置** FFmpeg。音频转码与封面压缩需要 FFmpeg（Linux 上所有封面压缩均依赖 FFmpeg；Windows 上仅 WebP 封面压缩会调用 FFmpeg）。Linux 上请通过包管理器安装 `ffmpeg`（如 `sudo apt install ffmpeg`），或将 `ffmpeg` 与 `ffprobe` 放入 FFmpeg 文件夹并在设置中手动指定路径。
@@ -100,7 +103,7 @@ flutter run -d windows   # 或：flutter run -d linux
 发布构建（Windows，完整参数见 [build.ps1](../../build.ps1) 文件头注释）：
 
 ```powershell
-.\build.ps1 -Version "<version>" -PackageZip
+.\build.ps1 -Version "<version>" -PackageZip -PackageInstaller
 ```
 
 Linux 打包（先执行 `flutter build linux --release`，脚本见 [packaging/linux/package.sh](../../packaging/linux/package.sh)）：

@@ -462,6 +462,103 @@ void main() {
       },
     );
 
+    test(
+      'prefers LOCALAPPDATA over cwd for installed Windows builds and falls back cleanly',
+      () {
+        final previousCwd = Directory.current;
+        final tempDir = Directory.systemTemp.createTempSync(
+          'bragimint-winlog-',
+        );
+        final localDir = Directory(p.join(tempDir.path, 'local'));
+        final roamingDir = Directory(p.join(tempDir.path, 'roaming'));
+        Directory.current = tempDir;
+        addTearDown(() {
+          Directory.current = previousCwd;
+          if (tempDir.existsSync()) {
+            tempDir.deleteSync(recursive: true);
+          }
+        });
+
+        final winEnv = {
+          'LOCALAPPDATA': localDir.path,
+          'APPDATA': roamingDir.path,
+        };
+        ProbeService.appendDiagnosticLog(
+          fileName: AppConstants.probeErrorLogFileName,
+          stage: 'win_local',
+          fields: const {'file': 'a.flac'},
+          rawOutput: 'ok',
+          maxPreviewChars: 100,
+          environment: winEnv,
+          useLinuxXdg: false,
+          useWindowsUserLogs: true,
+        );
+        final localLog = File(
+          p.join(
+            localDir.path,
+            AppConstants.appName,
+            AppConstants.logsDirectoryName,
+            AppConstants.probeErrorLogFileName,
+          ),
+        );
+        final cwdLog = File(
+          p.join(
+            tempDir.path,
+            AppConstants.logsDirectoryName,
+            AppConstants.probeErrorLogFileName,
+          ),
+        );
+        expect(localLog.existsSync(), isTrue);
+        expect(localLog.readAsStringSync(), contains('stage=win_local'));
+        expect(cwdLog.existsSync(), isFalse);
+
+        // Falls back to APPDATA when LOCALAPPDATA is empty.
+        ProbeService.appendDiagnosticLog(
+          fileName: AppConstants.probeErrorLogFileName,
+          stage: 'win_roaming',
+          fields: const {'file': 'b.flac'},
+          rawOutput: 'ok',
+          maxPreviewChars: 100,
+          environment: {'LOCALAPPDATA': '', 'APPDATA': roamingDir.path},
+          useLinuxXdg: false,
+          useWindowsUserLogs: true,
+        );
+        final roamingLog = File(
+          p.join(
+            roamingDir.path,
+            AppConstants.appName,
+            AppConstants.logsDirectoryName,
+            AppConstants.probeErrorLogFileName,
+          ),
+        );
+        expect(roamingLog.existsSync(), isTrue);
+        expect(roamingLog.readAsStringSync(), contains('stage=win_roaming'));
+
+        // Falls back to cwd/logs when neither variable is set.
+        ProbeService.appendDiagnosticLog(
+          fileName: AppConstants.probeErrorLogFileName,
+          stage: 'win_cwd',
+          fields: const {'file': 'c.flac'},
+          rawOutput: 'ok',
+          maxPreviewChars: 100,
+          environment: const {},
+          useLinuxXdg: false,
+          useWindowsUserLogs: true,
+        );
+        expect(cwdLog.existsSync(), isTrue);
+        expect(cwdLog.readAsStringSync(), contains('stage=win_cwd'));
+
+        ProbeService.resetDiagnosticLog(
+          AppConstants.probeErrorLogFileName,
+          environment: winEnv,
+          useLinuxXdg: false,
+          useWindowsUserLogs: true,
+        );
+        expect(localLog.readAsStringSync(), isEmpty);
+        expect(cwdLog.readAsStringSync(), isEmpty);
+      },
+    );
+
     test('rejects invalid and traversal log filenames', () {
       final previousCwd = Directory.current;
       final tempDir = Directory.systemTemp.createTempSync('bragimint-log-sec-');

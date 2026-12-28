@@ -1,0 +1,189 @@
+name: Release
+
+# Builds and publishes Windows and Linux release artifacts when a `v*` tag is
+# pushed. Tag must match `pubspec.yaml` version (e.g. `v0.3.3` for `0.3.3+75`).
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Validate release tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag matches pubspec.yaml
+        id: meta
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag format: $TAG (expected vX.Y.Z or vX.Y.Z-prerelease)"
+            exit 1
+          fi
+          BASE_VERSION="${BASH_REMATCH[1]}"
+          VERSION="${TAG#v}"
+          PUBSPEC_VERSION="$(sed -n 's/^version: *\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' pubspec.yaml)"
+          if [ -z "$PUBSPEC_VERSION" ] || [ "$BASE_VERSION" != "$PUBSPEC_VERSION" ]; then
+            echo "Tag version ($BASE_VERSION) does not match pubspec.yaml version ($PUBSPEC_VERSION)"
+            exit 1
+          fi
+          APP_CONST_VERSION="$(sed -n "s/.*static const String appVersion = '\([^']*\)';.*/\1/p" lib/constants.dart)"
+          if [ -z "$APP_CONST_VERSION" ] || [ "$BASE_VERSION" != "$APP_CONST_VERSION" ]; then
+            echo "Tag version ($BASE_VERSION) does not match AppConstants.appVersion ($APP_CONST_VERSION)"
+            exit 1
+          fi
+          IS_PRERELEASE=false
+          if [[ "$VERSION" == *-* ]]; then
+            IS_PRERELEASE=true
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Build Windows x64
+    needs: prepare
+    uses: ./.github/workflows/ci-windows.yml
+    with:
+      suffix: ${{ needs.prepare.outputs.version }}
+
+  linux:
+    name: Build Linux x64
+    needs: prepare
+    uses: ./.github/workflows/ci-linux.yml
+    with:
+      suffix: ${{ needs.prepare.outputs.version }}
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: bragimint-windows-x64
+          path: dist
+
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: bragimint-linux-x64
+          path: dist
+
+      - name: Verify expected release artifacts
+        run: |
+          expected=(
+            "BragiMint-windows-x64-${VERSION}-setup.exe"
+            "BragiMint-windows-x64-${VERSION}.zip"
+            "BragiMint-linux-x64-${VERSION}.deb"
+            "BragiMint-linux-x64-${VERSION}.AppImage"
+            "BragiMint-linux-x64-${VERSION}.tar.gz"
+          )
+          for f in "${expected[@]}"; do
+            if [ ! -s "dist/$f" ]; then
+              echo "Missing or empty expected release artifact: dist/$f"
+              exit 1
+            fi
+          done
+          ls -l dist
+
+      - name: Generate release notes
+        run: |
+          CHECKSUMS="$(cd dist && for f in *; do echo "- \`$f\`: \`$(sha256sum "$f" | awk '{print $1}')\`"; done)"
+          cat <<EOF > release_notes.md
+          ## BragiMint ${TAG}
+
+          ### Downloads
+
+          **Windows x64** (FFmpeg/FFprobe are not bundled; install them on \`PATH\` or place them in the FFmpeg folder for transcoding and WebP cover compression):
+          - \`BragiMint-windows-x64-${VERSION}-setup.exe\`: recommended installer (English / Simplified Chinese; defaults to per-user install without admin rights). Unsigned — if SmartScreen warns, click **More info → Run anyway**.
+          - \`BragiMint-windows-x64-${VERSION}.zip\`: portable build; extract and run \`bragimint.exe\`.
+
+          **Linux x64** (FFmpeg/FFprobe are not bundled; install \`ffmpeg\` for transcoding and cover compression):
+          - \`BragiMint-linux-x64-${VERSION}.deb\`: \`sudo apt install ./BragiMint-linux-x64-${VERSION}.deb\` (recommends \`ffmpeg\`).
+          - \`BragiMint-linux-x64-${VERSION}.AppImage\`: \`chmod +x\` and run (needs \`libfuse2\`, or \`libfuse2t64\` on Ubuntu 24.04+; fallback: \`--appimage-extract-and-run\`).
+          - \`BragiMint-linux-x64-${VERSION}.tar.gz\`: extract and run \`BragiMint/bragimint\`.
+
+          ### SHA-256
+          ${CHECKSUMS}
+          EOF
+
+      - name: Upload assets and publish release
+        run: |
+          PRERELEASE_FLAG=()
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_FLAG=(--prerelease --latest=false)
+          else
+            PRERELEASE_FLAG=(--latest)
+          fi
+
+          existing_state="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq 'if .isDraft then "draft" else "published" end' 2>/dev/null || echo "missing")"
+          if [ "$existing_state" = "published" ]; then
+            STAGING_TAG="${TAG}-staging-${GITHUB_RUN_ID}"
+            draft_created=false
+            promoted=false
+            cleanup() {
+              if [ "$draft_created" = true ] && [ "$promoted" = false ]; then
+                gh release delete "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" --yes || true
+              fi
+            }
+            trap cleanup EXIT
+
+            gh release delete "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" --yes >/dev/null 2>&1 || true
+            gh release create "${STAGING_TAG}" dist/* --repo "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" --draft \
+              --title "BragiMint ${TAG}" --notes-file release_notes.md \
+              "${PRERELEASE_FLAG[@]}"
+            draft_created=true
+
+            gh release delete "${TAG}" --repo "${GITHUB_REPOSITORY}" --yes
+            gh release edit "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" \
+              --tag "${TAG}" --draft=false "${PRERELEASE_FLAG[@]}"
+            promoted=true
+          elif [ "$existing_state" = "draft" ]; then
+            gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" \
+              --title "BragiMint ${TAG}" --notes-file release_notes.md \
+              --draft=false "${PRERELEASE_FLAG[@]}"
+          else
+            draft_created=false
+            promoted=false
+            cleanup() {
+              if [ "$draft_created" = true ] && [ "$promoted" = false ]; then
+                gh release delete "${TAG}" --repo "${GITHUB_REPOSITORY}" --yes || true
+              fi
+            }
+            trap cleanup EXIT
+
+            gh release create "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" --draft \
+              --title "BragiMint ${TAG}" --notes-file release_notes.md \
+              "${PRERELEASE_FLAG[@]}"
+            draft_created=true
+
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" \
+              --draft=false "${PRERELEASE_FLAG[@]}"
+            promoted=true
+          fi
