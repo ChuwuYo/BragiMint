@@ -132,18 +132,18 @@ jobs:
 
           ### Downloads
 
-          | Platform | Package | Notes |
-          | --- | --- | --- |
-          | **Windows x64** | [\`BragiMint-windows-x64-${VERSION}-setup.exe\`](${BASE_URL}/BragiMint-windows-x64-${VERSION}-setup.exe) | Recommended installer (English / Simplified Chinese; per-user default). Unsigned — if SmartScreen warns, click **More info → Run anyway**. |
-          | **Windows x64** | [\`BragiMint-windows-x64-${VERSION}.zip\`](${BASE_URL}/BragiMint-windows-x64-${VERSION}.zip) | Portable build; extract and run \`bragimint.exe\`. |
-          | **Linux x64** | [\`BragiMint-linux-x64-${VERSION}.deb\`](${BASE_URL}/BragiMint-linux-x64-${VERSION}.deb) | \`sudo apt install ./BragiMint-linux-x64-${VERSION}.deb\` (recommends \`ffmpeg\`). |
-          | **Linux x64** | [\`BragiMint-linux-x64-${VERSION}.AppImage\`](${BASE_URL}/BragiMint-linux-x64-${VERSION}.AppImage) | \`chmod +x\` and run (needs \`libfuse2\`, or \`libfuse2t64\` on Ubuntu 24.04+; fallback: \`--appimage-extract-and-run\`). |
-          | **Linux x64** | [\`BragiMint-linux-x64-${VERSION}.tar.gz\`](${BASE_URL}/BragiMint-linux-x64-${VERSION}.tar.gz) | Extract and run \`BragiMint/bragimint\`. |
+          | Platform | File |
+          | --- | --- |
+          | Windows x64 | [Installer (\`setup.exe\`)](${BASE_URL}/BragiMint-windows-x64-${VERSION}-setup.exe) · [Portable (\`.zip\`)](${BASE_URL}/BragiMint-windows-x64-${VERSION}.zip) |
+          | Linux x64 | [\`.deb\`](${BASE_URL}/BragiMint-linux-x64-${VERSION}.deb) · [\`.AppImage\`](${BASE_URL}/BragiMint-linux-x64-${VERSION}.AppImage) · [\`.tar.gz\`](${BASE_URL}/BragiMint-linux-x64-${VERSION}.tar.gz) |
 
-          FFmpeg/FFprobe are **not bundled** on either platform; install them on \`PATH\` or place them in the FFmpeg folder for transcoding and cover compression (Linux: all cover compression; Windows: WebP only).
+          > Unsigned Windows installer; FFmpeg is not bundled. See [README](https://github.com/${GITHUB_REPOSITORY}#download--use) for setup notes.
 
-          ### SHA-256
+          <details>
+          <summary>SHA-256</summary>
+
           ${CHECKSUMS}
+          </details>
           EOF
 
       - name: Upload assets and publish release
