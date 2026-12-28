@@ -56,30 +56,109 @@ class _SpectrogramDetailViewState extends State<SpectrogramDetailView> {
     ),
   );
 
-  String _paletteLabel(
-    AppLocalizations l10n,
-    SpectrogramColorPalette palette,
-  ) => switch (palette) {
-    SpectrogramColorPalette.magma => l10n.spectrogramPaletteMagma,
-    SpectrogramColorPalette.fire => l10n.spectrogramPaletteFire,
-    SpectrogramColorPalette.viridis => l10n.spectrogramPaletteViridis,
-    SpectrogramColorPalette.rainbow => l10n.spectrogramPaletteRainbow,
-    SpectrogramColorPalette.intensity => l10n.spectrogramPaletteIntensity,
-  };
+  ({double maxFreqHz, double? durationSeconds}) _resolveMetrics(
+    SpectrogramTrackItem track,
+    SpectrogramResult result,
+  ) {
+    final maxFreqHz = resolveSpectrogramMaxFrequencyHz(
+      options: result.options,
+      sampleRate: result.probeInfo?.sampleRate ?? track.probeInfo?.sampleRate,
+    );
+    final durationSeconds =
+        result.probeInfo?.durationSeconds ?? track.probeInfo?.durationSeconds;
+    return (maxFreqHz: maxFreqHz, durationSeconds: durationSeconds);
+  }
 
-  String _rangeLabel(AppLocalizations l10n, SpectrogramFrequencyRange range) =>
-      switch (range) {
-        SpectrogramFrequencyRange.full => l10n.spectrogramRangeFull,
-        SpectrogramFrequencyRange.upTo24k => l10n.spectrogramRange24k,
-        SpectrogramFrequencyRange.upTo20k => l10n.spectrogramRange20k,
-        SpectrogramFrequencyRange.upTo16k => l10n.spectrogramRange16k,
-      };
+  Future<void> _handleExportPng({
+    required SpectrogramProvider provider,
+    required AppLocalizations l10n,
+    required SpectrogramTrackItem track,
+    required String specs,
+    required SpectrogramResult? activeResult,
+    required SpectrogramCanvasStyle canvasStyle,
+  }) async {
+    try {
+      Uint8List? annotatedBytes;
+      if (activeResult != null) {
+        final metrics = _resolveMetrics(track, activeResult);
+        annotatedBytes = await renderAnnotatedSpectrogramPng(
+          sourcePngBytes: activeResult.pngBytes,
+          viewport: _viewport,
+          palette: activeResult.options.palette,
+          maxFreqHz: metrics.maxFreqHz,
+          durationSeconds: metrics.durationSeconds,
+          title: track.fileName,
+          subtitle: specs,
+          style: canvasStyle,
+        );
+      }
+      final savedPath = await provider.exportCurrentPng(
+        dialogTitle: l10n.spectrogramExportPng,
+        pngBytesOverride: annotatedBytes,
+      );
+      if (!mounted || savedPath == null) return;
+      BragiMintSnackBar.showFloating(
+        context,
+        message: l10n.spectrogramExportSuccess,
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      BragiMintSnackBar.showFloating(
+        context,
+        message:
+            '${l10n.spectrogramExportFailed}: ${ErrorMessageMapper.format(error, l10n)}',
+      );
+    }
+  }
+
+  Future<void> _handleOpenDownloadPage(
+    SpectrogramProvider provider,
+    AppLocalizations l10n,
+  ) async {
+    final ok = await provider.openBinaryDownloadPage();
+    if (!mounted) return;
+    BragiMintSnackBar.showFloating(
+      context,
+      message: ok
+          ? l10n.transcodeOpenDownloadPageSuccess
+          : l10n.transcodeOpenDownloadPageFailed,
+    );
+  }
+
+  Future<void> _handleOpenBinaryFolder(
+    SpectrogramProvider provider,
+    AppLocalizations l10n,
+  ) async {
+    final ok = await provider.openBinaryFolder();
+    if (!mounted) return;
+    BragiMintSnackBar.showFloating(
+      context,
+      message: ok
+          ? l10n.transcodeOpenBinaryFolderSuccess
+          : l10n.transcodeOpenBinaryFolderFailed,
+    );
+  }
+
+  Future<void> _handleRefreshBinaryStatus(
+    SpectrogramProvider provider,
+    AppLocalizations l10n,
+  ) async {
+    await provider.refreshBinaryStatus(validateCustom: true);
+    if (!mounted) return;
+    final message = ErrorMessageMapper.formatBinaryRefreshMessage(
+      l10n,
+      provider.binaryErrorKind,
+    );
+    BragiMintSnackBar.showFloating(context, message: message);
+    if (provider.binaryPaths != null) {
+      await provider.regenerateCurrent();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final viewportTheme = SpectrogramCanvasStyle.resolveViewportTheme(theme);
     final canvasStyle = SpectrogramCanvasStyle.fromTheme(theme);
     final provider = context.read<SpectrogramProvider>();
@@ -126,86 +205,10 @@ class _SpectrogramDetailViewState extends State<SpectrogramDetailView> {
     }
 
     final specs = formatSpectrogramSpecs(l10n, track);
-    final zoomPercent = '${(_viewport.zoom * 100).round()}%';
-
-    Future<void> handleExportPng() async {
-      try {
-        final activeResult = state.activeResult;
-        Uint8List? annotatedBytes;
-        if (activeResult != null) {
-          final maxFreqHz = resolveSpectrogramMaxFrequencyHz(
-            options: activeResult.options,
-            sampleRate:
-                activeResult.probeInfo?.sampleRate ??
-                track.probeInfo?.sampleRate,
-          );
-          final durationSeconds =
-              activeResult.probeInfo?.durationSeconds ??
-              track.probeInfo?.durationSeconds;
-          annotatedBytes = await renderAnnotatedSpectrogramPng(
-            sourcePngBytes: activeResult.pngBytes,
-            viewport: _viewport,
-            palette: activeResult.options.palette,
-            maxFreqHz: maxFreqHz,
-            durationSeconds: durationSeconds,
-            title: track.fileName,
-            subtitle: specs,
-            style: canvasStyle,
-          );
-        }
-        final savedPath = await provider.exportCurrentPng(
-          dialogTitle: l10n.spectrogramExportPng,
-          pngBytesOverride: annotatedBytes,
-        );
-        if (!context.mounted || savedPath == null) return;
-        BragiMintSnackBar.showFloating(
-          context,
-          message: l10n.spectrogramExportSuccess,
-        );
-      } on Object catch (error) {
-        if (!context.mounted) return;
-        BragiMintSnackBar.showFloating(
-          context,
-          message:
-              '${l10n.spectrogramExportFailed}: ${ErrorMessageMapper.format(error, l10n)}',
-        );
-      }
-    }
-
-    Future<void> handleOpenDownloadPage() async {
-      final ok = await provider.openBinaryDownloadPage();
-      if (!context.mounted) return;
-      BragiMintSnackBar.showFloating(
-        context,
-        message: ok
-            ? l10n.transcodeOpenDownloadPageSuccess
-            : l10n.transcodeOpenDownloadPageFailed,
-      );
-    }
-
-    Future<void> handleOpenBinaryFolder() async {
-      final ok = await provider.openBinaryFolder();
-      if (!context.mounted) return;
-      BragiMintSnackBar.showFloating(
-        context,
-        message: ok
-            ? l10n.transcodeOpenBinaryFolderSuccess
-            : l10n.transcodeOpenBinaryFolderFailed,
-      );
-    }
-
-    Future<void> handleRefreshBinaryStatus() async {
-      await provider.refreshBinaryStatus(validateCustom: true);
-      if (!context.mounted) return;
-      final message = ErrorMessageMapper.formatBinaryRefreshMessage(
-        l10n,
-        provider.binaryErrorKind,
-      );
-      BragiMintSnackBar.showFloating(context, message: message);
-      if (provider.binaryPaths != null) {
-        await provider.regenerateCurrent();
-      }
-    }
+    final canExport =
+        state.activeResult != null &&
+        state.errorKind == null &&
+        !state.isRendering;
 
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
@@ -230,218 +233,41 @@ class _SpectrogramDetailViewState extends State<SpectrogramDetailView> {
           color: Colors.transparent,
           child: Column(
             children: [
-              // Compact top control card matching other pages
-              ControlPanelCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        IconButton(
-                          tooltip: l10n.spectrogramBackToList,
-                          icon: const Icon(Icons.arrow_back),
-                          onPressed: provider.backToList,
-                        ),
-                        const SizedBox(width: AppConstants.spacingExtraSmall),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Tooltip(
-                                message: track.fileName,
-                                child: Text(
-                                  track.fileName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleMedium,
-                                ),
-                              ),
-                              Text(
-                                specs,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: AppConstants.spacingSmall),
-                        IconButton(
-                          tooltip: l10n.spectrogramPreviousTrack,
-                          icon: const Icon(Icons.chevron_left),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: state.hasPrevious
-                              ? provider.openPreviousTrack
-                              : null,
-                        ),
-                        Text(
-                          '${state.selectedIndex + 1} / ${state.totalCount}',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: l10n.spectrogramNextTrack,
-                          icon: const Icon(Icons.chevron_right),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: state.hasNext
-                              ? provider.openNextTrack
-                              : null,
-                        ),
-                        const SizedBox(
-                          height: 20,
-                          child: VerticalDivider(
-                            width: AppConstants.spacingMedium,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: l10n.spectrogramRegenerate,
-                          icon: const Icon(Icons.refresh),
-                          onPressed: state.isRendering
-                              ? null
-                              : provider.regenerateCurrent,
-                        ),
-                        const SizedBox(width: AppConstants.spacingExtraSmall),
-                        FilledButton.tonalIcon(
-                          onPressed:
-                              state.activeResult != null &&
-                                  state.errorKind == null &&
-                                  !state.isRendering
-                              ? handleExportPng
-                              : null,
-                          icon: const Icon(
-                            Icons.download_outlined,
-                            size: AppConstants.iconSizeMedium,
-                          ),
-                          label: Text(l10n.spectrogramExportPng),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppConstants.spacingSmall),
-                    Wrap(
-                      spacing: AppConstants.spacingSmall,
-                      runSpacing: AppConstants.spacingExtraSmall,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        AppMenuSelector<SpectrogramColorPalette>(
-                          value: state.palette,
-                          tooltip: l10n.spectrogramPalette,
-                          leadingIcon: const Icon(
-                            Icons.palette_outlined,
-                            size: AppConstants.iconSizeSmall,
-                          ),
-                          options: [
-                            for (final palette
-                                in SpectrogramColorPalette.values)
-                              MenuOption(
-                                value: palette,
-                                label: _paletteLabel(l10n, palette),
-                              ),
-                          ],
-                          onSelected: provider.setColorPalette,
-                        ),
-                        AppMenuSelector<SpectrogramFrequencyRange>(
-                          value: state.frequencyRange,
-                          tooltip: l10n.spectrogramFrequencyRange,
-                          leadingIcon: const Icon(
-                            Icons.tune,
-                            size: AppConstants.iconSizeSmall,
-                          ),
-                          options: [
-                            for (final range
-                                in SpectrogramFrequencyRange.values)
-                              MenuOption(
-                                value: range,
-                                label: _rangeLabel(l10n, range),
-                              ),
-                          ],
-                          onSelected: (range) {
-                            _resetZoom();
-                            provider.setFrequencyRange(range);
-                          },
-                        ),
-                        if (state.activeResult != null &&
-                            state.errorKind == null)
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: scheme.surface,
-                              borderRadius: BorderRadius.circular(
-                                AppConstants.borderRadiusMedium,
-                              ),
-                              border: Border.all(color: scheme.outlineVariant),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  tooltip: l10n.spectrogramZoomOut,
-                                  icon: const Icon(
-                                    Icons.remove,
-                                    size: AppConstants.iconSizeSmall,
-                                  ),
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: _viewport.isZoomed
-                                      ? _zoomOut
-                                      : null,
-                                ),
-                                Tooltip(
-                                  message: l10n.spectrogramZoomReset,
-                                  child: TextButton(
-                                    onPressed: _viewport.isZoomed
-                                        ? _resetZoom
-                                        : null,
-                                    style: TextButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      minimumSize: const Size(52, 32),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: AppConstants.spacingSmall,
-                                      ),
-                                      textStyle: theme.textTheme.labelMedium
-                                          ?.copyWith(
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                    ),
-                                    child: Text(zoomPercent),
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: l10n.spectrogramZoomIn,
-                                  icon: const Icon(
-                                    Icons.add,
-                                    size: AppConstants.iconSizeSmall,
-                                  ),
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed:
-                                      _viewport.zoom <
-                                          AppConstants.spectrogramMaxZoom
-                                      ? _zoomIn
-                                      : null,
-                                ),
-                                IconButton(
-                                  tooltip: l10n.spectrogramZoomReset,
-                                  icon: const Icon(
-                                    Icons.fit_screen_outlined,
-                                    size: AppConstants.iconSizeSmall,
-                                  ),
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: _viewport.isZoomed
-                                      ? _resetZoom
-                                      : null,
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
+              _SpectrogramDetailHeader(
+                trackName: track.fileName,
+                specs: specs,
+                selectedIndex: state.selectedIndex,
+                totalCount: state.totalCount,
+                hasPrevious: state.hasPrevious,
+                hasNext: state.hasNext,
+                isRendering: state.isRendering,
+                canExport: canExport,
+                showZoomControls:
+                    state.activeResult != null && state.errorKind == null,
+                palette: state.palette,
+                frequencyRange: state.frequencyRange,
+                viewport: _viewport,
+                onBack: provider.backToList,
+                onPrevious: provider.openPreviousTrack,
+                onNext: provider.openNextTrack,
+                onRegenerate: provider.regenerateCurrent,
+                onExport: () => _handleExportPng(
+                  provider: provider,
+                  l10n: l10n,
+                  track: track,
+                  specs: specs,
+                  activeResult: state.activeResult,
+                  canvasStyle: canvasStyle,
                 ),
+                onPaletteChanged: provider.setColorPalette,
+                onFrequencyRangeChanged: (range) {
+                  _resetZoom();
+                  provider.setFrequencyRange(range);
+                },
+                onZoomIn: _zoomIn,
+                onZoomOut: _zoomOut,
+                onZoomReset: _resetZoom,
               ),
-              // Main full-width canvas
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(
@@ -462,9 +288,12 @@ class _SpectrogramDetailViewState extends State<SpectrogramDetailView> {
                     binaryErrorPath: state.binaryErrorPath,
                     viewportTheme: viewportTheme,
                     canvasStyle: canvasStyle,
-                    onRefreshBinary: handleRefreshBinaryStatus,
-                    onOpenDownloadPage: handleOpenDownloadPage,
-                    onOpenBinaryFolder: handleOpenBinaryFolder,
+                    onRefreshBinary: () =>
+                        _handleRefreshBinaryStatus(provider, l10n),
+                    onOpenDownloadPage: () =>
+                        _handleOpenDownloadPage(provider, l10n),
+                    onOpenBinaryFolder: () =>
+                        _handleOpenBinaryFolder(provider, l10n),
                   ),
                 ),
               ),
@@ -625,14 +454,7 @@ class _SpectrogramDetailViewState extends State<SpectrogramDetailView> {
       return const SizedBox.shrink();
     }
 
-    final maxFreqHz = resolveSpectrogramMaxFrequencyHz(
-      options: activeResult.options,
-      sampleRate:
-          activeResult.probeInfo?.sampleRate ?? track.probeInfo?.sampleRate,
-    );
-    final durationSeconds =
-        activeResult.probeInfo?.durationSeconds ??
-        track.probeInfo?.durationSeconds;
+    final metrics = _resolveMetrics(track, activeResult);
 
     return _buildViewportFrame(
       context: context,
@@ -646,8 +468,8 @@ class _SpectrogramDetailViewState extends State<SpectrogramDetailView> {
             viewport: _viewport,
             onViewportChanged: _setViewport,
             palette: activeResult.options.palette,
-            maxFreqHz: maxFreqHz,
-            durationSeconds: durationSeconds,
+            maxFreqHz: metrics.maxFreqHz,
+            durationSeconds: metrics.durationSeconds,
             onRequestFocus: _focusNode.requestFocus,
             semanticLabel: track.fileName,
             style: canvasStyle,
@@ -659,6 +481,262 @@ class _SpectrogramDetailViewState extends State<SpectrogramDetailView> {
               right: 0,
               child: LinearProgressIndicator(),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SpectrogramDetailHeader extends StatelessWidget {
+  const _SpectrogramDetailHeader({
+    required this.trackName,
+    required this.specs,
+    required this.selectedIndex,
+    required this.totalCount,
+    required this.hasPrevious,
+    required this.hasNext,
+    required this.isRendering,
+    required this.canExport,
+    required this.showZoomControls,
+    required this.palette,
+    required this.frequencyRange,
+    required this.viewport,
+    required this.onBack,
+    required this.onPrevious,
+    required this.onNext,
+    required this.onRegenerate,
+    required this.onExport,
+    required this.onPaletteChanged,
+    required this.onFrequencyRangeChanged,
+    required this.onZoomIn,
+    required this.onZoomOut,
+    required this.onZoomReset,
+  });
+
+  final String trackName;
+  final String specs;
+  final int selectedIndex;
+  final int totalCount;
+  final bool hasPrevious;
+  final bool hasNext;
+  final bool isRendering;
+  final bool canExport;
+  final bool showZoomControls;
+  final SpectrogramColorPalette palette;
+  final SpectrogramFrequencyRange frequencyRange;
+  final SpectrogramViewport viewport;
+  final VoidCallback onBack;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+  final VoidCallback onRegenerate;
+  final VoidCallback onExport;
+  final ValueChanged<SpectrogramColorPalette> onPaletteChanged;
+  final ValueChanged<SpectrogramFrequencyRange> onFrequencyRangeChanged;
+  final VoidCallback onZoomIn;
+  final VoidCallback onZoomOut;
+  final VoidCallback onZoomReset;
+
+  String _paletteLabel(AppLocalizations l10n, SpectrogramColorPalette value) =>
+      switch (value) {
+        SpectrogramColorPalette.magma => l10n.spectrogramPaletteMagma,
+        SpectrogramColorPalette.fire => l10n.spectrogramPaletteFire,
+        SpectrogramColorPalette.viridis => l10n.spectrogramPaletteViridis,
+        SpectrogramColorPalette.rainbow => l10n.spectrogramPaletteRainbow,
+        SpectrogramColorPalette.intensity => l10n.spectrogramPaletteIntensity,
+      };
+
+  String _rangeLabel(AppLocalizations l10n, SpectrogramFrequencyRange value) =>
+      switch (value) {
+        SpectrogramFrequencyRange.full => l10n.spectrogramRangeFull,
+        SpectrogramFrequencyRange.upTo24k => l10n.spectrogramRange24k,
+        SpectrogramFrequencyRange.upTo20k => l10n.spectrogramRange20k,
+        SpectrogramFrequencyRange.upTo16k => l10n.spectrogramRange16k,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final zoomPercent = '${(viewport.zoom * 100).round()}%';
+
+    return ControlPanelCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              IconButton(
+                tooltip: l10n.spectrogramBackToList,
+                icon: const Icon(Icons.arrow_back),
+                onPressed: onBack,
+              ),
+              const SizedBox(width: AppConstants.spacingExtraSmall),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Tooltip(
+                      message: trackName,
+                      child: Text(
+                        trackName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                    Text(
+                      specs,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppConstants.spacingSmall),
+              IconButton(
+                tooltip: l10n.spectrogramPreviousTrack,
+                icon: const Icon(Icons.chevron_left),
+                visualDensity: VisualDensity.compact,
+                onPressed: hasPrevious ? onPrevious : null,
+              ),
+              Text(
+                '${selectedIndex + 1} / $totalCount',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              IconButton(
+                tooltip: l10n.spectrogramNextTrack,
+                icon: const Icon(Icons.chevron_right),
+                visualDensity: VisualDensity.compact,
+                onPressed: hasNext ? onNext : null,
+              ),
+              const SizedBox(
+                height: 20,
+                child: VerticalDivider(width: AppConstants.spacingMedium),
+              ),
+              IconButton(
+                tooltip: l10n.spectrogramRegenerate,
+                icon: const Icon(Icons.refresh),
+                onPressed: isRendering ? null : onRegenerate,
+              ),
+              const SizedBox(width: AppConstants.spacingExtraSmall),
+              FilledButton.tonalIcon(
+                onPressed: canExport ? onExport : null,
+                icon: const Icon(
+                  Icons.download_outlined,
+                  size: AppConstants.iconSizeMedium,
+                ),
+                label: Text(l10n.spectrogramExportPng),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppConstants.spacingSmall),
+          Wrap(
+            spacing: AppConstants.spacingSmall,
+            runSpacing: AppConstants.spacingExtraSmall,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              AppMenuSelector<SpectrogramColorPalette>(
+                value: palette,
+                tooltip: l10n.spectrogramPalette,
+                leadingIcon: const Icon(
+                  Icons.palette_outlined,
+                  size: AppConstants.iconSizeSmall,
+                ),
+                options: [
+                  for (final option in SpectrogramColorPalette.values)
+                    MenuOption(
+                      value: option,
+                      label: _paletteLabel(l10n, option),
+                    ),
+                ],
+                onSelected: onPaletteChanged,
+              ),
+              AppMenuSelector<SpectrogramFrequencyRange>(
+                value: frequencyRange,
+                tooltip: l10n.spectrogramFrequencyRange,
+                leadingIcon: const Icon(
+                  Icons.tune,
+                  size: AppConstants.iconSizeSmall,
+                ),
+                options: [
+                  for (final option in SpectrogramFrequencyRange.values)
+                    MenuOption(value: option, label: _rangeLabel(l10n, option)),
+                ],
+                onSelected: onFrequencyRangeChanged,
+              ),
+              if (showZoomControls)
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: scheme.surface,
+                    borderRadius: BorderRadius.circular(
+                      AppConstants.borderRadiusMedium,
+                    ),
+                    border: Border.all(color: scheme.outlineVariant),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: l10n.spectrogramZoomOut,
+                        icon: const Icon(
+                          Icons.remove,
+                          size: AppConstants.iconSizeSmall,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: viewport.isZoomed ? onZoomOut : null,
+                      ),
+                      Tooltip(
+                        message: l10n.spectrogramZoomReset,
+                        child: TextButton(
+                          onPressed: viewport.isZoomed ? onZoomReset : null,
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            minimumSize: const Size(52, 32),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppConstants.spacingSmall,
+                            ),
+                            textStyle: theme.textTheme.labelMedium?.copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          child: Text(zoomPercent),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: l10n.spectrogramZoomIn,
+                        icon: const Icon(
+                          Icons.add,
+                          size: AppConstants.iconSizeSmall,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed:
+                            viewport.zoom < AppConstants.spectrogramMaxZoom
+                            ? onZoomIn
+                            : null,
+                      ),
+                      IconButton(
+                        tooltip: l10n.spectrogramZoomReset,
+                        icon: const Icon(
+                          Icons.fit_screen_outlined,
+                          size: AppConstants.iconSizeSmall,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: viewport.isZoomed ? onZoomReset : null,
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );
