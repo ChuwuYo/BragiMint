@@ -43,11 +43,14 @@ app.*.map.json
 # Portable configs folder
 /configs/
 
+# Runtime diagnostic logs
+/logs/
+
+# Local AI agent skills and lockfile
+.agents/
+skills-lock.json
+
 # Android Studio will place build artifacts here
 /android/app/debug
 /android/app/profile
 /android/app/release
-
-# Bundled Linux FFmpeg
-tools/ffmpeg/linux/ffmpeg
-tools/ffmpeg/linux/ffprobe
