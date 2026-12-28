@@ -321,28 +321,15 @@ class FfmpegBinaryService {
       }
       return null;
     }
-    final xdgDataHome = Platform.environment['XDG_DATA_HOME'];
-    if (xdgDataHome != null && xdgDataHome.isNotEmpty) {
-      return p.join(
-        xdgDataHome,
-        AppConstants.appName,
-        AppConstants.bundledToolsDirectory,
-        AppConstants.bundledFfmpegDirectory,
-        platformDir,
-      );
-    }
-    if (home != null && home.isNotEmpty) {
-      return p.join(
-        home,
-        '.local',
-        'share',
-        AppConstants.appName,
-        AppConstants.bundledToolsDirectory,
-        AppConstants.bundledFfmpegDirectory,
-        platformDir,
-      );
-    }
-    return null;
+    final dataBase = PlatformPaths.xdgDir('XDG_DATA_HOME', '.local/share');
+    if (dataBase == null) return null;
+    return p.join(
+      dataBase,
+      AppConstants.appName,
+      AppConstants.bundledToolsDirectory,
+      AppConstants.bundledFfmpegDirectory,
+      platformDir,
+    );
   }
 
   Future<bool> openBinaryFolder() async {

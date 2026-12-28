@@ -87,6 +87,8 @@ jobs:
           desktop-file-validate packaging/linux/io.github.chuwuyo.bragimint.desktop
           rm -rf squashfs-root && chmod +x dist/*.AppImage && dist/*.AppImage --appimage-extract >/dev/null
           test -x squashfs-root/AppRun && test -x squashfs-root/usr/bin/bragimint
+          test -L squashfs-root/.DirIcon && test -f squashfs-root/.DirIcon
+          test -f squashfs-root/io.github.chuwuyo.bragimint.desktop
           timeout 8s xvfb-run -a "$B/bragimint" || test $? -eq 124
 
       - uses: actions/upload-artifact@v4

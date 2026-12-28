@@ -26,6 +26,35 @@ void main() {
         ], allowMalformed: false),
         isNull,
       );
+      expect(
+        KuwoLrcxDecryptor.decodeGb18030(const [
+          0xFF,
+          0xC4,
+          0xE3,
+          0xBA,
+          0xC3,
+        ], allowMalformed: false),
+        isNull,
+      );
+    },
+    skip: Platform.isWindows || Platform.isLinux ? false : 'unsupported OS',
+  );
+
+  test(
+    'decodeGb18030 replaces malformed bytes when allowMalformed is true',
+    () {
+      final replacement = Platform.isLinux ? '\uFFFD' : '?';
+      expect(
+        KuwoLrcxDecryptor.decodeGb18030(const [
+          0xFF,
+          0xC4, 0xE3, 0xBA, 0xC3, // 你好
+        ], allowMalformed: true),
+        '$replacement你好',
+      );
+      expect(
+        KuwoLrcxDecryptor.decodeGb18030(const [0xC4], allowMalformed: true),
+        replacement,
+      );
     },
     skip: Platform.isWindows || Platform.isLinux ? false : 'unsupported OS',
   );

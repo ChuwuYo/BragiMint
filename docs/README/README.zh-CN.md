@@ -76,7 +76,7 @@
 Linux x64 安装包发布在 [rolling nightly 预发布版](https://github.com/ChuwuYo/BragiMint/releases/tag/nightly)：
 
 *   **`.deb`**：`sudo apt install ./BragiMint-linux-x64-nightly.deb`（包内 `Version` 保留 Flutter build number，便于 `apt` 直接升级新构建；推荐安装 `ffmpeg`）
-*   **`.AppImage`**：`chmod +x BragiMint-linux-x64-nightly.AppImage` 后直接运行（需要 `libfuse2`）
+*   **`.AppImage`**：`chmod +x BragiMint-linux-x64-nightly.AppImage` 后直接运行（需要 `libfuse2`，Ubuntu 24.04+ 为 `libfuse2t64`；备选参数：`--appimage-extract-and-run`）
 *   **`.tar.gz`**：解压后运行 `BragiMint/bragimint`
 
 Windows 与 Linux 发行包均**不内置** FFmpeg（仅音频转码功能需要）。Linux 上请通过包管理器安装 `ffmpeg`（如 `sudo apt install ffmpeg`），或将 `ffmpeg` 与 `ffprobe` 放入 FFmpeg 文件夹并在设置中手动指定路径。

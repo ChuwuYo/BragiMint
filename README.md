@@ -76,7 +76,7 @@ Transcoding needs `ffmpeg.exe` and `ffprobe.exe`. If both `ffmpeg.exe` and `ffpr
 Linux x64 packages are published on the [rolling nightly pre-release](https://github.com/ChuwuYo/BragiMint/releases/tag/nightly):
 
 *   **`.deb`**: `sudo apt install ./BragiMint-linux-x64-nightly.deb` (package `Version` retains the Flutter build number so newer builds upgrade cleanly via `apt`; recommends `ffmpeg`)
-*   **`.AppImage`**: `chmod +x BragiMint-linux-x64-nightly.AppImage` and run (requires `libfuse2`)
+*   **`.AppImage`**: `chmod +x BragiMint-linux-x64-nightly.AppImage` and run (requires `libfuse2`, or `libfuse2t64` on Ubuntu 24.04+; fallback: `--appimage-extract-and-run`)
 *   **`.tar.gz`**: extract and run `BragiMint/bragimint`
 
 FFmpeg is **not bundled** on either Windows or Linux, and is only required for transcoding. On Linux, install `ffmpeg` via your package manager (for example `sudo apt install ffmpeg`), or place `ffmpeg` and `ffprobe` in the FFmpeg folder / configure custom paths in Settings.

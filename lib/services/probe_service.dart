@@ -262,6 +262,8 @@ class ProbeService {
   static List<File> _diagnosticLogCandidates(
     String fileName, {
     Directory? fallbackDirectory,
+    Map<String, String>? environment,
+    bool? useLinuxXdg,
   }) {
     final trimmed = fileName.trim();
     if (trimmed.isEmpty ||
@@ -272,35 +274,54 @@ class ProbeService {
         p.basename(trimmed) != trimmed) {
       return const [];
     }
-    final primary = File(
+    final cwdFile = File(
       p.join(Directory.current.path, AppConstants.logsDirectoryName, trimmed),
     );
-    final candidates = <File>[primary];
-    final stateBase = fallbackDirectory == null && Platform.isLinux
-        ? PlatformPaths.xdgDir('XDG_STATE_HOME', '.local/state')
+    final isLinux = useLinuxXdg ?? Platform.isLinux;
+    final stateBase = isLinux
+        ? PlatformPaths.xdgDir(
+            'XDG_STATE_HOME',
+            '.local/state',
+            environment: environment,
+          )
         : null;
-    final fallbackDir =
-        fallbackDirectory ??
-        (stateBase == null
-            ? null
-            : Directory(
-                p.join(
-                  stateBase,
-                  AppConstants.appName,
-                  AppConstants.logsDirectoryName,
-                ),
-              ));
-    if (fallbackDir != null) {
-      final fallback = File(p.join(fallbackDir.path, trimmed));
-      if (!p.equals(primary.path, fallback.path)) {
-        candidates.add(fallback);
+    final xdgDir = stateBase == null
+        ? null
+        : Directory(
+            p.join(
+              stateBase,
+              AppConstants.appName,
+              AppConstants.logsDirectoryName,
+            ),
+          );
+    final candidates = <File>[];
+    void addUnique(File file) {
+      if (!candidates.any((existing) => p.equals(existing.path, file.path))) {
+        candidates.add(file);
+      }
+    }
+
+    if (isLinux) {
+      if (xdgDir != null) {
+        addUnique(File(p.join(xdgDir.path, trimmed)));
+      }
+      addUnique(cwdFile);
+      if (fallbackDirectory != null) {
+        addUnique(File(p.join(fallbackDirectory.path, trimmed)));
+      }
+    } else {
+      addUnique(cwdFile);
+      if (fallbackDirectory != null) {
+        addUnique(File(p.join(fallbackDirectory.path, trimmed)));
       }
     }
     return candidates;
   }
 
-  /// Appends a diagnostic entry under `logs/<fileName>` when [fileName] is a
-  /// plain filename (path separators and `.`/`..` are ignored).
+  /// Appends a diagnostic entry under the platform log directory
+  /// (`$XDG_STATE_HOME/BragiMint/logs/<fileName>` on Linux, `logs/<fileName>`
+  /// otherwise) when [fileName] is a plain filename (path separators and
+  /// `.`/`..` are ignored).
   static void appendDiagnosticLog({
     required String fileName,
     required String stage,
@@ -308,10 +329,14 @@ class ProbeService {
     required String rawOutput,
     required int maxPreviewChars,
     @visibleForTesting Directory? fallbackDirectory,
+    @visibleForTesting Map<String, String>? environment,
+    @visibleForTesting bool? useLinuxXdg,
   }) {
     final candidates = _diagnosticLogCandidates(
       fileName,
       fallbackDirectory: fallbackDirectory,
+      environment: environment,
+      useLinuxXdg: useLinuxXdg,
     );
     if (candidates.isEmpty) return;
     final timestamp = DateTime.now().toIso8601String();
@@ -340,15 +365,19 @@ class ProbeService {
     }
   }
 
-  /// Truncates `logs/<fileName>` when [fileName] is a plain filename and the
-  /// file exists (including fallback entries on Linux).
+  /// Truncates `<logs>/<fileName>` when [fileName] is a plain filename and the
+  /// file exists across primary and fallback log directories.
   static void resetDiagnosticLog(
     String fileName, {
     @visibleForTesting Directory? fallbackDirectory,
+    @visibleForTesting Map<String, String>? environment,
+    @visibleForTesting bool? useLinuxXdg,
   }) {
     for (final logFile in _diagnosticLogCandidates(
       fileName,
       fallbackDirectory: fallbackDirectory,
+      environment: environment,
+      useLinuxXdg: useLinuxXdg,
     )) {
       try {
         if (logFile.existsSync()) {

@@ -31,7 +31,7 @@ Section: sound
 Priority: optional
 Architecture: amd64
 Maintainer: ChuwuYo <noreply@github.com>
-Installed-Size: $(du -sk "$D/opt" | cut -f1)
+Installed-Size: $(du -sk "$D/opt" "$D/usr" | awk '{s+=$1} END {print s}')
 Depends: libgtk-3-0, libblkid1, liblzma5, libfontconfig1, xdg-utils
 Recommends: ffmpeg, xdg-desktop-portal, xdg-desktop-portal-gtk | xdg-desktop-portal-kde | xdg-desktop-portal-gnome, fontconfig, libc-gconv-modules-extra
 Description: Audio metadata, lyrics and transcoding toolbox
@@ -44,9 +44,13 @@ A="$WORK/AppDir"
 mkdir -p "$A/usr/bin"
 cp -a "$BUNDLE/." "$A/usr/bin/"
 cp "$DESKTOP" "$A/$APP_ID.desktop"; cp "$ICON512" "$A/$APP_ID.png"
+ln -s "$APP_ID.png" "$A/.DirIcon"
 printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/bin/bragimint" "$@"\n' > "$A/AppRun"
 chmod +x "$A/AppRun"
+APPIMAGETOOL_VERSION=1.9.1
+APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
 TOOL="$WORK/appimagetool"
-curl -fsSL -o "$TOOL" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+curl -fsSL -o "$TOOL" "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage"
+echo "${APPIMAGETOOL_SHA256}  ${TOOL}" | sha256sum -c -
 chmod +x "$TOOL"
 ARCH=x86_64 "$TOOL" --appimage-extract-and-run "$A" "$OUT/BragiMint-$SUFFIX.AppImage" >/dev/null

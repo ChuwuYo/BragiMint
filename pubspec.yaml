@@ -1,5 +1,5 @@
 name: bragimint
-description: "A Windows desktop audio management tool for batch renaming, tag & cover management, online metadata/lyrics workflows, and audio transcoding"
+description: "A desktop audio management tool for batch renaming, tag & cover management, online metadata/lyrics workflows, and audio transcoding"
 publish_to: 'none'
 
 version: 0.3.3+75

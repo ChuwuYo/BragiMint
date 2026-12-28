@@ -117,7 +117,7 @@ class KuwoLrcxDecryptor {
   static String? decodeGb18030(List<int> bytes, {bool allowMalformed = true}) =>
       Platform.isWindows
       ? decodeWindowsGb18030(bytes, allowMalformed: allowMalformed)
-      : decodeIconvGb18030(bytes);
+      : decodeIconvGb18030(bytes, allowMalformed: allowMalformed);
 
   /// Decodes GB18030/GBK bytes using Windows `MultiByteToWideChar`.
   /// When [allowMalformed] is `false`, passes `MB_ERR_INVALID_CHARS` so

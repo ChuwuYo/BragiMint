@@ -43,6 +43,11 @@ class ErrorMessageMapper {
     _ => formatBinaryError(l10n, errorKind),
   };
 
+  static String formatBinaryMissingHint(AppLocalizations l10n) =>
+      Platform.isWindows
+      ? l10n.transcodeBinaryMissingHintWindows
+      : l10n.transcodeBinaryMissingHintLinux;
+
   static String? formatBinaryErrorKey(AppLocalizations l10n, String? key) =>
       switch (key) {
         null => null,
