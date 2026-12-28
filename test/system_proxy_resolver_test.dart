@@ -159,6 +159,28 @@ HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings
         );
       },
     );
+
+    test('ALL_PROXY alone does not mask Windows registry proxy', () {
+      const output = r'''
+    ProxyEnable    REG_DWORD    0x1
+    ProxyServer    REG_SZ    127.0.0.1:7890
+''';
+      final config = SystemProxyConfig.parseWindowsRegQuery(output);
+      expect(
+        config.findProxy(
+          Uri.parse('https://api.github.com'),
+          environment: const {'ALL_PROXY': 'socks5://127.0.0.1:1080'},
+        ),
+        'PROXY 127.0.0.1:7890',
+      );
+      expect(
+        config.findProxy(
+          Uri.parse('https://api.github.com'),
+          environment: const {'all_proxy': 'socks5://127.0.0.1:1080'},
+        ),
+        'PROXY 127.0.0.1:7890',
+      );
+    });
   });
 
   group('SystemProxyResolver', () {
@@ -219,6 +241,24 @@ HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings
       await resolver.refresh();
       expect(invoked, isFalse);
       expect(resolver.findProxy(Uri.parse('https://github.com')), 'DIRECT');
+    });
+
+    test('falls back to DIRECT when reg query times out', () async {
+      final resolver = SystemProxyResolver(
+        isWindows: true,
+        environment: const {},
+        queryTimeout: const Duration(milliseconds: 20),
+        runProcess: (_, _) async {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          return ProcessResult(0, 0, '''
+    ProxyEnable    REG_DWORD    0x1
+    ProxyServer    REG_SZ    127.0.0.1:7890
+''', '');
+        },
+      );
+
+      await resolver.refresh();
+      expect(resolver.findProxy(Uri.parse('https://api.github.com')), 'DIRECT');
     });
   });
 }

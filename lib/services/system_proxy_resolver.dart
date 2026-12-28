@@ -13,7 +13,9 @@ class SystemProxyConfig {
     required this.enabled,
     this.defaultProxy,
     this.schemeProxies = const {},
-    this.bypassPatterns = const [],
+    this.bypassLocal = false,
+    this.bypassHosts = const {},
+    this.bypassWildcards = const [],
   });
 
   static const SystemProxyConfig direct = SystemProxyConfig(enabled: false);
@@ -21,13 +23,16 @@ class SystemProxyConfig {
   final bool enabled;
   final String? defaultProxy;
   final Map<String, String> schemeProxies;
-  final List<String> bypassPatterns;
+  final bool bypassLocal;
+  final Set<String> bypassHosts;
+  final List<RegExp> bypassWildcards;
 
   /// Resolves the `HttpClient.findProxy` directive for [uri].
   ///
-  /// Explicit proxy environment variables (`HTTPS_PROXY`, `HTTP_PROXY`,
-  /// `ALL_PROXY`, case-insensitive) always take precedence over the Windows
-  /// registry snapshot.
+  /// Explicit proxy environment variables supported by
+  /// [HttpClient.findProxyFromEnvironment] (`HTTPS_PROXY`, `HTTP_PROXY`,
+  /// case-insensitive) always take precedence over the Windows registry
+  /// snapshot.
   String findProxy(Uri uri, {Map<String, String>? environment}) {
     final env = environment ?? Platform.environment;
     if (_hasExplicitProxyEnv(env)) {
@@ -43,21 +48,9 @@ class SystemProxyConfig {
 
   bool _isBypassed(String host) {
     final lowerHost = host.toLowerCase();
-    for (final raw in bypassPatterns) {
-      final pattern = raw.trim().toLowerCase();
-      if (pattern.isEmpty) continue;
-      if (pattern == '<local>') {
-        if (!lowerHost.contains('.')) return true;
-        continue;
-      }
-      if (!pattern.contains('*')) {
-        if (lowerHost == pattern) return true;
-        continue;
-      }
-      final regex = RegExp(
-        '^${pattern.split('*').map(RegExp.escape).join('.*')}\$',
-        caseSensitive: false,
-      );
+    if (bypassLocal && !lowerHost.contains('.')) return true;
+    if (bypassHosts.contains(lowerHost)) return true;
+    for (final regex in bypassWildcards) {
       if (regex.hasMatch(lowerHost)) return true;
     }
     return false;
@@ -69,8 +62,6 @@ class SystemProxyConfig {
       'HTTPS_PROXY',
       'http_proxy',
       'HTTP_PROXY',
-      'all_proxy',
-      'ALL_PROXY',
     ]) {
       final value = env[key];
       if (value != null && value.trim().isNotEmpty) return true;
@@ -136,19 +127,35 @@ class SystemProxyConfig {
       return direct;
     }
 
-    final bypassPatterns = rawOverride == null
-        ? const <String>[]
-        : rawOverride
-              .split(';')
-              .map((entry) => entry.trim())
-              .where((entry) => entry.isNotEmpty)
-              .toList(growable: false);
+    var bypassLocal = false;
+    final bypassHosts = <String>{};
+    final bypassWildcards = <RegExp>[];
+    if (rawOverride != null) {
+      for (final raw in rawOverride.split(';')) {
+        final pattern = raw.trim().toLowerCase();
+        if (pattern.isEmpty) continue;
+        if (pattern == '<local>') {
+          bypassLocal = true;
+        } else if (!pattern.contains('*')) {
+          bypassHosts.add(pattern);
+        } else {
+          bypassWildcards.add(
+            RegExp(
+              '^${pattern.split('*').map(RegExp.escape).join('.*')}\$',
+              caseSensitive: false,
+            ),
+          );
+        }
+      }
+    }
 
     return SystemProxyConfig(
       enabled: true,
       defaultProxy: defaultProxy,
       schemeProxies: Map.unmodifiable(schemeProxies),
-      bypassPatterns: List.unmodifiable(bypassPatterns),
+      bypassLocal: bypassLocal,
+      bypassHosts: Set.unmodifiable(bypassHosts),
+      bypassWildcards: List.unmodifiable(bypassWildcards),
     );
   }
 
@@ -181,9 +188,11 @@ class SystemProxyResolver {
     Future<ProcessResult> Function(String executable, List<String> arguments)?
     runProcess,
     @visibleForTesting Map<String, String>? environment,
+    @visibleForTesting Duration? queryTimeout,
   }) : _isWindows = isWindows,
        _runProcess = runProcess,
-       _environment = environment;
+       _environment = environment,
+       _queryTimeout = queryTimeout ?? AppConstants.windowsProxyQueryTimeout;
 
   final bool? _isWindows;
   final Future<ProcessResult> Function(
@@ -192,6 +201,7 @@ class SystemProxyResolver {
   )?
   _runProcess;
   final Map<String, String>? _environment;
+  final Duration _queryTimeout;
 
   SystemProxyConfig _current = SystemProxyConfig.direct;
 
@@ -209,7 +219,7 @@ class SystemProxyResolver {
       final result = await exec('reg', const [
         'query',
         AppConstants.windowsInternetSettingsRegKey,
-      ]);
+      ]).timeout(_queryTimeout);
       if (result.exitCode != 0) {
         _current = SystemProxyConfig.direct;
         return;
