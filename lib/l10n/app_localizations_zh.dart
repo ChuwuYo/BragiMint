@@ -101,7 +101,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sortByModifiedTime => '按修改时间';
 
   @override
-  String get emptyTitle => '添加音频文件开始整理';
+  String get emptyTitle => '拖入或添加音频文件开始整理';
 
   @override
   String get emptySubtitle => '支持 MP3、FLAC、M4A 等常见音频格式';
@@ -395,7 +395,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get transcodeEmptyTitle => '添加音频文件后即可开始转码';
+  String get transcodeEmptyTitle => '拖入或添加音频文件后即可开始转码';
 
   @override
   String get transcodeEmptySubtitle => '这里会显示探测结果、跳过原因和输出路径';
@@ -657,7 +657,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lyricsStartMatch => '开始匹配';
 
   @override
-  String get lyricsEmptyTitle => '添加音频文件以检查或获取歌词';
+  String get lyricsEmptyTitle => '拖入或添加音频文件以检查或获取歌词';
 
   @override
   String get lyricsEmptySubtitle => '自动识别内嵌及外挂歌词状态，支持批量匹配与单曲手动检索';
@@ -1646,9 +1646,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get spectrogramEmptySubtitle => '导入时仅列出清单，点击单曲后才开始生成频谱图';
-
-  @override
-  String get spectrogramDropHint => '支持将音频文件或文件夹直接拖放到此页面';
 
   @override
   String get spectrogramDropOverlay => '松开以添加音频文件或文件夹';

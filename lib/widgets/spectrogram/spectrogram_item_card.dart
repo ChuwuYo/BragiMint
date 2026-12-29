@@ -44,6 +44,7 @@ class SpectrogramItemCard extends StatefulWidget {
 
 class _SpectrogramItemCardState extends State<SpectrogramItemCard> {
   String? _requestedProbePath;
+  bool _isHovered = false;
 
   @override
   void initState() {
@@ -87,17 +88,27 @@ class _SpectrogramItemCardState extends State<SpectrogramItemCard> {
         vertical: AppConstants.spacingExtraSmall,
       ),
       elevation: 0,
-      color: scheme.surfaceContainerLow,
+      color: _isHovered ? scheme.surfaceContainer : scheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppConstants.borderRadiusMedium),
         side: BorderSide(
           color: isCached
-              ? scheme.primary.withValues(alpha: 0.45)
+              ? scheme.primary.withValues(alpha: _isHovered ? 0.65 : 0.45)
+              : _isHovered
+              ? scheme.primary.withValues(alpha: 0.35)
               : scheme.outlineVariant.withValues(alpha: 0.5),
         ),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppConstants.borderRadiusMedium),
+        hoverColor: Colors.transparent,
+        splashColor: scheme.primary.withValues(alpha: 0.08),
+        highlightColor: scheme.primary.withValues(alpha: 0.05),
+        onHover: (hovered) {
+          if (_isHovered != hovered) {
+            setState(() => _isHovered = hovered);
+          }
+        },
         onTap: () =>
             context.read<SpectrogramProvider>().openTrack(item.filePath),
         child: Padding(
@@ -210,11 +221,6 @@ class _SpectrogramItemCardState extends State<SpectrogramItemCard> {
                 onPressed: () => context.read<SpectrogramProvider>().removeItem(
                   item.filePath,
                 ),
-              ),
-              Icon(
-                Icons.chevron_right,
-                size: AppConstants.iconSizeMedium,
-                color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
               ),
             ],
           ),

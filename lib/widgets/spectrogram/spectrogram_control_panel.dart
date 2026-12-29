@@ -148,27 +148,6 @@ class SpectrogramControlPanel extends StatelessWidget {
               ],
             ],
           ),
-          const SizedBox(height: AppConstants.spacingSmall),
-          Row(
-            children: [
-              Icon(
-                Icons.file_upload_outlined,
-                size: AppConstants.iconSizeSmall,
-                color: scheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: AppConstants.spacingExtraSmall),
-              Expanded(
-                child: Text(
-                  l10n.spectrogramDropHint,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );

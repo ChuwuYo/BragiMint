@@ -101,7 +101,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sortByModifiedTime => 'By modified time';
 
   @override
-  String get emptyTitle => 'Add audio files to get started';
+  String get emptyTitle => 'Drop or add audio files to get started';
 
   @override
   String get emptySubtitle => 'Supports MP3, FLAC, M4A and more';
@@ -402,7 +402,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get transcodeEmptyTitle => 'Add audio files to start transcoding';
+  String get transcodeEmptyTitle =>
+      'Drop or add audio files to start transcoding';
 
   @override
   String get transcodeEmptySubtitle =>
@@ -679,7 +680,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lyricsStartMatch => 'Fetch lyrics';
 
   @override
-  String get lyricsEmptyTitle => 'Add audio files to inspect or fetch lyrics';
+  String get lyricsEmptyTitle =>
+      'Drop or add audio files to inspect or fetch lyrics';
 
   @override
   String get lyricsEmptySubtitle =>
@@ -1713,10 +1715,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get spectrogramEmptySubtitle =>
       'Tracks are analyzed only when you open them';
-
-  @override
-  String get spectrogramDropHint =>
-      'Drag and drop audio files or folders anywhere on this page';
 
   @override
   String get spectrogramDropOverlay => 'Drop audio files or folders to add';

@@ -27,6 +27,12 @@ class AudioProvider extends ChangeNotifier {
     @visibleForTesting Future<String?> Function()? pickDirectory,
     @visibleForTesting
     Future<List<String>> Function(String path)? scanDirectory,
+    @visibleForTesting
+    Future<List<String>> Function(
+      List<String> rawPaths, {
+      List<String>? allowedExtensions,
+    })?
+    expandDroppedPaths,
   }) : _coordinator = coordinator ?? FileTaskCoordinator(),
        _metadataRepository = metadataRepository,
        _ownsMetadataRepository = metadataRepository == null,
@@ -34,7 +40,9 @@ class AudioProvider extends ChangeNotifier {
        _customFfmpegPathResolver = customFfmpegPathResolver,
        _pickFiles = pickFiles ?? FileService.pickFiles,
        _pickDirectory = pickDirectory ?? FileService.pickDirectory,
-       _scanDirectory = scanDirectory ?? FileService.scanDirectory {
+       _scanDirectory = scanDirectory ?? FileService.scanDirectory,
+       _expandDroppedPaths =
+           expandDroppedPaths ?? FileService.expandDroppedAudioPaths {
     _coordinatorListener = FileTaskListener(
       onLyricsChanged: _handleCoordinatorLyricsChanged,
       onFileReplaced: _handleCoordinatorFileReplaced,
@@ -51,6 +59,11 @@ class AudioProvider extends ChangeNotifier {
   final Future<List<String>> Function() _pickFiles;
   final Future<String?> Function() _pickDirectory;
   final Future<List<String>> Function(String path) _scanDirectory;
+  final Future<List<String>> Function(
+    List<String> rawPaths, {
+    List<String>? allowedExtensions,
+  })
+  _expandDroppedPaths;
   final List<(String oldPath, String newPath)> _pendingReplacedFiles = [];
   bool _disposed = false;
   bool _isApplyingOnlineMetadata = false;

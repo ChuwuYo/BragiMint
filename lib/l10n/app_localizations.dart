@@ -281,7 +281,7 @@ abstract class AppLocalizations {
   /// No description provided for @emptyTitle.
   ///
   /// In en, this message translates to:
-  /// **'Add audio files to get started'**
+  /// **'Drop or add audio files to get started'**
   String get emptyTitle;
 
   /// No description provided for @emptySubtitle.
@@ -827,7 +827,7 @@ abstract class AppLocalizations {
   /// No description provided for @transcodeEmptyTitle.
   ///
   /// In en, this message translates to:
-  /// **'Add audio files to start transcoding'**
+  /// **'Drop or add audio files to start transcoding'**
   String get transcodeEmptyTitle;
 
   /// No description provided for @transcodeEmptySubtitle.
@@ -1337,7 +1337,7 @@ abstract class AppLocalizations {
   /// No description provided for @lyricsEmptyTitle.
   ///
   /// In en, this message translates to:
-  /// **'Add audio files to inspect or fetch lyrics'**
+  /// **'Drop or add audio files to inspect or fetch lyrics'**
   String get lyricsEmptyTitle;
 
   /// No description provided for @lyricsEmptySubtitle.
@@ -3127,12 +3127,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tracks are analyzed only when you open them'**
   String get spectrogramEmptySubtitle;
-
-  /// No description provided for @spectrogramDropHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Drag and drop audio files or folders anywhere on this page'**
-  String get spectrogramDropHint;
 
   /// No description provided for @spectrogramDropOverlay.
   ///
