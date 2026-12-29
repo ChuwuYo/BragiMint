@@ -1811,4 +1811,58 @@ void main() {
       );
     });
   });
+
+  test('formatNewFileName sanitizes invalid template characters and dots', () {
+    final slashName = MetadataService.formatNewFileName(
+      artist: 'Artist',
+      title: 'Title',
+      extension: '.flac',
+      pattern: '{artist}/{title}: test?',
+      unknownArtist: 'Unknown Artist',
+      unknownTitle: 'Unknown Title',
+      unknownAlbum: 'Unknown Album',
+      untitledTrack: 'Untitled',
+    );
+    expect(slashName, isNot(contains('/')));
+    expect(slashName, isNot(contains(':')));
+    expect(slashName, isNot(contains('?')));
+    expect(slashName, endsWith('.flac'));
+
+    final dotFallback = MetadataService.formatNewFileName(
+      artist: 'Artist',
+      title: '..',
+      extension: '.flac',
+      pattern: '{title}',
+      unknownArtist: 'Unknown Artist',
+      unknownTitle: 'Unknown Title',
+      unknownAlbum: 'Unknown Album',
+      untitledTrack: 'Untitled',
+    );
+    expect(dotFallback, 'Artist.flac');
+
+    final reservedFallback = MetadataService.formatNewFileName(
+      artist: 'Artist',
+      title: 'CON',
+      extension: '.flac',
+      pattern: '{title}',
+      unknownArtist: 'Unknown Artist',
+      unknownTitle: 'Unknown Title',
+      unknownAlbum: 'Unknown Album',
+      untitledTrack: 'Untitled',
+    );
+    expect(reservedFallback, 'Artist.flac');
+
+    final ctrlSanitized = MetadataService.formatNewFileName(
+      artist: 'Art\nist',
+      title: 'Song\t1',
+      extension: '.flac',
+      pattern: '{artist} - {title}',
+      unknownArtist: 'Unknown Artist',
+      unknownTitle: 'Unknown Title',
+      unknownAlbum: 'Unknown Album',
+      untitledTrack: 'Untitled',
+    );
+    expect(ctrlSanitized, isNot(contains('\n')));
+    expect(ctrlSanitized, isNot(contains('\t')));
+  });
 }

@@ -178,4 +178,27 @@ void main() {
       }
     },
   );
+
+  test(
+    'FileService.scanDirectory finds nested audio files and handles missing roots',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp('bragimint_scan_');
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final subDir = Directory(p.join(tempDir.path, 'sub'));
+      await subDir.create();
+      final mp3 = File(p.join(subDir.path, 'track.mp3'));
+      final txt = File(p.join(subDir.path, 'notes.txt'));
+      await mp3.writeAsBytes(const [1, 2, 3]);
+      await txt.writeAsString('ignore');
+
+      final found = await FileService.scanDirectory(tempDir.path);
+      expect(found, [mp3.path]);
+
+      final missing = await FileService.scanDirectory(
+        p.join(tempDir.path, 'does_not_exist'),
+      );
+      expect(missing, isEmpty);
+    },
+  );
 }
