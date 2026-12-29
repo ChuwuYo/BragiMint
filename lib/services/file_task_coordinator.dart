@@ -93,18 +93,9 @@ class FileTaskCoordinator {
         if (key.isEmpty) continue;
         next.putIfAbsent(key, () => path);
       }
-      if (_sharedPaths.length == next.length) {
-        var identicalOrder = true;
-        final currentIt = _sharedPaths.entries.iterator;
-        final nextIt = next.entries.iterator;
-        while (currentIt.moveNext() && nextIt.moveNext()) {
-          if (currentIt.current.key != nextIt.current.key ||
-              currentIt.current.value != nextIt.current.value) {
-            identicalOrder = false;
-            break;
-          }
-        }
-        if (identicalOrder) return false;
+      if (listEquals(_sharedPaths.keys.toList(), next.keys.toList()) &&
+          listEquals(_sharedPaths.values.toList(), next.values.toList())) {
+        return false;
       }
       _sharedPaths
         ..clear()
@@ -297,4 +288,94 @@ class FileTaskCoordinator {
       );
     }
   }
+}
+
+/// Tracks a workbench's revision and lazy extension-filtered diff against
+/// [FileTaskCoordinator]'s shared path list.
+class SharedFileListCursor {
+  SharedFileListCursor(this._coordinator, {required this.allowedExtensions});
+
+  final FileTaskCoordinator _coordinator;
+  final List<String> allowedExtensions;
+
+  int _syncedRevision = -1;
+  bool _pendingSync = false;
+
+  bool get isInSync => _syncedRevision == _coordinator.sharedListRevision;
+
+  void reset() {
+    _syncedRevision = -1;
+    _pendingSync = false;
+  }
+
+  void markSynced([int? revision]) {
+    _syncedRevision = revision ?? _coordinator.sharedListRevision;
+  }
+
+  void markCleared() {
+    _syncedRevision = _coordinator.sharedListRevision;
+    _pendingSync = false;
+  }
+
+  void markPendingSync() => _pendingSync = true;
+
+  bool consumePendingSync() {
+    if (!_pendingSync) return false;
+    _pendingSync = false;
+    return true;
+  }
+
+  void recordAdded(Iterable<String> paths, {bool replace = false}) {
+    final prevRevision = _coordinator.sharedListRevision;
+    final wasInSync = _syncedRevision == prevRevision;
+    final changed = _coordinator.recordSharedPathsAdded(
+      paths,
+      replace: replace,
+    );
+    if (replace || (wasInSync && changed)) {
+      _syncedRevision = _coordinator.sharedListRevision;
+    }
+  }
+
+  void recordRemoved(String path) {
+    final prevRevision = _coordinator.sharedListRevision;
+    final wasInSync = _syncedRevision == prevRevision;
+    final changed = _coordinator.removeSharedPath(path);
+    if (wasInSync && changed) {
+      _syncedRevision = _coordinator.sharedListRevision;
+    }
+  }
+
+  ({int revision, Set<String> desiredKeys, List<String> missingPaths})?
+  computeDiff(Iterable<String> currentPaths) {
+    if (!_coordinator.shareFileList) return null;
+    final targetRevision = _coordinator.sharedListRevision;
+    if (_syncedRevision == targetRevision) return null;
+
+    final desiredPaths = FileService.filterByExtensions(
+      _coordinator.sharedPaths,
+      allowedExtensions,
+    );
+    final desiredKeys = desiredPaths.map(FileService.canonicalPathKey).toSet();
+    final existingKeys = currentPaths
+        .map(FileService.canonicalPathKey)
+        .where(desiredKeys.contains)
+        .toSet();
+    final missingPaths = <String>[];
+    for (final path in desiredPaths) {
+      final key = FileService.canonicalPathKey(path);
+      if (existingKeys.add(key)) {
+        missingPaths.add(path);
+      }
+    }
+    return (
+      revision: targetRevision,
+      desiredKeys: desiredKeys,
+      missingPaths: missingPaths,
+    );
+  }
+
+  bool needsResyncAfter(int targetRevision) =>
+      _coordinator.shareFileList &&
+      _coordinator.sharedListRevision != targetRevision;
 }

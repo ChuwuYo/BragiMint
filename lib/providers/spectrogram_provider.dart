@@ -143,8 +143,10 @@ class SpectrogramProvider extends ChangeNotifier {
   bool _isRendering = false;
   int _activeImportCount = 0;
   bool _isPickingDialog = false;
-  int _syncedSharedRevision = -1;
-  bool _pendingSharedListSync = false;
+  late final SharedFileListCursor _sharedCursor = SharedFileListCursor(
+    _coordinator,
+    allowedExtensions: AppConstants.supportedSpectrogramExtensions,
+  );
   SpectrogramErrorKind? _renderErrorKind;
   String? _renderErrorDetail;
   SpectrogramCancelToken? _activeCancelToken;
@@ -327,7 +329,7 @@ class SpectrogramProvider extends ChangeNotifier {
     }
 
     if (syncToCoordinator && (addedPaths.isNotEmpty || replace)) {
-      _recordSharedPathsAdded(addedPaths, replace: replace);
+      _sharedCursor.recordAdded(addedPaths, replace: replace);
     }
 
     if (addedPaths.isNotEmpty || replace) {
@@ -609,7 +611,7 @@ class SpectrogramProvider extends ChangeNotifier {
     final index = _indexOfKey(key);
     if (index < 0) return;
     _items.removeAt(index);
-    _recordSharedPathRemoved(filePath);
+    _sharedCursor.recordRemoved(filePath);
     _evictAllForPathKey(key);
     _queuedProbeKeys.remove(key);
     _probeQueue.remove(key);

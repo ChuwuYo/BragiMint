@@ -120,8 +120,10 @@ class LyricsProvider with ChangeNotifier {
   List<LyricTaskItem>? _cachedDisplayItems;
   bool _isBusy = false;
   bool _pendingLocalRescan = false;
-  int _syncedSharedRevision = -1;
-  bool _pendingSharedListSync = false;
+  late final SharedFileListCursor _sharedCursor = SharedFileListCursor(
+    _coordinator,
+    allowedExtensions: AppConstants.supportedAudioExtensions,
+  );
   bool _isCheckingSources = false;
   bool _isCancellableTask = false;
   bool _cancelRequested = false;
@@ -217,8 +219,7 @@ class LyricsProvider with ChangeNotifier {
 
   void _finishBusy() {
     _isBusy = false;
-    final shouldSyncShared = _pendingSharedListSync;
-    _pendingSharedListSync = false;
+    final shouldSyncShared = _sharedCursor.consumePendingSync();
     final shouldRescan = _pendingLocalRescan;
     _pendingLocalRescan = false;
     if (shouldSyncShared && !_disposed) {
@@ -403,58 +404,23 @@ class LyricsProvider with ChangeNotifier {
     }
   }
 
-  void _recordSharedPathsAdded(Iterable<String> paths, {bool replace = false}) {
-    final prevRevision = _coordinator.sharedListRevision;
-    final wasInSync = _syncedSharedRevision == prevRevision;
-    final changed = _coordinator.recordSharedPathsAdded(
-      paths,
-      replace: replace,
-    );
-    if (replace || (wasInSync && changed)) {
-      _syncedSharedRevision = _coordinator.sharedListRevision;
-    }
-  }
-
-  void _recordSharedPathRemoved(String path) {
-    final prevRevision = _coordinator.sharedListRevision;
-    final wasInSync = _syncedSharedRevision == prevRevision;
-    final changed = _coordinator.removeSharedPath(path);
-    if (wasInSync && changed) {
-      _syncedSharedRevision = _coordinator.sharedListRevision;
-    }
-  }
-
   Future<void> syncFromSharedList() async {
     if (_disposed || !_coordinator.shareFileList) return;
     if (_isBusy) {
-      _pendingSharedListSync = true;
+      _sharedCursor.markPendingSync();
       return;
     }
-    final targetRevision = _coordinator.sharedListRevision;
-    if (_syncedSharedRevision == targetRevision) return;
+    final diff = _sharedCursor.computeDiff(_items.map((item) => item.filePath));
+    if (diff == null) return;
 
-    final desiredPaths = FileService.filterByExtensions(
-      _coordinator.sharedPaths,
-      AppConstants.supportedAudioExtensions,
-    );
-    final desiredKeys = desiredPaths.map(_pathKey).toSet();
     final before = _items.length;
     _items.removeWhere(
-      (item) => !desiredKeys.contains(_pathKey(item.filePath)),
+      (item) => !diff.desiredKeys.contains(_pathKey(item.filePath)),
     );
     final removedAny = _items.length != before;
 
-    final existingKeys = _items.map((item) => _pathKey(item.filePath)).toSet();
-    final missingPaths = <String>[];
-    for (final path in desiredPaths) {
-      final key = _pathKey(path);
-      if (existingKeys.add(key)) {
-        missingPaths.add(path);
-      }
-    }
-
-    if (missingPaths.isEmpty) {
-      _syncedSharedRevision = targetRevision;
+    if (diff.missingPaths.isEmpty) {
+      _sharedCursor.markSynced(diff.revision);
       if (removedAny) {
         _rescanGeneration++;
         _safeNotifyListeners();
@@ -468,7 +434,7 @@ class LyricsProvider with ChangeNotifier {
     _safeNotifyListeners();
     try {
       await _ingestPaths(
-        missingPaths,
+        diff.missingPaths,
         replace: false,
         artistSplitDelimiters: _coordinator.artistSplitDelimiters,
         syncToCoordinator: false,
@@ -479,9 +445,8 @@ class LyricsProvider with ChangeNotifier {
       _safeNotifyListeners();
     }
     if (_disposed) return;
-    _syncedSharedRevision = targetRevision;
-    if (_coordinator.shareFileList &&
-        _coordinator.sharedListRevision != targetRevision) {
+    _sharedCursor.markSynced(diff.revision);
+    if (_sharedCursor.needsResyncAfter(diff.revision)) {
       unawaited(syncFromSharedList());
     }
   }
@@ -505,7 +470,7 @@ class LyricsProvider with ChangeNotifier {
       _items.clear();
     }
     if (syncToCoordinator && (uniqueNewPaths.isNotEmpty || replace)) {
-      _recordSharedPathsAdded(uniqueNewPaths, replace: replace);
+      _sharedCursor.recordAdded(uniqueNewPaths, replace: replace);
     }
     if (uniqueNewPaths.isEmpty) {
       _safeNotifyListeners();
@@ -678,7 +643,7 @@ class LyricsProvider with ChangeNotifier {
     final before = _items.length;
     _items.removeWhere((item) => _pathKey(item.filePath) == targetKey);
     if (_items.length != before) {
-      _recordSharedPathRemoved(filePath);
+      _sharedCursor.recordRemoved(filePath);
       _rescanGeneration++;
       _safeNotifyListeners();
     }
@@ -940,8 +905,7 @@ class LyricsProvider with ChangeNotifier {
     if (_disposed || _isBusy) return;
     _rescanGeneration++;
     _items.clear();
-    _syncedSharedRevision = _coordinator.sharedListRevision;
-    _pendingSharedListSync = false;
+    _sharedCursor.markCleared();
     _safeNotifyListeners();
   }
 

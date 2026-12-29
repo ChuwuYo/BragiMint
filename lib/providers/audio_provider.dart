@@ -68,8 +68,10 @@ class AudioProvider extends ChangeNotifier {
   })
   _expandDroppedPaths;
   final List<(String oldPath, String newPath)> _pendingReplacedFiles = [];
-  int _syncedSharedRevision = -1;
-  bool _pendingSharedListSync = false;
+  late final SharedFileListCursor _sharedCursor = SharedFileListCursor(
+    _coordinator,
+    allowedExtensions: AppConstants.supportedAudioExtensions,
+  );
   bool _disposed = false;
   bool _isApplyingOnlineMetadata = false;
   bool _isMutatingMetadata = false;
@@ -123,8 +125,7 @@ class AudioProvider extends ChangeNotifier {
         _applyFileReplaced(oldPath, newPath);
       }
     }
-    if (_pendingSharedListSync) {
-      _pendingSharedListSync = false;
+    if (_sharedCursor.consumePendingSync()) {
       unawaited(syncFromSharedList());
     }
   }
@@ -549,8 +550,7 @@ class AudioProvider extends ChangeNotifier {
   void setShareFileList(bool enabled) {
     if (_coordinator.shareFileList == enabled) return;
     _coordinator.setShareFileList(enabled);
-    _syncedSharedRevision = -1;
-    _pendingSharedListSync = false;
+    _sharedCursor.reset();
     _safeNotifyListeners();
   }
 

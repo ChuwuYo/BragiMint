@@ -1,51 +1,24 @@
 part of 'spectrogram_provider.dart';
 
 extension SpectrogramProviderSync on SpectrogramProvider {
-  void _recordSharedPathsAdded(Iterable<String> paths, {bool replace = false}) {
-    final prevRevision = _coordinator.sharedListRevision;
-    final wasInSync = _syncedSharedRevision == prevRevision;
-    final changed = _coordinator.recordSharedPathsAdded(
-      paths,
-      replace: replace,
-    );
-    if (replace || (wasInSync && changed)) {
-      _syncedSharedRevision = _coordinator.sharedListRevision;
-    }
-  }
-
-  void _recordSharedPathRemoved(String path) {
-    final prevRevision = _coordinator.sharedListRevision;
-    final wasInSync = _syncedSharedRevision == prevRevision;
-    final changed = _coordinator.removeSharedPath(path);
-    if (wasInSync && changed) {
-      _syncedSharedRevision = _coordinator.sharedListRevision;
-    }
-  }
-
   void _flushPendingSharedListSync() {
-    if (_disposed || isBusy || !_pendingSharedListSync) return;
-    _pendingSharedListSync = false;
+    if (_disposed || isBusy || !_sharedCursor.consumePendingSync()) return;
     syncFromSharedList();
   }
 
   void syncFromSharedList() {
     if (_disposed || !_coordinator.shareFileList) return;
     if (isBusy) {
-      _pendingSharedListSync = true;
+      _sharedCursor.markPendingSync();
       return;
     }
-    final targetRevision = _coordinator.sharedListRevision;
-    if (_syncedSharedRevision == targetRevision) return;
+    final diff = _sharedCursor.computeDiff(_items.map((item) => item.filePath));
+    if (diff == null) return;
 
-    final desiredPaths = FileService.filterByExtensions(
-      _coordinator.sharedPaths,
-      AppConstants.supportedSpectrogramExtensions,
-    );
-    final desiredKeys = desiredPaths.map(_pathKey).toSet();
     final removedKeys = <String>[];
     _items.removeWhere((item) {
       final key = _pathKey(item.filePath);
-      final shouldRemove = !desiredKeys.contains(key);
+      final shouldRemove = !diff.desiredKeys.contains(key);
       if (shouldRemove) removedKeys.add(key);
       return shouldRemove;
     });
@@ -69,18 +42,12 @@ extension SpectrogramProviderSync on SpectrogramProvider {
       _isRendering = false;
     }
 
-    final existingKeys = _items.map((item) => _pathKey(item.filePath)).toSet();
-    var addedAny = false;
-    for (final path in desiredPaths) {
-      final key = _pathKey(path);
-      if (existingKeys.add(key)) {
-        _items.add(_buildTrackItem(path));
-        addedAny = true;
-      }
+    for (final path in diff.missingPaths) {
+      _items.add(_buildTrackItem(path));
     }
 
-    _syncedSharedRevision = targetRevision;
-    if (addedAny || removedKeys.isNotEmpty) {
+    _sharedCursor.markSynced(diff.revision);
+    if (diff.missingPaths.isNotEmpty || removedKeys.isNotEmpty) {
       _safeNotifyListeners();
       _pumpProbeQueue();
     }
@@ -89,8 +56,7 @@ extension SpectrogramProviderSync on SpectrogramProvider {
   void _handleCoordinatorSharedListCleared() {
     if (_disposed || isBusy) return;
     _clearItemsLocally();
-    _syncedSharedRevision = _coordinator.sharedListRevision;
-    _pendingSharedListSync = false;
+    _sharedCursor.markCleared();
   }
 
   void _handleCoordinatorFileRenamed(String oldPath, String newPath) {

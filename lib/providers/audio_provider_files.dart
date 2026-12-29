@@ -86,56 +86,23 @@ extension AudioProviderFileOps on AudioProvider {
     await _runProcessing(() => _ingestPaths(paths, replace: replace));
   }
 
-  void _recordSharedPathsAdded(Iterable<String> paths, {bool replace = false}) {
-    final prevRevision = _coordinator.sharedListRevision;
-    final wasInSync = _syncedSharedRevision == prevRevision;
-    final changed = _coordinator.recordSharedPathsAdded(
-      paths,
-      replace: replace,
-    );
-    if (replace || (wasInSync && changed)) {
-      _syncedSharedRevision = _coordinator.sharedListRevision;
-    }
-  }
-
-  void _recordSharedPathRemoved(String path) {
-    final prevRevision = _coordinator.sharedListRevision;
-    final wasInSync = _syncedSharedRevision == prevRevision;
-    final changed = _coordinator.removeSharedPath(path);
-    if (wasInSync && changed) {
-      _syncedSharedRevision = _coordinator.sharedListRevision;
-    }
-  }
-
   Future<void> syncFromSharedList() async {
     if (_disposed || !_coordinator.shareFileList) return;
     if (isBusy) {
-      _pendingSharedListSync = true;
+      _sharedCursor.markPendingSync();
       return;
     }
-    final targetRevision = _coordinator.sharedListRevision;
-    if (_syncedSharedRevision == targetRevision) return;
+    final diff = _sharedCursor.computeDiff(_files.map((file) => file.path));
+    if (diff == null) return;
 
-    final desiredPaths = FileService.filterByExtensions(
-      _coordinator.sharedPaths,
-      AppConstants.supportedAudioExtensions,
-    );
-    final desiredKeys = desiredPaths.map(_pathKey).toSet();
     final before = _files.length;
-    _files.removeWhere((file) => !desiredKeys.contains(_pathKey(file.path)));
+    _files.removeWhere(
+      (file) => !diff.desiredKeys.contains(_pathKey(file.path)),
+    );
     final removedAny = _files.length != before;
 
-    final existingKeys = _files.map((file) => _pathKey(file.path)).toSet();
-    final missingPaths = <String>[];
-    for (final path in desiredPaths) {
-      final key = _pathKey(path);
-      if (existingKeys.add(key)) {
-        missingPaths.add(path);
-      }
-    }
-
-    if (missingPaths.isEmpty) {
-      _syncedSharedRevision = targetRevision;
+    if (diff.missingPaths.isEmpty) {
+      _sharedCursor.markSynced(diff.revision);
       if (removedAny) {
         _updateNewFileNames();
         _safeNotifyListeners();
@@ -144,13 +111,15 @@ extension AudioProviderFileOps on AudioProvider {
     }
 
     await _runProcessing(
-      () =>
-          _ingestPaths(missingPaths, replace: false, syncToCoordinator: false),
+      () => _ingestPaths(
+        diff.missingPaths,
+        replace: false,
+        syncToCoordinator: false,
+      ),
     );
     if (_disposed) return;
-    _syncedSharedRevision = targetRevision;
-    if (_coordinator.shareFileList &&
-        _coordinator.sharedListRevision != targetRevision) {
+    _sharedCursor.markSynced(diff.revision);
+    if (_sharedCursor.needsResyncAfter(diff.revision)) {
       unawaited(syncFromSharedList());
     }
   }
@@ -187,7 +156,7 @@ extension AudioProviderFileOps on AudioProvider {
       _files = [];
     }
     if (syncToCoordinator && (newFiles.isNotEmpty || replace)) {
-      _recordSharedPathsAdded(newFiles.map((f) => f.path), replace: replace);
+      _sharedCursor.recordAdded(newFiles.map((f) => f.path), replace: replace);
     }
     if (newFiles.isEmpty) {
       if (replace) {
@@ -250,7 +219,7 @@ extension AudioProviderFileOps on AudioProvider {
       (f) => identical(f, file) || _pathKey(f.path) == targetKey,
     );
     if (_files.length != before) {
-      _recordSharedPathRemoved(file.path);
+      _sharedCursor.recordRemoved(file.path);
       _updateNewFileNames();
       _safeNotifyListeners();
     }
@@ -269,8 +238,7 @@ extension AudioProviderFileOps on AudioProvider {
   Future<({int renamed, int failed})> renameAll() async {
     if (isBusy) return (renamed: 0, failed: 0);
     return _runProcessing(() async {
-      final wasInSync =
-          _syncedSharedRevision == _coordinator.sharedListRevision;
+      final wasInSync = _sharedCursor.isInSync;
       final filesToRename = _files.where(_isRenameCandidate).toList();
 
       if (filesToRename.isEmpty) {
@@ -348,7 +316,7 @@ extension AudioProviderFileOps on AudioProvider {
         _sortFiles(_sortCriteria);
         _updateNewFileNames();
         if (wasInSync) {
-          _syncedSharedRevision = _coordinator.sharedListRevision;
+          _sharedCursor.markSynced();
         }
       } else {
         _files.removeWhere(
@@ -381,8 +349,7 @@ extension AudioProviderFileOps on AudioProvider {
   void _handleCoordinatorSharedListCleared() {
     if (_disposed || isBusy) return;
     _files = [];
-    _syncedSharedRevision = _coordinator.sharedListRevision;
-    _pendingSharedListSync = false;
+    _sharedCursor.markCleared();
     _safeNotifyListeners();
   }
 
