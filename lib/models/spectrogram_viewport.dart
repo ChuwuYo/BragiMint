@@ -71,9 +71,19 @@ class SpectrogramViewport {
   }
 
   /// Resolves the frequency in Hz at normalized plot Y position (`0` top, `1` bottom).
-  double frequencyAtNormalizedY(double localYFraction, double maxFreqHz) {
+  double? frequencyAtNormalizedY(double localYFraction, double? maxFreqHz) {
+    if (maxFreqHz == null || !maxFreqHz.isFinite || maxFreqHz <= 0) {
+      return null;
+    }
     final globalV = vStart + localYFraction.clamp(0.0, 1.0) * span;
     return ((1.0 - globalV) * maxFreqHz).clamp(0.0, maxFreqHz);
+  }
+
+  /// Resolves the relative vertical fraction (`0` bottom, `1` top) at
+  /// normalized plot Y position (`0` top, `1` bottom).
+  double relativeFrequencyFractionAtNormalizedY(double localYFraction) {
+    final globalV = vStart + localYFraction.clamp(0.0, 1.0) * span;
+    return (1.0 - globalV).clamp(0.0, 1.0);
   }
 
   /// Resolves the time in seconds at normalized plot X position (`0` left, `1` right).
@@ -100,15 +110,16 @@ class SpectrogramViewport {
   int get hashCode => Object.hash(zoom, uStart, vStart);
 }
 
-/// Resolves the displayed upper frequency bound in Hz.
-double resolveSpectrogramMaxFrequencyHz({
+/// Resolves the displayed upper frequency bound in Hz, or `null` when the
+/// track sample rate is unknown and the frequency axis cannot be calibrated.
+double? resolveSpectrogramMaxFrequencyHz({
   required SpectrogramViewOptions options,
   int? sampleRate,
 }) {
+  if (sampleRate == null || sampleRate <= 0) return null;
   final stopHz = options.stopFrequencyHz(sampleRate: sampleRate);
   if (stopHz > 0) return stopHz.toDouble();
-  if (sampleRate != null && sampleRate > 0) return sampleRate / 2.0;
-  return 22050.0;
+  return sampleRate / 2.0;
 }
 
 /// Formats a frequency tick in kHz with decimal precision chosen from [stepHz].
@@ -132,6 +143,11 @@ String formatFrequencyKhz(double hz, {required double stepHz}) {
 String formatHoverFrequencyKhz(double hz) {
   final khz = (hz / 1000.0).clamp(0.0, double.infinity);
   return '${khz.toStringAsFixed(2)} kHz';
+}
+
+/// Formats an uncalibrated hover readout as a percentage of the plot height.
+String formatHoverRelativePercent(double fraction) {
+  return '${(fraction.clamp(0.0, 1.0) * 100).round()}%';
 }
 
 /// Formats a time axis tick as `m:ss`, `m:ss.d`, or `h:mm:ss`.
@@ -181,13 +197,28 @@ double _pickCleanStep(double range, int targetTickCount, List<double> steps) {
   return steps.last;
 }
 
-/// Builds clean kHz-labeled frequency axis ticks for the visible [viewport].
+/// Builds clean kHz-labeled frequency axis ticks for the visible [viewport],
+/// or relative percentage ticks when [maxFreqHz] is unknown.
 List<SpectrogramAxisTick> buildFrequencyTicks({
-  required double maxFreqHz,
+  required double? maxFreqHz,
   required SpectrogramViewport viewport,
   int targetTickCount = 9,
 }) {
-  if (maxFreqHz <= 0) return const [];
+  if (maxFreqHz == null || !maxFreqHz.isFinite || maxFreqHz <= 0) {
+    const fallbackRatios = <double>[0.0, 0.25, 0.5, 0.75, 1.0];
+    return [
+      for (final ratio in fallbackRatios)
+        if ((1.0 - ratio) >= viewport.vStart - 0.001 &&
+            (1.0 - ratio) <= viewport.vEnd + 0.001)
+          SpectrogramAxisTick(
+            fraction: (((1.0 - ratio) - viewport.vStart) / viewport.span).clamp(
+              0.0,
+              1.0,
+            ),
+            label: '${(ratio * 100).round()}%',
+          ),
+    ];
+  }
   final maxHz = (1.0 - viewport.vStart) * maxFreqHz;
   final minHz = (1.0 - viewport.vEnd) * maxFreqHz;
   final visibleRange = maxHz - minHz;

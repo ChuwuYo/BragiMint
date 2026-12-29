@@ -258,7 +258,7 @@ class SpectrogramCanvasPainter extends CustomPainter {
   final ui.Image? image;
   final SpectrogramViewport viewport;
   final SpectrogramColorPalette palette;
-  final double maxFreqHz;
+  final double? maxFreqHz;
   final double? durationSeconds;
   final Offset? hoverPosition;
   final String? exportTitle;
@@ -560,7 +560,11 @@ class SpectrogramCanvasPainter extends CustomPainter {
     final freqHz = viewport.frequencyAtNormalizedY(localV, maxFreqHz);
     final timeSec = viewport.timeAtNormalizedX(localU, durationSeconds);
 
-    final freqLabel = formatHoverFrequencyKhz(freqHz);
+    final freqLabel = freqHz != null
+        ? formatHoverFrequencyKhz(freqHz)
+        : formatHoverRelativePercent(
+            viewport.relativeFrequencyFractionAtNormalizedY(localV),
+          );
     final timeLabel = timeSec == null ? null : formatHoverTime(timeSec);
 
     // Highlighted Y-axis badge
@@ -653,7 +657,7 @@ Future<Uint8List?> renderAnnotatedSpectrogramPng({
   required Uint8List sourcePngBytes,
   required SpectrogramViewport viewport,
   required SpectrogramColorPalette palette,
-  required double maxFreqHz,
+  required double? maxFreqHz,
   double? durationSeconds,
   required String title,
   required String subtitle,

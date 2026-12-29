@@ -48,11 +48,15 @@ extension SpectrogramProviderSync on SpectrogramProvider {
             channels: oldProbe.channels,
             durationSeconds: oldProbe.durationSeconds,
           );
+    _probeTokens.remove(oldKey);
+    _queuedProbeKeys.remove(oldKey);
+    _probeQueue.remove(oldKey);
     _items[index] = current.copyWith(
       filePath: newPath,
       fileName: p.basename(newPath),
       extension: newExt,
       probeInfo: updatedProbe,
+      isProbing: false,
     );
 
     if (oldKey != newKey) {
@@ -102,8 +106,10 @@ extension SpectrogramProviderSync on SpectrogramProvider {
     final oldKey = _pathKey(oldPath);
     final newKey = _pathKey(newPath);
     _evictAllForPathKey(oldKey);
+    _probeTokens.remove(oldKey);
     if (newKey != oldKey) {
       _evictAllForPathKey(newKey);
+      _probeTokens.remove(newKey);
     }
 
     var changed = false;
@@ -124,6 +130,7 @@ extension SpectrogramProviderSync on SpectrogramProvider {
             (item) => item.copyWith(
               probeInfo: null,
               probeFingerprint: null,
+              isProbing: false,
               probeError: null,
             ),
           );
@@ -142,6 +149,7 @@ extension SpectrogramProviderSync on SpectrogramProvider {
           (item) => item.copyWith(
             probeInfo: null,
             probeFingerprint: null,
+            isProbing: false,
             probeError: null,
           ),
         );
@@ -153,6 +161,7 @@ extension SpectrogramProviderSync on SpectrogramProvider {
         (item) => item.copyWith(
           probeInfo: null,
           probeFingerprint: null,
+          isProbing: false,
           probeError: null,
         ),
       );

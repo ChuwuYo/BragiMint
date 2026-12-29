@@ -103,6 +103,32 @@ void main() {
   );
 
   test(
+    'buildFrequencyTicks falls back to relative percentages when maxFreqHz unknown',
+    () {
+      final fullTicks = buildFrequencyTicks(
+        maxFreqHz: null,
+        viewport: const SpectrogramViewport.full(),
+      );
+      expect(fullTicks.map((t) => t.label), [
+        '0%',
+        '25%',
+        '50%',
+        '75%',
+        '100%',
+      ]);
+
+      const zoomed = SpectrogramViewport(zoom: 2.0, uStart: 0.0, vStart: 0.0);
+      final zoomedTicks = buildFrequencyTicks(
+        maxFreqHz: null,
+        viewport: zoomed,
+      );
+      expect(zoomedTicks.map((t) => t.label), ['50%', '75%', '100%']);
+
+      expect(zoomed.frequencyAtNormalizedY(0.5, null), isNull);
+    },
+  );
+
+  test(
     'resolveSpectrogramMaxFrequencyHz respects stop frequency and sampleRate',
     () {
       expect(
@@ -122,6 +148,24 @@ void main() {
           sampleRate: 48000,
         ),
         20000,
+      );
+      expect(
+        resolveSpectrogramMaxFrequencyHz(
+          options: const SpectrogramViewOptions(
+            frequencyRange: SpectrogramFrequencyRange.full,
+          ),
+          sampleRate: null,
+        ),
+        isNull,
+      );
+      expect(
+        resolveSpectrogramMaxFrequencyHz(
+          options: const SpectrogramViewOptions(
+            frequencyRange: SpectrogramFrequencyRange.upTo24k,
+          ),
+          sampleRate: null,
+        ),
+        isNull,
       );
     },
   );
@@ -238,6 +282,22 @@ void main() {
       );
       expect(output, isNotNull);
       expect(SpectrogramService.isValidPng(output!), isTrue);
+
+      final uncalibrated = await tester.runAsync(
+        () => renderAnnotatedSpectrogramPng(
+          sourcePngBytes: samplePngBytes,
+          viewport: const SpectrogramViewport.full(),
+          palette: SpectrogramColorPalette.magma,
+          maxFreqHz: null,
+          durationSeconds: null,
+          title: 'Unknown Rate.flac',
+          subtitle: 'FLAC',
+          width: 320,
+          height: 180,
+        ),
+      );
+      expect(uncalibrated, isNotNull);
+      expect(SpectrogramService.isValidPng(uncalibrated!), isTrue);
     });
 
     testWidgets('throws cleanly on corrupted source bytes', (

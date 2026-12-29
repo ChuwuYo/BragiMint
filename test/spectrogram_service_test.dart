@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/spectrogram_models.dart';
@@ -158,11 +160,17 @@ void main() {
             options: const SpectrogramViewOptions(),
           ),
           throwsA(
-            isA<SpectrogramException>().having(
-              (e) => e.detail?.length,
-              'detail length <= 8192',
-              lessThanOrEqualTo(8 * 1024),
-            ),
+            isA<SpectrogramException>()
+                .having(
+                  (e) => e.kind,
+                  'kind',
+                  SpectrogramErrorKind.processFailed,
+                )
+                .having(
+                  (e) => e.detail?.length,
+                  'detail length <= 8192',
+                  lessThanOrEqualTo(8 * 1024),
+                ),
           ),
         );
       },
@@ -373,4 +381,74 @@ void main() {
       'song_spectrogram.png',
     );
   });
+
+  final hasFfmpeg = _detectFfmpeg();
+  test(
+    'real ffmpeg smoke test renders valid PNG from synthesized WAV',
+    () async {
+      final dir = await Directory.systemTemp.createTemp(
+        'bragimint_spec_smoke_',
+      );
+      try {
+        final wavFile = File('${dir.path}${Platform.pathSeparator}tone.wav');
+        await wavFile.writeAsBytes(_buildSineWaveWavBytes());
+
+        final service = SpectrogramService();
+        final pngBytes = await service.generateSpectrogram(
+          ffmpegExecutablePath: 'ffmpeg',
+          filePath: wavFile.path,
+          options: const SpectrogramViewOptions(),
+          sampleRate: 44100,
+        );
+        expect(SpectrogramService.isValidPng(pngBytes), isTrue);
+        expect(pngBytes.length, greaterThan(100));
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    },
+    skip: hasFfmpeg ? false : 'ffmpeg not available in PATH',
+  );
+}
+
+bool _detectFfmpeg() {
+  try {
+    return Process.runSync('ffmpeg', const ['-version']).exitCode == 0;
+  } on ProcessException {
+    return false;
+  }
+}
+
+Uint8List _buildSineWaveWavBytes({
+  int sampleRate = 44100,
+  int durationMillis = 100,
+}) {
+  final sampleCount = (sampleRate * durationMillis) ~/ 1000;
+  final dataSize = sampleCount * 2;
+  final buffer = ByteData(44 + dataSize);
+  void writeAscii(int offset, String value) {
+    for (var i = 0; i < value.length; i++) {
+      buffer.setUint8(offset + i, value.codeUnitAt(i));
+    }
+  }
+
+  writeAscii(0, 'RIFF');
+  buffer.setUint32(4, 36 + dataSize, Endian.little);
+  writeAscii(8, 'WAVE');
+  writeAscii(12, 'fmt ');
+  buffer.setUint32(16, 16, Endian.little);
+  buffer.setUint16(20, 1, Endian.little);
+  buffer.setUint16(22, 1, Endian.little);
+  buffer.setUint32(24, sampleRate, Endian.little);
+  buffer.setUint32(28, sampleRate * 2, Endian.little);
+  buffer.setUint16(32, 2, Endian.little);
+  buffer.setUint16(34, 16, Endian.little);
+  writeAscii(36, 'data');
+  buffer.setUint32(40, dataSize, Endian.little);
+
+  for (var i = 0; i < sampleCount; i++) {
+    final sample = (math.sin(2 * math.pi * 1000 * i / sampleRate) * 16000)
+        .round();
+    buffer.setInt16(44 + i * 2, sample, Endian.little);
+  }
+  return buffer.buffer.asUint8List();
 }

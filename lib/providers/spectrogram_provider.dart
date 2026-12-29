@@ -124,7 +124,12 @@ class SpectrogramProvider extends ChangeNotifier {
 
   final Queue<String> _probeQueue = Queue<String>();
   final Set<String> _queuedProbeKeys = {};
+  final Map<String, int> _probeTokens = {};
+  int _probeTokenCounter = 0;
   int _activeProbes = 0;
+
+  bool _isProbeStale(String key, int token) =>
+      _disposed || _probeTokens[key] != token;
 
   String? _selectedPathKey;
   SpectrogramColorPalette _colorPalette =
@@ -295,6 +300,7 @@ class SpectrogramProvider extends ChangeNotifier {
       _items.clear();
       _probeQueue.clear();
       _queuedProbeKeys.clear();
+      _probeTokens.clear();
     }
 
     final existingKeys = _items.map((item) => _pathKey(item.filePath)).toSet();
@@ -429,12 +435,15 @@ class SpectrogramProvider extends ChangeNotifier {
       return;
     }
     final filePath = _items[index].filePath;
+    final token = ++_probeTokenCounter;
+    _probeTokens[key] = token;
     _items[index] = _items[index].copyWith(isProbing: true, probeError: null);
     _safeNotifyListeners();
 
+    var committed = false;
     try {
       final fingerprint = await _fileStatResolver(filePath);
-      if (_disposed) return;
+      if (_isProbeStale(key, token)) return;
       if (fingerprint == null) {
         _updateItemByKey(
           key,
@@ -443,10 +452,11 @@ class SpectrogramProvider extends ChangeNotifier {
             probeError: SpectrogramErrorKind.fileNotFound.name,
           ),
         );
+        committed = true;
         return;
       }
       final info = await probeService.probeFile(filePath);
-      if (_disposed) return;
+      if (_isProbeStale(key, token)) return;
       _updateItemByKey(
         key,
         (item) => item.copyWith(
@@ -456,15 +466,22 @@ class SpectrogramProvider extends ChangeNotifier {
           probeError: null,
         ),
       );
+      committed = true;
     } on Object catch (error) {
-      if (_disposed) return;
+      if (_isProbeStale(key, token)) return;
       _updateItemByKey(
         key,
         (item) => item.copyWith(isProbing: false, probeError: error.toString()),
       );
+      committed = true;
     } finally {
+      if (_probeTokens[key] == token) {
+        _probeTokens.remove(key);
+      }
       _activeProbes = (_activeProbes - 1).clamp(0, 100);
-      _safeNotifyListeners();
+      if (committed) {
+        _safeNotifyListeners();
+      }
       _pumpProbeQueue();
     }
   }
@@ -573,6 +590,7 @@ class SpectrogramProvider extends ChangeNotifier {
     _evictAllForPathKey(key);
     _queuedProbeKeys.remove(key);
     _probeQueue.remove(key);
+    _probeTokens.remove(key);
     if (_selectedPathKey == key) {
       _cancelActiveRender();
       _selectedPathKey = null;
@@ -595,6 +613,7 @@ class SpectrogramProvider extends ChangeNotifier {
     _cacheTotalBytes = 0;
     _probeQueue.clear();
     _queuedProbeKeys.clear();
+    _probeTokens.clear();
     _selectedPathKey = null;
     _activeResult = null;
     _renderErrorKind = null;
@@ -629,6 +648,7 @@ class SpectrogramProvider extends ChangeNotifier {
     _disposed = true;
     _coordinator.removeListener(_coordinatorListener);
     _cancelActiveRender();
+    _probeTokens.clear();
     _cache.clear();
     _cacheTotalBytes = 0;
     super.dispose();

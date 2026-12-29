@@ -743,4 +743,166 @@ void main() {
       await openB;
     },
   );
+
+  test('stale _runProbe results are discarded after replace', () async {
+    final coordinator = FileTaskCoordinator();
+    final staleGate = Completer<String>();
+    var calls = 0;
+
+    final provider = SpectrogramProvider(
+      coordinator: coordinator,
+      binaryService: const FakeBinaryService.found(),
+      spectrogramService: _FakeSpectrogramService(),
+      fileStatResolver: (_) async =>
+          const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+      probeRunner: (_, _) {
+        calls++;
+        if (calls == 1) return staleGate.future;
+        return Future.value(
+          'codec_name=flac\nsample_rate=96000\nbits_per_raw_sample=24\nchannels=2\nduration=60.0\n',
+        );
+      },
+    );
+    addTearDown(provider.dispose);
+    await provider.refreshBinaryStatus();
+
+    provider.addFiles(['/music/a.flac']);
+    provider.ensureTrackProbed('/music/a.flac');
+    await Future<void>.delayed(Duration.zero);
+    expect(provider.items.single.isProbing, isTrue);
+
+    coordinator.notifyFileReplaced('/music/a.flac', '/music/a.flac');
+    expect(provider.items.single.isProbing, isFalse);
+
+    staleGate.complete(
+      'codec_name=mp3\nsample_rate=44100\nchannels=2\nduration=10.0\n',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    expect(provider.items.single.probeInfo, isNull);
+    expect(provider.items.single.probeFingerprint, isNull);
+    expect(provider.items.single.isProbing, isFalse);
+  });
+
+  test(
+    'removing track discards its probe without stalling sibling probe',
+    () async {
+      final gateA = Completer<String>();
+      final gateB = Completer<String>();
+      final provider = SpectrogramProvider(
+        binaryService: const FakeBinaryService.found(),
+        spectrogramService: _FakeSpectrogramService(),
+        fileStatResolver: (_) async =>
+            const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+        probeRunner: (_, args) {
+          if (args.last.endsWith('a.flac')) return gateA.future;
+          return gateB.future;
+        },
+      );
+      addTearDown(provider.dispose);
+      await provider.refreshBinaryStatus();
+
+      provider.addFiles(['/music/a.flac', '/music/b.flac']);
+      provider.ensureTrackProbed('/music/a.flac');
+      provider.ensureTrackProbed('/music/b.flac');
+      await Future<void>.delayed(Duration.zero);
+
+      provider.removeItem('/music/a.flac');
+      provider.addFiles(['/music/a.flac']);
+
+      gateA.complete(
+        'codec_name=mp3\nsample_rate=44100\nchannels=2\nduration=10.0\n',
+      );
+      gateB.complete(
+        'codec_name=flac\nsample_rate=96000\nbits_per_raw_sample=24\nchannels=2\nduration=90.0\n',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      final itemA = provider.items.firstWhere((e) => e.fileName == 'a.flac');
+      final itemB = provider.items.firstWhere((e) => e.fileName == 'b.flac');
+      expect(itemA.probeInfo, isNull);
+      expect(itemA.isProbing, isFalse);
+      expect(itemB.probeInfo?.sampleRate, 96000);
+      expect(itemB.isProbing, isFalse);
+    },
+  );
+
+  test(
+    'cacheTotalBytes stays accurate for multi-variant remove, dual replace, and overwrite',
+    () async {
+      final coordinator = FileTaskCoordinator();
+      final bytes1 = Uint8List.fromList([...samplePngBytes, 1]);
+      final bytes2 = Uint8List.fromList([...samplePngBytes, 2, 3]);
+      final bytes3 = Uint8List.fromList([...samplePngBytes, 4, 5, 6]);
+      final bytesOverwrite = Uint8List.fromList([
+        ...samplePngBytes,
+        7,
+        8,
+        9,
+        10,
+      ]);
+      var overwriteMode = false;
+
+      final provider = SpectrogramProvider(
+        coordinator: coordinator,
+        binaryService: const FakeBinaryService.found(),
+        spectrogramService: _FakeSpectrogramService(
+          onGenerate: (path, options, _) async {
+            if (overwriteMode) return bytesOverwrite;
+            if (path.endsWith('a.flac')) {
+              if (options.palette == SpectrogramColorPalette.magma &&
+                  options.frequencyRange == SpectrogramFrequencyRange.full) {
+                return bytes1;
+              }
+              if (options.palette == SpectrogramColorPalette.viridis &&
+                  options.frequencyRange == SpectrogramFrequencyRange.full) {
+                return bytes2;
+              }
+              return bytes3;
+            }
+            return bytes2;
+          },
+        ),
+        fileStatResolver: (_) async =>
+            const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+        probeRunner: (_, _) async =>
+            'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=180.0\n',
+      );
+      addTearDown(provider.dispose);
+      await provider.refreshBinaryStatus();
+
+      provider.addFiles(['/music/a.flac', '/music/b.flac', '/music/c.flac']);
+      await provider.openTrack('/music/a.flac');
+      provider.setColorPalette(SpectrogramColorPalette.viridis);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      provider.setFrequencyRange(SpectrogramFrequencyRange.upTo20k);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await provider.openTrack('/music/b.flac');
+      await provider.openTrack('/music/c.flac');
+      expect(
+        provider.cacheTotalBytes,
+        bytes1.length + bytes2.length + bytes3.length + bytes2.length * 2,
+      );
+
+      // Remove track A with 3 cached option variants.
+      provider.removeItem('/music/a.flac');
+      expect(provider.cacheTotalBytes, bytes2.length * 2);
+
+      // Notify replace when both old and new paths exist in cache.
+      provider.addFiles(['/music/b.flac', '/music/c.flac', '/music/d.flac']);
+      await provider.openTrack('/music/d.flac');
+      final beforeReplace = provider.cacheTotalBytes;
+      coordinator.notifyFileReplaced('/music/b.flac', '/music/c.flac');
+      expect(provider.cacheTotalBytes, beforeReplace - bytes2.length * 2);
+
+      // Overwrite same (pathKey, options) key with different byte length.
+      final beforeOverwrite = provider.cacheTotalBytes;
+      overwriteMode = true;
+      await provider.regenerateCurrent();
+      expect(
+        provider.cacheTotalBytes,
+        beforeOverwrite - bytes2.length + bytesOverwrite.length,
+      );
+    },
+  );
 }

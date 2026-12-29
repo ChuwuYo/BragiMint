@@ -22,7 +22,7 @@ typedef SpectrogramPngAnnotator =
       required Uint8List sourcePngBytes,
       required SpectrogramViewport viewport,
       required SpectrogramColorPalette palette,
-      required double maxFreqHz,
+      required double? maxFreqHz,
       double? durationSeconds,
       required String title,
       required String subtitle,
@@ -72,7 +72,7 @@ class _SpectrogramDetailViewState extends State<SpectrogramDetailView> {
     ),
   );
 
-  ({double maxFreqHz, double? durationSeconds}) _resolveMetrics(
+  ({double? maxFreqHz, double? durationSeconds}) _resolveMetrics(
     SpectrogramTrackItem track,
     SpectrogramResult result,
   ) {

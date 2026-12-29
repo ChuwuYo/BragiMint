@@ -31,7 +31,7 @@ class SpectrogramCanvas extends StatefulWidget {
   final SpectrogramViewport viewport;
   final ValueChanged<SpectrogramViewport> onViewportChanged;
   final SpectrogramColorPalette palette;
-  final double maxFreqHz;
+  final double? maxFreqHz;
   final double? durationSeconds;
   final VoidCallback? onRequestFocus;
   final String? semanticLabel;
@@ -253,7 +253,13 @@ class _SpectrogramCanvasState extends State<SpectrogramCanvas> {
               localU,
               widget.durationSeconds,
             );
-            freqLabel = formatHoverFrequencyKhz(freqHz);
+            freqLabel = freqHz != null
+                ? formatHoverFrequencyKhz(freqHz)
+                : formatHoverRelativePercent(
+                    widget.viewport.relativeFrequencyFractionAtNormalizedY(
+                      localV,
+                    ),
+                  );
             timeLabel = timeSec == null ? null : formatHoverTime(timeSec);
             alignLeft =
                 hover.dx > plotRect.right - 180 && hover.dy < plotRect.top + 64;

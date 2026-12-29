@@ -674,6 +674,89 @@ void main() {
       expect(currentPainter().image, isNull);
     },
   );
+
+  testWidgets('offstage list disables TickerMode and ExcludeFocus in detail', (
+    WidgetTester tester,
+  ) async {
+    final provider = SpectrogramProvider(
+      binaryService: const FakeBinaryService.found(),
+      spectrogramService: _TestSpectrogramService(),
+      fileStatResolver: (_) async =>
+          const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+      probeRunner: (_, _) async =>
+          'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=120.0\n',
+    );
+    final nav = NavigationController();
+    addTearDown(provider.dispose);
+    addTearDown(nav.dispose);
+
+    provider.addFiles(['/music/a.flac']);
+    await tester.pumpWidget(wrapPage(provider, nav));
+    await tester.pumpAndSettle();
+
+    final listTickerFinder = find.descendant(
+      of: find.byType(Offstage, skipOffstage: false),
+      matching: find.byType(TickerMode, skipOffstage: false),
+      skipOffstage: false,
+    );
+    final listExcludeFocusFinder = find.descendant(
+      of: find.byType(Offstage, skipOffstage: false),
+      matching: find.byType(ExcludeFocus, skipOffstage: false),
+      skipOffstage: false,
+    );
+
+    expect(tester.widget<TickerMode>(listTickerFinder.first).enabled, isTrue);
+    expect(
+      tester.widget<ExcludeFocus>(listExcludeFocusFinder.first).excluding,
+      isFalse,
+    );
+
+    await provider.openTrack('/music/a.flac');
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<TickerMode>(listTickerFinder.first).enabled, isFalse);
+    expect(
+      tester.widget<ExcludeFocus>(listExcludeFocusFinder.first).excluding,
+      isTrue,
+    );
+  });
+
+  testWidgets(
+    'SpectrogramCanvas hover readout shows percent when uncalibrated',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 500,
+              height: 300,
+              child: SpectrogramCanvas(
+                pngBytes: samplePngBytes,
+                viewport: const SpectrogramViewport.full(),
+                onViewportChanged: (_) {},
+                palette: SpectrogramColorPalette.magma,
+                maxFreqHz: null,
+                durationSeconds: null,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final plotRect = SpectrogramCanvasPainter.computePlotRect(
+        const Size(500, 300),
+      );
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer(location: plotRect.center);
+      await gesture.moveTo(plotRect.center);
+      await tester.pump();
+
+      expect(find.text('50%'), findsOneWidget);
+      expect(find.textContaining('kHz'), findsNothing);
+    },
+  );
 }
 
 class _CompleterSpectrogramService extends SpectrogramService {

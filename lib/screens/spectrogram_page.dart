@@ -89,30 +89,36 @@ class _SpectrogramPageState extends State<SpectrogramPage> {
         children: [
           Offstage(
             offstage: isDetailMode,
-            child: Consumer<SpectrogramProvider>(
-              builder: (context, provider, _) {
-                final items = provider.items;
-                return ListPageScaffold(
-                  scrollController: _listScrollController,
-                  listState: provider.listState,
-                  controlPanel: const SpectrogramControlPanel(),
-                  empty: ListStateMessage(
-                    icon: Icons.area_chart_outlined,
-                    iconSize: AppConstants.iconSizeHuge,
-                    title: l10n.spectrogramEmptyTitle,
-                    subtitle: l10n.spectrogramEmptySubtitle,
-                  ),
-                  noMatch: ListStateMessage(
-                    icon: Icons.filter_alt_off_outlined,
-                    iconSize: AppConstants.iconSizeExtraLarge,
-                    title: l10n.noMatchTitle,
-                    subtitle: l10n.noMatchSubtitle,
-                  ),
-                  itemCount: items.length,
-                  itemBuilder: (context, index) =>
-                      SpectrogramItemCard(item: items[index]),
-                );
-              },
+            child: TickerMode(
+              enabled: !isDetailMode,
+              child: ExcludeFocus(
+                excluding: isDetailMode,
+                child: Consumer<SpectrogramProvider>(
+                  builder: (context, provider, _) {
+                    final items = provider.items;
+                    return ListPageScaffold(
+                      scrollController: _listScrollController,
+                      listState: provider.listState,
+                      controlPanel: const SpectrogramControlPanel(),
+                      empty: ListStateMessage(
+                        icon: Icons.area_chart_outlined,
+                        iconSize: AppConstants.iconSizeHuge,
+                        title: l10n.spectrogramEmptyTitle,
+                        subtitle: l10n.spectrogramEmptySubtitle,
+                      ),
+                      noMatch: ListStateMessage(
+                        icon: Icons.filter_alt_off_outlined,
+                        iconSize: AppConstants.iconSizeExtraLarge,
+                        title: l10n.noMatchTitle,
+                        subtitle: l10n.noMatchSubtitle,
+                      ),
+                      itemCount: items.length,
+                      itemBuilder: (context, index) =>
+                          SpectrogramItemCard(item: items[index]),
+                    );
+                  },
+                ),
+              ),
             ),
           ),
           if (isDetailMode)

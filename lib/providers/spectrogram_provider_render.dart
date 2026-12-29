@@ -43,12 +43,14 @@ extension SpectrogramProviderRender on SpectrogramProvider {
     if (!hasProbeMismatch && !hasCachedMismatch) return;
 
     _evictAllForPathKey(key);
+    _probeTokens.remove(key);
     _activeResult = null;
     _updateItemByKey(
       key,
       (item) => item.copyWith(
         probeInfo: null,
         probeFingerprint: null,
+        isProbing: false,
         probeError: null,
       ),
     );
@@ -94,6 +96,7 @@ extension SpectrogramProviderRender on SpectrogramProvider {
     try {
       final probed = await _probeService!.probeFile(trackPath);
       if (_isRenderStale(generation, cancelToken)) return null;
+      _probeTokens.remove(key);
       _updateItemByKey(
         key,
         (item) => item.copyWith(
