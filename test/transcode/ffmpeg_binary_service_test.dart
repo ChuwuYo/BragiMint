@@ -134,6 +134,32 @@ void main() {
         ProcessSignal.sigkill,
       ]);
     });
+
+    test('bypasses probe cache even when file size and mtime match', () async {
+      FfmpegBinaryService.clearProbeCache();
+      final cached = await service.probeBinary(
+        fakeFfmpeg.path,
+        expectedTool: 'ffmpeg',
+        useCache: true,
+        startProcess: (_, _) async => FakeProcess(
+          exitCode: 0,
+          stdoutBytes: utf8.encode('ffmpeg version 7.1.0\n'),
+        ),
+      );
+      expect(cached.isValid, isTrue);
+
+      var called = false;
+      final ok = await service.validateBinary(
+        fakeFfmpeg.path,
+        expectedTool: 'ffmpeg',
+        startProcess: (_, _) async {
+          called = true;
+          return FakeProcess(exitCode: 1);
+        },
+      );
+      expect(called, isTrue);
+      expect(ok, isFalse);
+    });
   });
 
   group('system PATH lookup and shared timeout helper', () {

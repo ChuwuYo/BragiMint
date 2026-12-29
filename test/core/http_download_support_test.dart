@@ -604,4 +604,48 @@ void main() {
       expect(File(target).readAsBytesSync(), payload);
     },
   );
+
+  test(
+    'aborts timed-out AbortableRequest before retrying next attempt',
+    () async {
+      var attempts = 0;
+      var firstAborted = false;
+      final payload = utf8.encode('ok-after-timeout');
+      final client = _FakeHttpClient((req) async {
+        attempts++;
+        if (attempts == 1) {
+          expect(req, isA<http.AbortableRequest>());
+          final abortable = req as http.AbortableRequest;
+          unawaited(
+            abortable.abortTrigger!.then((_) {
+              firstAborted = true;
+            }),
+          );
+          await abortable.abortTrigger;
+          throw http.RequestAbortedException(req.url);
+        }
+        return http.StreamedResponse(
+          Stream.value(payload),
+          200,
+          contentLength: payload.length,
+        );
+      });
+
+      final target = p.join(tempDir.path, 'abort_retry.zip');
+      await HttpDownloadSupport.downloadToFile(
+        client: client,
+        uri: Uri.parse('https://github.com/abort-retry.zip'),
+        targetPath: target,
+        maxBytes: 1024,
+        timeout: const Duration(seconds: 5),
+        connectTimeout: const Duration(milliseconds: 30),
+        maxRetries: 2,
+        isTrustedUri: (_) => true,
+        delay: (_) async {},
+      );
+      expect(attempts, 2);
+      expect(firstAborted, isTrue);
+      expect(File(target).readAsBytesSync(), payload);
+    },
+  );
 }

@@ -114,6 +114,7 @@ class SpectrogramProvider extends ChangeNotifier {
   String? _lastSyncedFfprobePath;
   FfmpegBinaryErrorKind? _lastSyncedBinaryErrorKind;
   String? _lastSyncedBinaryErrorPath;
+  bool _lastFfmpegBusy = false;
 
   final List<SpectrogramTrackItem> _items = [];
   final LinkedHashMap<_SpectrogramCacheKey, SpectrogramResult> _cache =
@@ -236,13 +237,23 @@ class SpectrogramProvider extends ChangeNotifier {
     final nextFfprobePath = paths?.ffprobePath;
     final nextErrorKind = _ffmpegProvider.binaryErrorKind;
     final nextErrorPath = _ffmpegProvider.binaryErrorPath;
+    final nextFfmpegBusy = _ffmpegProvider.hasActiveBinaryOperation;
 
-    final changed =
+    final pathsChanged =
         nextFfmpegPath != _lastSyncedFfmpegPath ||
         nextFfprobePath != _lastSyncedFfprobePath ||
         nextErrorKind != _lastSyncedBinaryErrorKind ||
         nextErrorPath != _lastSyncedBinaryErrorPath;
-    if (!changed) return;
+    final busyChanged = nextFfmpegBusy != _lastFfmpegBusy;
+    if (!pathsChanged && !busyChanged) return;
+
+    _lastFfmpegBusy = nextFfmpegBusy;
+    if (!pathsChanged) {
+      if (notify && !nextFfmpegBusy && _probeService != null) {
+        _pumpProbeQueue();
+      }
+      return;
+    }
 
     _lastSyncedFfmpegPath = nextFfmpegPath;
     _lastSyncedFfprobePath = nextFfprobePath;
@@ -405,7 +416,12 @@ class SpectrogramProvider extends ChangeNotifier {
   }
 
   void _pumpProbeQueue() {
-    if (_disposed || _isRendering || _probeService == null) return;
+    if (_disposed ||
+        _isRendering ||
+        _probeService == null ||
+        _ffmpegProvider.hasActiveBinaryOperation) {
+      return;
+    }
     while (_activeProbes < AppConstants.spectrogramProbeConcurrency &&
         _probeQueue.isNotEmpty) {
       final key = _probeQueue.removeFirst();

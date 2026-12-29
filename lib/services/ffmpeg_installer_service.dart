@@ -420,6 +420,7 @@ class FfmpegInstallerService {
     bool preferChinaMirror = false,
     void Function(FfmpegInstallStage stage)? onStage,
     void Function(int receivedBytes, int totalBytes)? onProgress,
+    void Function()? onCommitting,
   }) async {
     if (!_isWindows) {
       throw const FfmpegInstallException(
@@ -524,6 +525,11 @@ class FfmpegInstallerService {
           'Refusing to replace symbolic link',
         );
       }
+
+      if (cancelToken?.isCancelled == true) {
+        throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
+      }
+      onCommitting?.call();
 
       await FileService.replaceFileAtomically(
         extracted.stagedFfmpeg,
@@ -798,6 +804,53 @@ class FfmpegInstallerService {
     }
   }
 
+  Future<String> _downloadArchive({
+    required Uri uri,
+    required String archivePath,
+    required String expectedSha256,
+    required bool retryInitialConnection,
+    int expectedSize = 0,
+    CancelToken? cancelToken,
+    void Function(FfmpegInstallStage stage)? onStage,
+    void Function(int receivedBytes, int totalBytes)? onProgress,
+  }) async {
+    if (cancelToken?.isCancelled == true) {
+      throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
+    }
+    onStage?.call(FfmpegInstallStage.downloading);
+    try {
+      await HttpDownloadSupport.downloadToFile(
+        client: _client,
+        uri: uri,
+        targetPath: archivePath,
+        maxBytes: AppConstants.ffmpegDownloadMaxBytes,
+        timeout: AppConstants.ffmpegDownloadTimeout,
+        isTrustedUri: isTrustedDownloadUri,
+        headers: const {'User-Agent': AppConstants.appUserAgent},
+        maxRedirects: AppConstants.httpMaxRedirects,
+        expectedSize: expectedSize,
+        expectedSha256: expectedSha256,
+        connectTimeout:
+            _downloadConnectTimeoutOverride ??
+            AppConstants.httpDownloadConnectTimeout,
+        idleTimeout:
+            _downloadIdleTimeoutOverride ??
+            AppConstants.httpDownloadIdleTimeout,
+        maxRetries:
+            _downloadMaxRetriesOverride ?? AppConstants.httpDownloadMaxRetries,
+        retryInitialConnection: retryInitialConnection,
+        clock: _clock,
+        cancelToken: cancelToken,
+        onProgress: onProgress,
+        onVerifying: () => onStage?.call(FfmpegInstallStage.verifyingChecksum),
+        delay: _retryDelayOverride,
+      );
+    } on DownloadException catch (e) {
+      throw _downloadErrorToInstallException(e);
+    }
+    return archivePath;
+  }
+
   Future<String> _downloadFromNpmMirror({
     required String archivePath,
     CancelToken? cancelToken,
@@ -850,42 +903,16 @@ class FfmpegInstallerService {
       );
     }
 
-    if (cancelToken?.isCancelled == true) {
-      throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
-    }
-
-    onStage?.call(FfmpegInstallStage.downloading);
-    try {
-      await HttpDownloadSupport.downloadToFile(
-        client: _client,
-        uri: asset.downloadUrl,
-        targetPath: archivePath,
-        maxBytes: AppConstants.ffmpegDownloadMaxBytes,
-        timeout: AppConstants.ffmpegDownloadTimeout,
-        isTrustedUri: isTrustedDownloadUri,
-        headers: const {'User-Agent': AppConstants.appUserAgent},
-        maxRedirects: AppConstants.httpMaxRedirects,
-        expectedSize: asset.size ?? 0,
-        expectedSha256: expectedSha256,
-        connectTimeout:
-            _downloadConnectTimeoutOverride ??
-            AppConstants.httpDownloadConnectTimeout,
-        idleTimeout:
-            _downloadIdleTimeoutOverride ??
-            AppConstants.httpDownloadIdleTimeout,
-        maxRetries:
-            _downloadMaxRetriesOverride ?? AppConstants.httpDownloadMaxRetries,
-        retryInitialConnection: retryInitialConnection,
-        clock: _clock,
-        cancelToken: cancelToken,
-        onProgress: onProgress,
-        onVerifying: () => onStage?.call(FfmpegInstallStage.verifyingChecksum),
-        delay: _retryDelayOverride,
-      );
-    } on DownloadException catch (e) {
-      throw _downloadErrorToInstallException(e);
-    }
-    return archivePath;
+    return _downloadArchive(
+      uri: asset.downloadUrl,
+      archivePath: archivePath,
+      expectedSize: asset.size ?? 0,
+      expectedSha256: expectedSha256,
+      retryInitialConnection: retryInitialConnection,
+      cancelToken: cancelToken,
+      onStage: onStage,
+      onProgress: onProgress,
+    );
   }
 
   Future<String> _downloadFromGyan({
@@ -916,41 +943,15 @@ class FfmpegInstallerService {
       );
     }
 
-    if (cancelToken?.isCancelled == true) {
-      throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
-    }
-
-    onStage?.call(FfmpegInstallStage.downloading);
-    try {
-      await HttpDownloadSupport.downloadToFile(
-        client: _client,
-        uri: downloadUri,
-        targetPath: archivePath,
-        maxBytes: AppConstants.ffmpegDownloadMaxBytes,
-        timeout: AppConstants.ffmpegDownloadTimeout,
-        isTrustedUri: isTrustedDownloadUri,
-        headers: const {'User-Agent': AppConstants.appUserAgent},
-        maxRedirects: AppConstants.httpMaxRedirects,
-        expectedSha256: expectedSha256,
-        connectTimeout:
-            _downloadConnectTimeoutOverride ??
-            AppConstants.httpDownloadConnectTimeout,
-        idleTimeout:
-            _downloadIdleTimeoutOverride ??
-            AppConstants.httpDownloadIdleTimeout,
-        maxRetries:
-            _downloadMaxRetriesOverride ?? AppConstants.httpDownloadMaxRetries,
-        retryInitialConnection: retryInitialConnection,
-        clock: _clock,
-        cancelToken: cancelToken,
-        onProgress: onProgress,
-        onVerifying: () => onStage?.call(FfmpegInstallStage.verifyingChecksum),
-        delay: _retryDelayOverride,
-      );
-    } on DownloadException catch (e) {
-      throw _downloadErrorToInstallException(e);
-    }
-    return archivePath;
+    return _downloadArchive(
+      uri: downloadUri,
+      archivePath: archivePath,
+      expectedSha256: expectedSha256,
+      retryInitialConnection: retryInitialConnection,
+      cancelToken: cancelToken,
+      onStage: onStage,
+      onProgress: onProgress,
+    );
   }
 
   Future<String> _downloadFromGitHubRelease({
@@ -997,42 +998,16 @@ class FfmpegInstallerService {
       );
     }
 
-    if (cancelToken?.isCancelled == true) {
-      throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
-    }
-
-    onStage?.call(FfmpegInstallStage.downloading);
-    try {
-      await HttpDownloadSupport.downloadToFile(
-        client: _client,
-        uri: asset.downloadUrl,
-        targetPath: archivePath,
-        maxBytes: AppConstants.ffmpegDownloadMaxBytes,
-        timeout: AppConstants.ffmpegDownloadTimeout,
-        isTrustedUri: isTrustedDownloadUri,
-        headers: const {'User-Agent': AppConstants.appUserAgent},
-        maxRedirects: AppConstants.httpMaxRedirects,
-        expectedSize: asset.size,
-        expectedSha256: asset.sha256,
-        connectTimeout:
-            _downloadConnectTimeoutOverride ??
-            AppConstants.httpDownloadConnectTimeout,
-        idleTimeout:
-            _downloadIdleTimeoutOverride ??
-            AppConstants.httpDownloadIdleTimeout,
-        maxRetries:
-            _downloadMaxRetriesOverride ?? AppConstants.httpDownloadMaxRetries,
-        retryInitialConnection: retryInitialConnection,
-        clock: _clock,
-        cancelToken: cancelToken,
-        onProgress: onProgress,
-        onVerifying: () => onStage?.call(FfmpegInstallStage.verifyingChecksum),
-        delay: _retryDelayOverride,
-      );
-    } on DownloadException catch (e) {
-      throw _downloadErrorToInstallException(e);
-    }
-    return archivePath;
+    return _downloadArchive(
+      uri: asset.downloadUrl,
+      archivePath: archivePath,
+      expectedSize: asset.size,
+      expectedSha256: asset.sha256!,
+      retryInitialConnection: retryInitialConnection,
+      cancelToken: cancelToken,
+      onStage: onStage,
+      onProgress: onProgress,
+    );
   }
 
   Future<TimedProcessResult> _runTar(
@@ -1057,6 +1032,8 @@ class FfmpegInstallerService {
       );
     } on ProcessCancelledException {
       throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
+    } on TimeoutException {
+      throw const FfmpegInstallException(FfmpegInstallErrorKind.timeout);
     }
   }
 

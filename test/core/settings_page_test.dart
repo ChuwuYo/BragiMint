@@ -637,6 +637,48 @@ void main() {
   );
 
   testWidgets(
+    'CategoryTabBar updates scroll arrows when viewport shrinks via ScrollMetricsNotification',
+    (tester) async {
+      final items = List.generate(
+        4,
+        (index) => CategoryTabItem<int>(
+          value: index,
+          icon: Icons.tune,
+          label: 'Tab $index',
+        ),
+      );
+      final widthNotifier = ValueNotifier<double>(800);
+      addTearDown(widthNotifier.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ValueListenableBuilder<double>(
+              valueListenable: widthNotifier,
+              builder: (_, width, _) => SizedBox(
+                width: width,
+                child: CategoryTabBar<int>(
+                  items: items,
+                  selectedValue: 0,
+                  onChanged: (_) {},
+                  scrollLeftTooltip: 'Left',
+                  scrollRightTooltip: 'Right',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.chevron_right), findsNothing);
+
+      widthNotifier.value = 260;
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.chevron_right), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'FfmpegSettings distinguishes app tools folder from per-row containing folder and button labels',
     (tester) async {
       final openedPaths = <String>[];
@@ -988,6 +1030,7 @@ class _ControllableTestInstallerService extends FfmpegInstallerService {
     bool preferChinaMirror = false,
     void Function(FfmpegInstallStage stage)? onStage,
     void Function(int receivedBytes, int totalBytes)? onProgress,
+    void Function()? onCommitting,
   }) {
     onPreferChinaMirror?.call(preferChinaMirror);
     return onInstall(cancelToken, onStage, onProgress);

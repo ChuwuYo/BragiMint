@@ -56,6 +56,7 @@ class _FakeInstallerService extends FfmpegInstallerService {
     required this.onInstall,
     this.linuxCommand,
     this.onCopy,
+    this.onCommittingCallback,
   });
 
   final Future<FfmpegBinaryPaths> Function(
@@ -66,6 +67,7 @@ class _FakeInstallerService extends FfmpegInstallerService {
   onInstall;
   final String? linuxCommand;
   final Future<bool> Function(String text)? onCopy;
+  final void Function(void Function()? onCommitting)? onCommittingCallback;
 
   @override
   bool get supportsOneClickInstall => true;
@@ -83,7 +85,11 @@ class _FakeInstallerService extends FfmpegInstallerService {
     bool preferChinaMirror = false,
     void Function(FfmpegInstallStage stage)? onStage,
     void Function(int receivedBytes, int totalBytes)? onProgress,
-  }) => onInstall(cancelToken, onStage, onProgress);
+    void Function()? onCommitting,
+  }) {
+    onCommittingCallback?.call(onCommitting);
+    return onInstall(cancelToken, onStage, onProgress);
+  }
 }
 
 class _SequencedBinaryService extends FfmpegBinaryService {
@@ -947,6 +953,11 @@ void main() {
             installCalls++;
             onStage?.call(FfmpegInstallStage.downloading);
             await installGate.future;
+            if (cancelToken?.isCancelled == true) {
+              throw const FfmpegInstallException(
+                FfmpegInstallErrorKind.cancelled,
+              );
+            }
             return const FfmpegBinaryPaths(
               ffmpegPath: 'bundled_ffmpeg',
               ffprobePath: 'bundled_ffprobe',
@@ -1021,6 +1032,76 @@ void main() {
       refreshGate.complete();
       await modeSwitch;
       expect(await ensureFuture, 'system_ffmpeg');
+    },
+  );
+
+  test(
+    'rejects cancel once commit starts, reconciles committed installs, and tracks external busy transitions',
+    () async {
+      final commitGate = Completer<void>();
+      var resolveCount = 0;
+      var externalBusy = false;
+
+      final installer = _FakeInstallerService(
+        onCommittingCallback: (onCommitting) => onCommitting?.call(),
+        onInstall: (token, onStage, onProgress) async {
+          onStage?.call(FfmpegInstallStage.validating);
+          await commitGate.future;
+          return const FfmpegBinaryPaths(
+            ffmpegPath: 'installed_ffmpeg',
+            ffprobePath: 'installed_ffprobe',
+            ffmpegSource: FfmpegBinarySource.bundled,
+            ffprobeSource: FfmpegBinarySource.bundled,
+          );
+        },
+      );
+      final provider = FfmpegBinaryProvider(
+        binaryService: _SequencedBinaryService(() async {
+          resolveCount++;
+          return const FfmpegBinaryResolution.found(
+            FfmpegBinaryPaths(
+              ffmpegPath: 'installed_ffmpeg',
+              ffprobePath: 'installed_ffprobe',
+              ffmpegSource: FfmpegBinarySource.bundled,
+              ffprobeSource: FfmpegBinarySource.bundled,
+            ),
+          );
+        }),
+        installerService: installer,
+        hasActiveTasks: () => externalBusy,
+        autoRefresh: false,
+      );
+      addTearDown(provider.dispose);
+
+      var notifications = 0;
+      provider.addListener(() => notifications++);
+
+      externalBusy = true;
+      provider.notifyExternalTasksChanged();
+      expect(provider.isLocked, isTrue);
+      expect(notifications, 1);
+
+      provider.notifyExternalTasksChanged();
+      expect(notifications, 1);
+
+      externalBusy = false;
+      provider.notifyExternalTasksChanged();
+      expect(provider.isLocked, isFalse);
+      expect(notifications, 2);
+
+      final installFuture = provider.startOneClickInstall();
+      await Future<void>.delayed(Duration.zero);
+      expect(provider.hasActiveBinaryOperation, isTrue);
+      expect(provider.cancelInstall(), isFalse);
+
+      final ensureFuture = provider.ensureFfmpegPath();
+      commitGate.complete();
+      await installFuture;
+
+      expect(provider.installState, FfmpegInstallState.installed);
+      expect(provider.hasActiveBinaryOperation, isFalse);
+      expect(resolveCount, 1);
+      expect(await ensureFuture, 'installed_ffmpeg');
     },
   );
 }

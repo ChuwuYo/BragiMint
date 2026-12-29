@@ -12,7 +12,7 @@ extension TranscodeProviderExecution on TranscodeProvider {
   }
 
   Future<TranscodeBatchSummary> startTranscoding() async {
-    if (_isBusy || _disposed) {
+    if (_isBusy || _disposed || _ffmpegProvider.hasActiveBinaryOperation) {
       return const TranscodeBatchSummary(succeeded: 0, failed: 0);
     }
 

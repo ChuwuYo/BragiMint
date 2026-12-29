@@ -61,47 +61,16 @@ class FfmpegSettings extends StatelessWidget {
       BragiMintSnackBar.showFloating(context, message: message);
     }
 
-    Future<void> handleOpenDownloadPage() async {
-      final ok = await readProvider.openBinaryDownloadPage();
+    Future<void> runBooleanAction(
+      Future<bool> Function() action, {
+      required String successMessage,
+      required String failureMessage,
+    }) async {
+      final ok = await action();
       if (!context.mounted) return;
       BragiMintSnackBar.showFloating(
         context,
-        message: ok
-            ? l10n.ffmpegOpenDownloadPageSuccess
-            : l10n.ffmpegOpenDownloadPageFailed,
-      );
-    }
-
-    Future<void> handleOpenBinaryFolder() async {
-      final ok = await readProvider.openBinaryFolder();
-      if (!context.mounted) return;
-      BragiMintSnackBar.showFloating(
-        context,
-        message: ok
-            ? l10n.ffmpegOpenBinaryFolderSuccess
-            : l10n.ffmpegOpenBinaryFolderFailed,
-      );
-    }
-
-    Future<void> handleOpenContainingFolder(String binaryPath) async {
-      final ok = await readProvider.openBinaryContainingFolder(binaryPath);
-      if (!context.mounted) return;
-      BragiMintSnackBar.showFloating(
-        context,
-        message: ok
-            ? l10n.ffmpegOpenContainingFolderSuccess
-            : l10n.ffmpegOpenContainingFolderFailed,
-      );
-    }
-
-    Future<void> handleRemoveBundled() async {
-      final ok = await readProvider.removeBundledBinaries();
-      if (!context.mounted) return;
-      BragiMintSnackBar.showFloating(
-        context,
-        message: ok
-            ? l10n.ffmpegRemoveBundledSuccess
-            : l10n.ffmpegRemoveBundledFailed,
+        message: ok ? successMessage : failureMessage,
       );
     }
 
@@ -195,7 +164,13 @@ class FfmpegSettings extends StatelessWidget {
                 ),
                 onPressed: controlsLocked
                     ? null
-                    : () => handleOpenContainingFolder(effectivePath),
+                    : () => runBooleanAction(
+                        () => readProvider.openBinaryContainingFolder(
+                          effectivePath,
+                        ),
+                        successMessage: l10n.ffmpegOpenContainingFolderSuccess,
+                        failureMessage: l10n.ffmpegOpenContainingFolderFailed,
+                      ),
               ),
             ],
           ],
@@ -350,18 +325,36 @@ class FfmpegSettings extends StatelessWidget {
               label: Text(l10n.ffmpegRefreshBinary),
             ),
             OutlinedButton.icon(
-              onPressed: controlsLocked ? null : handleOpenDownloadPage,
+              onPressed: controlsLocked
+                  ? null
+                  : () => runBooleanAction(
+                      readProvider.openBinaryDownloadPage,
+                      successMessage: l10n.ffmpegOpenDownloadPageSuccess,
+                      failureMessage: l10n.ffmpegOpenDownloadPageFailed,
+                    ),
               icon: const Icon(Icons.open_in_new),
               label: Text(l10n.ffmpegOpenDownloadPage),
             ),
             OutlinedButton.icon(
-              onPressed: controlsLocked ? null : handleOpenBinaryFolder,
+              onPressed: controlsLocked
+                  ? null
+                  : () => runBooleanAction(
+                      readProvider.openBinaryFolder,
+                      successMessage: l10n.ffmpegOpenBinaryFolderSuccess,
+                      failureMessage: l10n.ffmpegOpenBinaryFolderFailed,
+                    ),
               icon: const Icon(Icons.folder_outlined),
               label: Text(l10n.ffmpegOpenBinaryFolder),
             ),
             if (provider.hasBundledBinary)
               TextButton.icon(
-                onPressed: controlsLocked ? null : handleRemoveBundled,
+                onPressed: controlsLocked
+                    ? null
+                    : () => runBooleanAction(
+                        readProvider.removeBundledBinaries,
+                        successMessage: l10n.ffmpegRemoveBundledSuccess,
+                        failureMessage: l10n.ffmpegRemoveBundledFailed,
+                      ),
                 icon: const Icon(Icons.delete_outline),
                 label: Text(l10n.ffmpegRemoveBundledButton),
               ),

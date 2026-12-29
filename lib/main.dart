@@ -75,7 +75,7 @@ void main() async {
         transcodeProvider.isBusy ||
         lyricsProvider.isBusy ||
         spectrogramProvider.isBusy ||
-        ffmpegProvider.isInstalling,
+        ffmpegProvider.hasActiveBinaryOperation,
   );
 
   final settings = await configsStore.load();
@@ -276,10 +276,14 @@ void main() async {
   localeController.addListener(scheduleSave);
   themeController.addListener(handleThemeChanged);
   audioProvider.addListener(scheduleSave);
+  audioProvider.addListener(ffmpegProvider.notifyExternalTasksChanged);
   transcodeProvider.addListener(scheduleSave);
+  transcodeProvider.addListener(ffmpegProvider.notifyExternalTasksChanged);
   ffmpegProvider.addListener(handleFfmpegChanged);
   lyricsProvider.addListener(scheduleSave);
+  lyricsProvider.addListener(ffmpegProvider.notifyExternalTasksChanged);
   spectrogramProvider.addListener(handleSpectrogramChanged);
+  spectrogramProvider.addListener(ffmpegProvider.notifyExternalTasksChanged);
   navigationController.addListener(scheduleSave);
   updateProvider.addListener(handleUpdateChanged);
 

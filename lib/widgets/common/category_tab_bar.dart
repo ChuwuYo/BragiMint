@@ -41,6 +41,9 @@ class CategoryTabBar<T> extends StatefulWidget {
 
 class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
   static const double _scrollEpsilon = 0.5;
+  static const LinearGradient _opaqueMaskGradient = LinearGradient(
+    colors: [Colors.white, Colors.white],
+  );
   static const ValueKey<String> _leftArrowKey = ValueKey('scroll-left');
   static const ValueKey<String> _rightArrowKey = ValueKey('scroll-right');
   static const ValueKey<String> _leftEmptyKey = ValueKey('scroll-left-empty');
@@ -53,6 +56,12 @@ class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
   bool _postFrameUpdateScheduled = false;
   bool _pendingRevealSelected = false;
   double? _pendingScrollTarget;
+  int _scrollAnimationToken = 0;
+
+  void _clearPendingScrollTarget() {
+    _scrollAnimationToken++;
+    _pendingScrollTarget = null;
+  }
 
   @override
   void initState() {
@@ -101,7 +110,7 @@ class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
     final itemContext = _itemKeys[widget.selectedValue]?.currentContext;
     if (itemContext == null || !mounted) return;
 
-    _pendingScrollTarget = null;
+    _clearPendingScrollTarget();
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     Scrollable.ensureVisible(
       itemContext,
@@ -154,7 +163,7 @@ class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
         currentPosition.maxScrollExtent,
       );
       if ((target - currentPosition.pixels).abs() > _scrollEpsilon) {
-        _pendingScrollTarget = null;
+        _clearPendingScrollTarget();
         _scrollController.jumpTo(target);
       }
     });
@@ -181,28 +190,37 @@ class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
       target = position.minScrollExtent;
     }
 
+    if (_pendingScrollTarget != null &&
+        (_pendingScrollTarget! - target).abs() <= _scrollEpsilon) {
+      return;
+    }
+
     if ((target - position.pixels).abs() <= _scrollEpsilon) {
-      _pendingScrollTarget = null;
+      final hadPendingAnimation = _pendingScrollTarget != null;
+      _clearPendingScrollTarget();
+      if (hadPendingAnimation) {
+        _scrollController.jumpTo(target);
+      }
       return;
     }
 
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     if (disableAnimations) {
-      _pendingScrollTarget = null;
+      _clearPendingScrollTarget();
       _scrollController.jumpTo(target);
       return;
     }
 
     _pendingScrollTarget = target;
-    final requestedTarget = target;
+    final token = ++_scrollAnimationToken;
     _scrollController
         .animateTo(
-          requestedTarget,
+          target,
           duration: AppConstants.settingsTabTransitionDuration,
           curve: Curves.easeOutCubic,
         )
         .whenComplete(() {
-          if (_pendingScrollTarget == requestedTarget) {
+          if (_scrollAnimationToken == token) {
             _pendingScrollTarget = null;
           }
         });
@@ -265,13 +283,13 @@ class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
   Widget _buildScrollView(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
-    return NotificationListener<ScrollNotification>(
+    return NotificationListener<Notification>(
       onNotification: (notification) {
         if (notification is ScrollMetricsNotification) {
           _schedulePostFrameUpdate();
         } else if (notification is ScrollStartNotification &&
             notification.dragDetails != null) {
-          _pendingScrollTarget = null;
+          _clearPendingScrollTarget();
         }
         return false;
       },
@@ -305,16 +323,12 @@ class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
           blendMode: BlendMode.dstIn,
           shaderCallback: (bounds) {
             if (bounds.width <= 0 || !_scrollController.hasClients) {
-              return const LinearGradient(
-                colors: [Colors.white, Colors.white],
-              ).createShader(bounds);
+              return _opaqueMaskGradient.createShader(bounds);
             }
             final position = _scrollController.position;
             if (!position.hasContentDimensions ||
                 position.maxScrollExtent <= _scrollEpsilon) {
-              return const LinearGradient(
-                colors: [Colors.white, Colors.white],
-              ).createShader(bounds);
+              return _opaqueMaskGradient.createShader(bounds);
             }
 
             final ramp = math.min(
@@ -333,9 +347,7 @@ class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
                 );
 
             if (leftProgress <= 0 && rightProgress <= 0) {
-              return const LinearGradient(
-                colors: [Colors.white, Colors.white],
-              ).createShader(bounds);
+              return _opaqueMaskGradient.createShader(bounds);
             }
 
             final leftSolid =

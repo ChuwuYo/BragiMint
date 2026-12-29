@@ -522,6 +522,7 @@ class FfmpegBinaryService {
       path,
       expectedTool: expectedTool,
       includeCapabilities: false,
+      bypassCache: true,
       timeout: timeout,
       startProcess: startProcess,
     );
@@ -863,9 +864,16 @@ class FfmpegBinaryService {
     final override = _candidateDirectoriesOverride;
     if (override != null) return override;
     final exeDir = PlatformPaths.executableDir();
-    final currentDir = Directory.current.path;
+    String? currentDir;
+    try {
+      currentDir = Directory.current.path;
+    } on FileSystemException {
+      currentDir = null;
+    }
     final platformDir = platformDirectoryName();
-    final dirs = [
+    final userWritable = _userWritableBinaryFolderPath();
+    return [
+      ?userWritable,
       exeDir,
       p.join(
         exeDir,
@@ -873,17 +881,13 @@ class FfmpegBinaryService {
         AppConstants.bundledFfmpegDirectory,
         platformDir,
       ),
-      p.join(
-        currentDir,
-        AppConstants.bundledToolsDirectory,
-        AppConstants.bundledFfmpegDirectory,
-        platformDir,
-      ),
+      if (currentDir != null)
+        p.join(
+          currentDir,
+          AppConstants.bundledToolsDirectory,
+          AppConstants.bundledFfmpegDirectory,
+          platformDir,
+        ),
     ];
-    final userWritable = _userWritableBinaryFolderPath();
-    if (userWritable != null) {
-      dirs.add(userWritable);
-    }
-    return dirs;
   }
 }

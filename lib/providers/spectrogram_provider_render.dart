@@ -141,6 +141,10 @@ extension SpectrogramProviderRender on SpectrogramProvider {
     _safeNotifyListeners();
 
     try {
+      if (_ffmpegProvider.hasActiveBinaryOperation) {
+        await _ffmpegProvider.waitForBinaryMutation();
+        if (_isRenderStale(generation, cancelToken)) return;
+      }
       if (binaryPaths == null) {
         await refreshBinaryStatus();
         if (_isRenderStale(generation, cancelToken)) return;

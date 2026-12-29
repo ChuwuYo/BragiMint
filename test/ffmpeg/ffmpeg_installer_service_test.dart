@@ -1192,5 +1192,57 @@ void main() {
         expect(File(p.join(tempDir.path, 'ffprobe.exe')).existsSync(), isFalse);
       },
     );
+
+    test('tar timeout falls back to the next download source', () async {
+      final payload = utf8.encode('ok-archive');
+      final sha = sha256.convert(payload).toString();
+      var listAttempts = 0;
+
+      final client = _FakeHttpClient((req) async {
+        if (req.url.host == 'api.github.com') {
+          return http.StreamedResponse(
+            Stream.value(utf8.encode(releaseJsonFor(sha, payload.length))),
+            200,
+          );
+        }
+        if (req.url.path.endsWith('.sha256')) {
+          return http.StreamedResponse(
+            Stream.value(utf8.encode('$sha  ffmpeg.zip\n')),
+            200,
+          );
+        }
+        return http.StreamedResponse(
+          Stream.value(payload),
+          200,
+          contentLength: payload.length,
+        );
+      });
+
+      final service = FfmpegInstallerService(
+        client: client,
+        isWindowsOverride: true,
+        targetDirectoryOverride: tempDir.path,
+        tarExecutableOverride: 'tar.exe',
+        enableFallbackOverride: true,
+        retryDelayOverride: (_) async {},
+        startProcess: (exe, args) async {
+          if (args.contains('-tf')) {
+            listAttempts++;
+            if (listAttempts == 1) {
+              throw TimeoutException('tar -tf hung');
+            }
+          }
+          return fakeTarAndValidate(exe, args);
+        },
+      );
+      addTearDown(service.dispose);
+
+      final installed = await service.installWindowsBuild(
+        preferChinaMirror: false,
+      );
+      expect(listAttempts, 2);
+      expect(File(installed.ffmpegPath).existsSync(), isTrue);
+      expect(File(installed.ffprobePath).existsSync(), isTrue);
+    });
   });
 }

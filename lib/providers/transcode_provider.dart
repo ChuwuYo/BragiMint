@@ -68,6 +68,7 @@ class TranscodeProvider extends ChangeNotifier {
   String? _lastSyncedFfprobePath;
   FfmpegBinaryErrorKind? _lastSyncedBinaryErrorKind;
   String? _lastSyncedBinaryErrorPath;
+  bool _lastFfmpegBusy = false;
 
   final List<TranscodeItem> _items = [];
   bool _isBusy = false;
@@ -209,7 +210,8 @@ class TranscodeProvider extends ChangeNotifier {
       !_isBusy &&
       runnableCount > 0 &&
       binaryPaths != null &&
-      !isOutputDirectoryMissing;
+      !isOutputDirectoryMissing &&
+      !_ffmpegProvider.hasActiveBinaryOperation;
 
   bool get isOutputDirectoryMissing =>
       _outputMode == TranscodeOutputMode.outputDirectory &&
@@ -266,13 +268,21 @@ class TranscodeProvider extends ChangeNotifier {
     final nextFfprobePath = paths?.ffprobePath;
     final nextErrorKind = _ffmpegProvider.binaryErrorKind;
     final nextErrorPath = _ffmpegProvider.binaryErrorPath;
+    final nextFfmpegBusy = _ffmpegProvider.hasActiveBinaryOperation;
 
-    final changed =
+    final pathsChanged =
         nextFfmpegPath != _lastSyncedFfmpegPath ||
         nextFfprobePath != _lastSyncedFfprobePath ||
         nextErrorKind != _lastSyncedBinaryErrorKind ||
         nextErrorPath != _lastSyncedBinaryErrorPath;
-    if (!changed) return;
+    final busyChanged = nextFfmpegBusy != _lastFfmpegBusy;
+    if (!pathsChanged && !busyChanged) return;
+
+    _lastFfmpegBusy = nextFfmpegBusy;
+    if (!pathsChanged) {
+      if (notify) _safeNotifyListeners();
+      return;
+    }
 
     _lastSyncedFfmpegPath = nextFfmpegPath;
     _lastSyncedFfprobePath = nextFfprobePath;

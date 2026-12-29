@@ -188,9 +188,15 @@ abstract final class HttpSourceSupport {
       if (sendRemaining <= Duration.zero) {
         return const BoundedStreamRejected(BoundedFetchFailure.timeout);
       }
-      final request = http.Request('GET', currentUri)
-        ..followRedirects = false
-        ..headers.addAll(headers);
+      final abortCompleter = Completer<void>();
+      final request =
+          http.AbortableRequest(
+              'GET',
+              currentUri,
+              abortTrigger: abortCompleter.future,
+            )
+            ..followRedirects = false
+            ..headers.addAll(headers);
       final sendFuture = client.send(request);
       final http.StreamedResponse response;
       try {
@@ -201,6 +207,9 @@ abstract final class HttpSourceSupport {
           isCancelled: isCancelled,
         );
       } on _SendCancelledException {
+        if (!abortCompleter.isCompleted) {
+          abortCompleter.complete();
+        }
         unawaited(
           sendFuture.then(
             (lateResponse) => cancelStream(lateResponse.stream),
@@ -209,6 +218,9 @@ abstract final class HttpSourceSupport {
         );
         return const BoundedStreamRejected(BoundedFetchFailure.cancelled);
       } on TimeoutException {
+        if (!abortCompleter.isCompleted) {
+          abortCompleter.complete();
+        }
         unawaited(
           sendFuture.then(
             (lateResponse) => cancelStream(lateResponse.stream),
