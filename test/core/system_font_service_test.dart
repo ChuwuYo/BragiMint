@@ -1,0 +1,205 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bragimint/constants.dart';
+import 'package:bragimint/providers/theme_provider.dart';
+import 'package:bragimint/services/system_font_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/process_fakes.dart';
+
+class _FakeFontService extends SystemFontService {
+  _FakeFontService(this.results);
+
+  final List<List<String>> results;
+  int calls = 0;
+
+  @override
+  Future<List<String>> loadFamilies() async => results[calls++];
+}
+
+void main() {
+  group('SystemFontService.parseFamilies', () {
+    test('trims, drops blanks/vertical fonts/BOM, dedupes and sorts', () {
+      final fonts = SystemFontService.parseFamilies(
+        '\uFEFFSegoe UI\r\n  Arial \r\n\r\n@微软雅黑\r\n微软雅黑\r\narial\r\n',
+      );
+      expect(fonts, ['Arial', 'Segoe UI', '微软雅黑']);
+    });
+
+    test('unescapes fontconfig names and splits only unescaped commas', () {
+      final fonts = SystemFontService.parseFamilies(
+        r'D\-DIN,Foo\, Bar'
+        '\n'
+        r'Slash\\Font,Trail\\,Next'
+        '\n',
+        splitCommas: true,
+      );
+      expect(fonts, ['D-DIN', 'Foo, Bar', 'Next', r'Slash\Font', r'Trail\']);
+
+      // Windows output is not fontconfig-escaped and must be left verbatim.
+      final windowsFonts = SystemFontService.parseFamilies(
+        r'D\-DIN,Foo'
+        '\n'
+        r'Slash\\Font'
+        '\n',
+      );
+      expect(windowsFonts, [r'D\-DIN,Foo', r'Slash\\Font']);
+    });
+
+    test('filter is case-insensitive and ignores surrounding spaces', () {
+      const fonts = ['Arial', 'Segoe UI', '微软雅黑'];
+      expect(SystemFontService.filter(fonts, ' SEGOE '), ['Segoe UI']);
+      expect(SystemFontService.filter(fonts, '雅黑'), ['微软雅黑']);
+      expect(SystemFontService.filter(fonts, ''), fonts);
+    });
+  });
+
+  group('ThemeController font family', () {
+    test('normalizes blank and built-in names to default (null)', () {
+      final controller = ThemeController();
+      controller.setFontFamily('  Arial ');
+      expect(controller.fontFamily, 'Arial');
+      expect(controller.effectiveFontFamily, 'Arial');
+
+      controller.setFontFamily('   ');
+      expect(controller.fontFamily, isNull);
+      expect(controller.effectiveFontFamily, AppConstants.defaultFontFamily);
+
+      controller.setFontFamily(AppConstants.defaultFontFamily);
+      expect(controller.fontFamily, isNull);
+    });
+
+    test('caches loaded fonts but retries after an empty result', () async {
+      final service = _FakeFontService([
+        const [],
+        const ['Arial'],
+      ]);
+      final controller = ThemeController(fontService: service);
+
+      expect(await controller.loadSystemFonts(), isEmpty);
+      expect(await controller.loadSystemFonts(), ['Arial']);
+      expect(await controller.loadSystemFonts(), ['Arial']);
+      expect(service.calls, 2);
+    });
+  });
+
+  group('SystemFontService.loadFamilies process handling', () {
+    test('uses fc-list and splits aliases on Linux', () async {
+      final stdoutController = StreamController<List<int>>();
+      final exitCompleter = Completer<int>();
+      String? executable;
+      List<String>? arguments;
+      final service = SystemFontService(
+        isLinux: true,
+        timeout: const Duration(milliseconds: 200),
+        processStarter: (exe, args) async {
+          executable = exe;
+          arguments = args;
+          return FakeProcess(
+            stdoutStream: stdoutController.stream,
+            exitCodeCompleter: exitCompleter,
+          );
+        },
+      );
+
+      final future = service.loadFamilies();
+      stdoutController.add(utf8.encode('Noto Sans CJK SC,思源黑体\nDejaVu Sans\n'));
+      await stdoutController.close();
+      exitCompleter.complete(0);
+
+      expect(await future, ['DejaVu Sans', 'Noto Sans CJK SC', '思源黑体']);
+      expect(executable, 'fc-list');
+      expect(arguments, [':', 'family']);
+    });
+
+    test('parses sorted unique families on zero exit code', () async {
+      final stdoutController = StreamController<List<int>>();
+      final exitCompleter = Completer<int>();
+      final fakeProcess = FakeProcess(
+        stdoutStream: stdoutController.stream,
+        exitCodeCompleter: exitCompleter,
+      );
+      final service = SystemFontService(
+        timeout: const Duration(milliseconds: 200),
+        processStarter: (_, _) async => fakeProcess,
+      );
+
+      final future = service.loadFamilies();
+      stdoutController.add(utf8.encode('Segoe UI\n微软雅黑\nArial\n'));
+      await stdoutController.close();
+      exitCompleter.complete(0);
+
+      expect(await future, ['Arial', 'Segoe UI', '微软雅黑']);
+      expect(fakeProcess.killed, isFalse);
+    });
+
+    test(
+      'returns empty cleanly when exit code is non-zero with malformed bytes',
+      () async {
+        final stdoutController = StreamController<List<int>>();
+        final exitCompleter = Completer<int>();
+        final fakeProcess = FakeProcess(
+          stdoutStream: stdoutController.stream,
+          exitCodeCompleter: exitCompleter,
+        );
+        final service = SystemFontService(
+          timeout: const Duration(milliseconds: 200),
+          processStarter: (_, _) async => fakeProcess,
+        );
+
+        final future = service.loadFamilies();
+        // Deliberate invalid UTF-8 bytes from localized OEM error output.
+        stdoutController.add(const [0xff, 0xfe, 0x80]);
+        exitCompleter.complete(1);
+        await stdoutController.close();
+
+        expect(await future, isEmpty);
+      },
+    );
+
+    test(
+      'kills process cleanly on timeout even when stdout produces truncated UTF-8 later',
+      () async {
+        final stdoutController = StreamController<List<int>>();
+        final exitCompleter = Completer<int>();
+        final fakeProcess = FakeProcess(
+          stdoutStream: stdoutController.stream,
+          exitCodeCompleter: exitCompleter,
+        );
+        final service = SystemFontService(
+          timeout: const Duration(milliseconds: 30),
+          processStarter: (_, _) async => fakeProcess,
+        );
+
+        final result = await service.loadFamilies();
+        expect(result, isEmpty);
+        expect(fakeProcess.killed, isTrue);
+
+        // Emit truncated UTF-8 and close after timeout cleanup to confirm no
+        // unhandled async stream error escapes from the cancelled subscription.
+        stdoutController.add(const [0xe5, 0xbe]);
+        await stdoutController.close();
+        exitCompleter.complete(-1);
+        await pumpEventQueue();
+      },
+    );
+
+    test('escalates to SIGKILL when hung process ignores SIGTERM', () async {
+      final hungProcess = FakeProcess(hang: true);
+      final service = SystemFontService(
+        timeout: const Duration(milliseconds: 20),
+        killGracePeriod: const Duration(milliseconds: 20),
+        processStarter: (_, _) async => hungProcess,
+      );
+
+      final result = await service.loadFamilies();
+      expect(result, isEmpty);
+      expect(hungProcess.killSignals, [
+        ProcessSignal.sigterm,
+        ProcessSignal.sigkill,
+      ]);
+    });
+  });
+}

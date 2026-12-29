@@ -1,0 +1,581 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:provider/provider.dart';
+
+import 'package:bragimint/constants.dart';
+import 'package:bragimint/l10n/app_localizations.dart';
+import 'package:bragimint/l10n/app_localizations_en.dart';
+import 'package:bragimint/l10n/app_localizations_zh.dart';
+import 'package:bragimint/providers/audio_provider.dart';
+import 'package:bragimint/providers/locale_provider.dart';
+import 'package:bragimint/providers/lyrics_provider.dart';
+import 'package:bragimint/providers/navigation_provider.dart';
+import 'package:bragimint/providers/spectrogram_provider.dart';
+import 'package:bragimint/providers/theme_provider.dart';
+import 'package:bragimint/providers/transcode_provider.dart';
+import 'package:bragimint/providers/update_provider.dart';
+import 'package:bragimint/services/error_message_mapper.dart';
+import 'package:bragimint/widgets/common/app_dropdown_menu.dart';
+import 'package:bragimint/widgets/common/bragimint_snack_bar.dart';
+import 'package:bragimint/widgets/common/left_sidebar.dart';
+import 'package:bragimint/widgets/common/list_state.dart';
+import 'package:bragimint/widgets/common/number_setting_field.dart';
+import 'package:bragimint/widgets/common/smart_menu_anchor.dart';
+
+import '../support/process_fakes.dart';
+
+Widget _wrapApp(
+  Widget child, {
+  Locale locale = const Locale('en'),
+  TextScaler? textScaler,
+}) {
+  Widget app = MaterialApp(
+    locale: locale,
+    localizationsDelegates: const [
+      AppLocalizations.delegate,
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ],
+    supportedLocales: const [Locale('en'), Locale('zh')],
+    home: Scaffold(body: child),
+  );
+  if (textScaler != null) {
+    app = MediaQuery(
+      data: MediaQueryData(size: const Size(800, 600), textScaler: textScaler),
+      child: app,
+    );
+  }
+  return app;
+}
+
+void main() {
+  tearDown(BragiMintSnackBar.dismissCurrent);
+
+  testWidgets(
+    'BragiMintSnackBar renders above open Dialog, handles rapid calls, and dismisses via close icon',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () {
+                  showDialog<void>(
+                    context: context,
+                    builder: (dialogContext) => Dialog(
+                      child: ElevatedButton(
+                        onPressed: () {
+                          // Two rapid same-frame calls must not trip OverlayEntry asserts.
+                          BragiMintSnackBar.showFloating(
+                            dialogContext,
+                            message: 'First toast',
+                          );
+                          BragiMintSnackBar.showFloating(
+                            dialogContext,
+                            message: 'Second toast',
+                            adaptiveHorizontalMargin: true,
+                          );
+                        },
+                        child: const Text('Trigger'),
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('First toast'), findsNothing);
+      expect(find.text('Second toast'), findsOneWidget);
+
+      // Tap close button on the overlay toast (must be clickable above the dialog barrier).
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      expect(find.text('Second toast'), findsNothing);
+    },
+  );
+
+  testWidgets('LeftSidebar disables clear list on Settings page', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final nav = NavigationController();
+    final audio = AudioProvider();
+    final transcode = TranscodeProvider(
+      binaryService: const FakeBinaryService.found(),
+    );
+    final lyrics = LyricsProvider();
+    final locale = LocaleController();
+    final theme = ThemeController();
+    final update = UpdateProvider();
+    Directory? tempDir;
+    addTearDown(() async {
+      nav.dispose();
+      audio.dispose();
+      transcode.dispose();
+      lyrics.dispose();
+      locale.dispose();
+      theme.dispose();
+      update.dispose();
+      if (tempDir != null && await tempDir!.exists()) {
+        await tempDir!.delete(recursive: true);
+      }
+    });
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('bragimint_sidebar_');
+      final filePath = p.join(tempDir!.path, 'track.mp3');
+      await File(filePath).writeAsBytes(const [0, 1, 2, 3]);
+      await audio.addFiles([filePath]);
+    });
+    expect(audio.totalFilesCount, 1);
+
+    nav.navigateTo(AppPage.settings);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: nav),
+          ChangeNotifierProvider.value(value: audio),
+          ChangeNotifierProvider.value(value: transcode),
+          ChangeNotifierProvider.value(value: lyrics),
+          ChangeNotifierProvider(
+            create: (_) => SpectrogramProvider(
+              binaryService: const FakeBinaryService.found(),
+            ),
+          ),
+          ChangeNotifierProvider.value(value: locale),
+          ChangeNotifierProvider.value(value: theme),
+          ChangeNotifierProvider.value(value: update),
+        ],
+        child: const MaterialApp(
+          locale: Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: LeftSidebar()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Tapping clear list on Settings must NOT clear Home files.
+    await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
+    await tester.pumpAndSettle();
+    expect(audio.totalFilesCount, 1);
+  });
+
+  testWidgets(
+    'NumberSettingField commits edited value on focus loss and syncs external value',
+    (tester) async {
+      var submitted = <String>[];
+      var currentVal = 2;
+
+      late StateSetter rebuildHost;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                rebuildHost = setState;
+                return Column(
+                  children: [
+                    NumberSettingField(
+                      label: 'Concurrency',
+                      value: currentVal,
+                      errorText: 'Invalid',
+                      onSubmit: (text) {
+                        submitted.add(text);
+                        final parsed = int.tryParse(text);
+                        if (parsed == null || parsed < 1 || parsed > 8) {
+                          return false;
+                        }
+                        currentVal = parsed;
+                        return true;
+                      },
+                    ),
+                    const TextField(key: Key('other')),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byType(TextField).first);
+      await tester.enterText(find.byType(TextField).first, '4');
+      // Move focus away without pressing Enter -> must auto-commit!
+      await tester.tap(find.byKey(const Key('other')));
+      await tester.pumpAndSettle();
+
+      expect(submitted, ['4']);
+      expect(currentVal, 4);
+
+      // External value update syncs text when unfocused.
+      rebuildHost(() => currentVal = 6);
+      await tester.pump();
+      expect(find.text('6'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'AppDropdownMenu keeps inner DropdownMenu state across selection updates',
+    (WidgetTester tester) async {
+      var selection = 'a';
+      late StateSetter rebuild;
+
+      await tester.pumpWidget(
+        _wrapApp(
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return AppDropdownMenu<String>(
+                key: const ValueKey('outer-key'),
+                label: const Text('Format'),
+                initialSelection: selection,
+                entries: const [
+                  DropdownMenuEntry(value: 'a', label: 'Alpha'),
+                  DropdownMenuEntry(value: 'b', label: 'Beta'),
+                ],
+                onSelected: (v) {
+                  if (v != null) setState(() => selection = v);
+                },
+              );
+            },
+          ),
+        ),
+      );
+
+      final elementBefore = tester.element(find.byType(DropdownMenu<String>));
+
+      rebuild(() => selection = 'b');
+      await tester.pump();
+
+      final elementAfter = tester.element(find.byType(DropdownMenu<String>));
+      expect(identical(elementBefore, elementAfter), isTrue);
+    },
+  );
+
+  testWidgets(
+    'LeftSidebar preserves sidebarExpanded when forcedCollapsed, has collapsed tooltips, and expands without overflow',
+    (WidgetTester tester) async {
+      final nav = NavigationController()..setSidebarExpanded(true);
+      final audio = AudioProvider();
+      final transcode = TranscodeProvider(
+        binaryService: const FakeBinaryService.found(),
+      );
+      final lyrics = LyricsProvider();
+      final locale = LocaleController()..setLocale(const Locale('en'));
+      final theme = ThemeController();
+      final update = UpdateProvider();
+      addTearDown(update.dispose);
+
+      Future<void> pumpSidebarAtWidth(double width) async {
+        await tester.binding.setSurfaceSize(Size(width, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider.value(value: nav),
+              ChangeNotifierProvider.value(value: audio),
+              ChangeNotifierProvider.value(value: transcode),
+              ChangeNotifierProvider.value(value: lyrics),
+              ChangeNotifierProvider(
+                create: (_) => SpectrogramProvider(
+                  binaryService: const FakeBinaryService.found(),
+                ),
+              ),
+              ChangeNotifierProvider.value(value: locale),
+              ChangeNotifierProvider.value(value: theme),
+              ChangeNotifierProvider.value(value: update),
+            ],
+            child: _wrapApp(
+              const Row(
+                children: [
+                  LeftSidebar(),
+                  Expanded(child: SizedBox()),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+
+      // Narrow window forces collapse without overwriting user preference.
+      await pumpSidebarAtWidth(900);
+      final toggleBtn = tester.widget<IconButton>(
+        find.ancestor(
+          of: find.byIcon(Icons.menu),
+          matching: find.byType(IconButton),
+        ),
+      );
+      expect(toggleBtn.onPressed, isNull);
+      expect(toggleBtn.tooltip, 'Window too narrow — resize to expand');
+      expect(nav.sidebarExpanded, isTrue);
+
+      // Collapsed icons all expose tooltips.
+      for (final button in tester.widgetList<IconButton>(
+        find.byType(IconButton),
+      )) {
+        expect(button.tooltip, isNotNull);
+        expect(button.tooltip!.isNotEmpty, isTrue);
+      }
+
+      // Expanding on wide window animates cleanly with zero overflow frames.
+      nav.setSidebarExpanded(false);
+      await pumpSidebarAtWidth(1200);
+      await tester.pumpAndSettle();
+
+      nav.setSidebarExpanded(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('SmartMenuAnchor scales menu width with MediaQuery textScaler', (
+    WidgetTester tester,
+  ) async {
+    const labels = ['Sort by name'];
+
+    await tester.pumpWidget(
+      _wrapApp(
+        const SmartMenuAnchor(
+          icon: Icon(Icons.more_horiz),
+          tooltip: 'Tools',
+          widthEstimationLabels: labels,
+          menuChildren: [MenuItemButton(child: Text('Item'))],
+        ),
+        textScaler: TextScaler.noScaling,
+      ),
+    );
+    final baseWidth = tester
+        .widget<MenuAnchor>(find.byType(MenuAnchor))
+        .style!
+        .minimumSize!
+        .resolve({})!
+        .width;
+
+    await tester.pumpWidget(
+      _wrapApp(
+        const SmartMenuAnchor(
+          icon: Icon(Icons.more_horiz),
+          tooltip: 'Tools',
+          widthEstimationLabels: labels,
+          menuChildren: [MenuItemButton(child: Text('Item'))],
+        ),
+        textScaler: const TextScaler.linear(1.5),
+      ),
+    );
+    final scaledWidth = tester
+        .widget<MenuAnchor>(find.byType(MenuAnchor))
+        .style!
+        .minimumSize!
+        .resolve({})!
+        .width;
+
+    expect(scaledWidth, greaterThan(baseWidth));
+  });
+
+  testWidgets('ListPageScaffold allows scrolling in empty state', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrapApp(
+        ListPageScaffold(
+          listState: ListState.empty,
+          controlPanel: const SizedBox(height: 200),
+          empty: const SizedBox(height: 120, child: Text('Empty')),
+          noMatch: const Text('No match'),
+          itemCount: 0,
+          itemBuilder: (_, _) => const SizedBox(),
+          floatingPanel: const SizedBox(height: 56, width: 160),
+        ),
+      ),
+    );
+
+    final scrollView = tester.widget<CustomScrollView>(
+      find.byType(CustomScrollView),
+    );
+    expect(scrollView.physics, isNot(isA<NeverScrollableScrollPhysics>()));
+  });
+
+  testWidgets('ListStateSliver switches between empty, noMatch, and ready', (
+    WidgetTester tester,
+  ) async {
+    Widget buildFor(ListState state) => _wrapApp(
+      CustomScrollView(
+        slivers: [
+          ListStateSliver(
+            state: state,
+            empty: const Text('Empty'),
+            noMatch: const Text('No match'),
+            itemCount: 2,
+            itemBuilder: (_, index) => Text('Item $index'),
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(buildFor(ListState.empty));
+    expect(find.text('Empty'), findsOneWidget);
+    expect(find.text('No match'), findsNothing);
+
+    await tester.pumpWidget(buildFor(ListState.noMatch));
+    expect(find.text('No match'), findsOneWidget);
+    expect(find.text('Empty'), findsNothing);
+
+    await tester.pumpWidget(buildFor(ListState.ready));
+    expect(find.text('Item 0'), findsOneWidget);
+    expect(find.text('Item 1'), findsOneWidget);
+  });
+
+  test('ErrorMessageMapper localizes technical errors cleanly in zh and en', () {
+    final zh = AppLocalizationsZh();
+    final en = AppLocalizationsEn();
+
+    expect(
+      ErrorMessageMapper.format(
+        const PathAccessException('/restricted', OSError('Access denied', 5)),
+        zh,
+      ),
+      zh.errorPermissionDenied,
+    );
+    expect(
+      ErrorMessageMapper.format(
+        const SocketException('Failed host lookup'),
+        zh,
+      ),
+      zh.errorNetworkFailed,
+    );
+    expect(
+      ErrorMessageMapper.format(
+        const CertificateException('Invalid certificate'),
+        zh,
+      ),
+      zh.errorNetworkFailed,
+    );
+    expect(
+      ErrorMessageMapper.formatMessage(
+        'TlsException: TLS handshake failed',
+        en,
+      ),
+      en.errorNetworkFailed,
+    );
+    expect(
+      ErrorMessageMapper.formatMessage(
+        'CertificateException: Invalid certificate',
+        en,
+      ),
+      en.errorNetworkFailed,
+    );
+    expect(
+      ErrorMessageMapper.format(TimeoutException('timed out'), en),
+      en.errorTimeout,
+    );
+    expect(
+      ErrorMessageMapper.formatMessage(
+        'ProcessException: ffprobe.exe -v error ... exited with code 1',
+        zh,
+      ),
+      zh.errorAudioProcessFailed,
+    );
+    expect(
+      ErrorMessageMapper.formatMessage(
+        'metadataWriteFailed:PathAccessException: Access is denied',
+        zh,
+      ),
+      '${zh.metadataWriteFailed}: ${zh.errorPermissionDenied}',
+    );
+    expect(
+      ErrorMessageMapper.formatMessage(
+        AppConstants.transcodeSkipOutputDirectoryMissing,
+        en,
+      ),
+      en.transcodeOutputDirectoryMissing,
+    );
+    expect(
+      ErrorMessageMapper.formatMessage(
+        'FormatException: Invalid ffprobe output',
+        zh,
+      ),
+      zh.errorInvalidFormat,
+    );
+    expect(
+      ErrorMessageMapper.formatMessage(
+        'FileSystemException: Cannot open file, path = "D:\\ffmpeg\\song.mp3"',
+        zh,
+      ),
+      zh.errorOperationFailed,
+    );
+    expect(
+      ErrorMessageMapper.formatMessage(
+        '[aac @ 0x1234] Some obscure ffmpeg stderr line',
+        zh,
+        fallback: zh.errorAudioProcessFailed,
+      ),
+      zh.errorAudioProcessFailed,
+    );
+    expect(
+      ErrorMessageMapper.format(Exception('internal failure'), zh),
+      zh.errorOperationFailed,
+    );
+    // Exact errno matching: errno = 32 must not match errno = 3.
+    expect(
+      ErrorMessageMapper.formatMessage(
+        'OS Error: Broken pipe, errno = 32',
+        en,
+        fallback: en.errorOperationFailed,
+      ),
+      en.errorOperationFailed,
+    );
+    // Unrecognized non-Exception objects must return fallback instead of raw toString().
+    expect(ErrorMessageMapper.format(Object(), en), en.errorOperationFailed);
+    // Platform-aware errno 13: EACCES on POSIX, ERROR_INVALID_DATA on Windows.
+    final errno13Mapped = ErrorMessageMapper.format(
+      const FileSystemException('err', '', OSError('err', 13)),
+      en,
+    );
+    expect(
+      errno13Mapped,
+      Platform.isWindows ? en.errorOperationFailed : en.errorPermissionDenied,
+    );
+    // Platform-aware errno 3: ERROR_PATH_NOT_FOUND on Windows, ESRCH on POSIX.
+    final errno3Mapped = ErrorMessageMapper.format(
+      const FileSystemException('err', '', OSError('err', 3)),
+      en,
+    );
+    expect(
+      errno3Mapped,
+      Platform.isWindows ? en.errorFileNotFound : en.errorOperationFailed,
+    );
+    // Platform-aware errno 5: ERROR_ACCESS_DENIED on Windows, EIO on POSIX.
+    final errno5Mapped = ErrorMessageMapper.format(
+      const FileSystemException('err', '', OSError('err', 5)),
+      en,
+    );
+    expect(
+      errno5Mapped,
+      Platform.isWindows ? en.errorPermissionDenied : en.errorOperationFailed,
+    );
+  });
+}
