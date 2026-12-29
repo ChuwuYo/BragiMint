@@ -22,7 +22,8 @@ extension TranscodeProviderExecution on TranscodeProvider {
     _safeNotifyListeners();
     try {
       await refreshBinaryStatus();
-      if (_disposed || _binaryPaths == null || _probeService == null) {
+      final paths = binaryPaths;
+      if (_disposed || paths == null || _probeService == null) {
         return const TranscodeBatchSummary(succeeded: 0, failed: 0);
       }
 
@@ -45,7 +46,7 @@ extension TranscodeProviderExecution on TranscodeProvider {
       TranscodeTaskQueue.resetTranscodeErrorLog();
 
       final queue = TranscodeTaskQueue(
-        ffmpegExecutablePath: _binaryPaths!.ffmpegPath,
+        ffmpegExecutablePath: paths.ffmpegPath,
         probeService: _probeService!,
         commandBuilder: _commandBuilder,
         coordinator: _coordinator,
@@ -143,7 +144,7 @@ extension TranscodeProviderExecution on TranscodeProvider {
       item.message = AppConstants.transcodeSkipOutputDirectoryMissing;
       return;
     }
-    if (decision.shouldTranscode && _binaryPaths != null) {
+    if (decision.shouldTranscode && binaryPaths != null) {
       final plan = _commandBuilder.build(
         probeInfo: probeInfo,
         decision: decision,

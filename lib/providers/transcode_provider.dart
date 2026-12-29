@@ -15,6 +15,9 @@ import '../services/probe_service.dart';
 import '../services/transcode_command_builder.dart';
 import '../services/transcode_rule_engine.dart';
 import '../services/transcode_task_queue.dart';
+import 'ffmpeg_binary_provider.dart';
+
+export 'ffmpeg_binary_provider.dart' show CustomBinaryPickResult;
 
 part 'transcode_provider_execution.dart';
 
@@ -32,19 +35,11 @@ class TranscodeBatchSummary {
   final bool outputDirectoryMissing;
 }
 
-enum CustomBinaryPickResult {
-  applied,
-  cancelled,
-  notFoundInFolder,
-  incompleteFolder,
-  invalidBinary,
-}
-
 class TranscodeProvider extends ChangeNotifier {
   final FileTaskCoordinator _coordinator;
   late final FileTaskListener _coordinatorListener;
-  final FfmpegBinaryService _binaryService;
-  final ValueNotifier<String?>? _customFfmpegPathNotifier;
+  final FfmpegBinaryProvider _ffmpegProvider;
+  final bool _ownsFfmpegProvider;
   final TranscodeRuleEngine _ruleEngine;
   final TranscodeCommandBuilder _commandBuilder;
   final bool Function(String path) _directoryExists;
@@ -53,7 +48,6 @@ class TranscodeProvider extends ChangeNotifier {
   final Future<List<String>> Function({List<String>? allowedExtensions})
   _pickFiles;
   final Future<String?> Function() _pickDirectory;
-  final Future<String?> Function() _pickExecutableFile;
   final Future<List<String>> Function(
     String path, {
     List<String>? allowedExtensions,
@@ -69,21 +63,11 @@ class TranscodeProvider extends ChangeNotifier {
       Directory(path).existsSync();
   static bool _defaultFileExists(String path) => File(path).existsSync();
 
-  FfmpegBinaryPaths? _binaryPaths;
-  FfmpegToolStatus _ffmpegStatus = const FfmpegToolStatus.missing();
-  FfmpegToolStatus _ffprobeStatus = const FfmpegToolStatus.missing();
   ProbeService? _probeService;
-  String? _binaryError;
-  FfmpegBinaryErrorKind? _binaryErrorKind;
-  String? _binaryErrorPath;
-  String? _customFfmpegPath;
-  String? _customFfprobePath;
-  String? _invalidCustomFfmpegPath;
-  String? _invalidCustomFfprobePath;
-  bool _pendingCustomFfmpegValidation = false;
-  bool _pendingCustomFfprobeValidation = false;
-  Future<void>? _activeBinaryRefresh;
-  bool _isValidatingBinary = false;
+  String? _lastSyncedFfmpegPath;
+  String? _lastSyncedFfprobePath;
+  FfmpegBinaryErrorKind? _lastSyncedBinaryErrorKind;
+  String? _lastSyncedBinaryErrorPath;
 
   final List<TranscodeItem> _items = [];
   bool _isBusy = false;
@@ -116,8 +100,8 @@ class TranscodeProvider extends ChangeNotifier {
 
   TranscodeProvider({
     FileTaskCoordinator? coordinator,
+    FfmpegBinaryProvider? ffmpegProvider,
     FfmpegBinaryService? binaryService,
-    ValueNotifier<String?>? customFfmpegPathNotifier,
     TranscodeRuleEngine? ruleEngine,
     TranscodeCommandBuilder? commandBuilder,
     bool Function(String path)? directoryExists,
@@ -140,8 +124,14 @@ class TranscodeProvider extends ChangeNotifier {
     })?
     expandDroppedPaths,
   }) : _coordinator = coordinator ?? FileTaskCoordinator(),
-       _binaryService = binaryService ?? const FfmpegBinaryService(),
-       _customFfmpegPathNotifier = customFfmpegPathNotifier,
+       _ownsFfmpegProvider = ffmpegProvider == null,
+       _ffmpegProvider =
+           ffmpegProvider ??
+           FfmpegBinaryProvider(
+             binaryService: binaryService,
+             pickDirectory: pickDirectory,
+             pickExecutableFile: pickExecutableFile,
+           ),
        _ruleEngine = ruleEngine ?? const TranscodeRuleEngine(),
        _commandBuilder = commandBuilder ?? const TranscodeCommandBuilder(),
        _directoryExists = directoryExists ?? _defaultDirectoryExists,
@@ -149,8 +139,6 @@ class TranscodeProvider extends ChangeNotifier {
        _probeRunner = probeRunner,
        _pickFiles = pickFiles ?? FileService.pickFiles,
        _pickDirectory = pickDirectory ?? FileService.pickDirectory,
-       _pickExecutableFile =
-           pickExecutableFile ?? FileService.pickExecutableFile,
        _scanDirectory = scanDirectory ?? FileService.scanDirectory,
        _expandDroppedPaths =
            expandDroppedPaths ?? FileService.expandDroppedAudioPaths {
@@ -161,23 +149,24 @@ class TranscodeProvider extends ChangeNotifier {
       currentFilePaths: () => _items.map((item) => item.inputPath),
     );
     _coordinator.addListener(_coordinatorListener);
-    unawaited(refreshBinaryStatus());
+    _syncBinaryStateFromProvider(notify: false);
+    _ffmpegProvider.addListener(_handleFfmpegProviderChanged);
   }
 
+  FfmpegBinaryProvider get ffmpegProvider => _ffmpegProvider;
   List<TranscodeItem> get items => List.unmodifiable(_items);
   bool get isBusy => _isBusy;
   double get progress => _progress;
-  String? get binaryError => _binaryError;
-  FfmpegBinaryPaths? get binaryPaths => _binaryPaths;
-  FfmpegToolStatus get ffmpegStatus => _ffmpegStatus;
-  FfmpegToolStatus get ffprobeStatus => _ffprobeStatus;
-  bool get isValidatingBinary => _isValidatingBinary;
-  FfmpegBinaryErrorKind? get binaryErrorKind => _binaryErrorKind;
-  String? get binaryErrorPath => _binaryErrorPath;
-  String? get customFfmpegPath => _customFfmpegPath;
-  String? get customFfprobePath => _customFfprobePath;
-  bool get hasCustomBinaryPath =>
-      _customFfmpegPath != null || _customFfprobePath != null;
+  String? get binaryError => _ffmpegProvider.binaryError;
+  FfmpegBinaryPaths? get binaryPaths => _ffmpegProvider.binaryPaths;
+  FfmpegToolStatus get ffmpegStatus => _ffmpegProvider.ffmpegStatus;
+  FfmpegToolStatus get ffprobeStatus => _ffmpegProvider.ffprobeStatus;
+  bool get isValidatingBinary => _ffmpegProvider.isValidatingBinary;
+  FfmpegBinaryErrorKind? get binaryErrorKind => _ffmpegProvider.binaryErrorKind;
+  String? get binaryErrorPath => _ffmpegProvider.binaryErrorPath;
+  String? get customFfmpegPath => _ffmpegProvider.customFfmpegPath;
+  String? get customFfprobePath => _ffmpegProvider.customFfprobePath;
+  bool get hasCustomBinaryPath => _ffmpegProvider.hasCustomBinaryPath;
   String? get outputDirectory => _outputDirectory;
   TranscodeOutputFormat get outputFormat => _outputFormat;
   TranscodeLosslessPreset get losslessPreset => _losslessPreset;
@@ -219,7 +208,7 @@ class TranscodeProvider extends ChangeNotifier {
   bool get canStart =>
       !_isBusy &&
       runnableCount > 0 &&
-      _binaryPaths != null &&
+      binaryPaths != null &&
       !isOutputDirectoryMissing;
 
   bool get isOutputDirectoryMissing =>
@@ -258,284 +247,51 @@ class TranscodeProvider extends ChangeNotifier {
     _safeNotifyListeners();
   }
 
-  Future<void> refreshBinaryStatus({bool validateCustom = false}) {
-    if (_disposed) return Future.value();
-    final generation = ++_binaryRefreshGeneration;
-    late final Future<void> run;
-    run =
-        _runBinaryRefresh(
-          generation: generation,
-          validateCustom: validateCustom,
-        ).whenComplete(() {
-          if (identical(_activeBinaryRefresh, run)) {
-            _activeBinaryRefresh = null;
-          }
-        });
-    _activeBinaryRefresh = run;
-    return run;
+  Future<void> refreshBinaryStatus({
+    bool force = false,
+    bool validateCustom = false,
+  }) => _ffmpegProvider.refreshBinaryStatus(
+    force: force,
+    validateCustom: validateCustom,
+  );
+
+  void _handleFfmpegProviderChanged() {
+    if (_disposed) return;
+    _syncBinaryStateFromProvider(notify: true);
   }
 
-  Future<void> _awaitSupersededRefresh(int generation) async {
-    while (!_disposed && generation != _binaryRefreshGeneration) {
-      final active = _activeBinaryRefresh;
-      if (active == null) return;
-      await active;
-    }
-  }
+  void _syncBinaryStateFromProvider({required bool notify}) {
+    final paths = _ffmpegProvider.binaryPaths;
+    final nextFfmpegPath = paths?.ffmpegPath;
+    final nextFfprobePath = paths?.ffprobePath;
+    final nextErrorKind = _ffmpegProvider.binaryErrorKind;
+    final nextErrorPath = _ffmpegProvider.binaryErrorPath;
 
-  bool _sameOptionalPath(String? a, String? b) =>
-      a != null && b != null && _pathKey(a) == _pathKey(b);
+    final changed =
+        nextFfmpegPath != _lastSyncedFfmpegPath ||
+        nextFfprobePath != _lastSyncedFfprobePath ||
+        nextErrorKind != _lastSyncedBinaryErrorKind ||
+        nextErrorPath != _lastSyncedBinaryErrorPath;
+    if (!changed) return;
 
-  Future<void> _runBinaryRefresh({
-    required int generation,
-    required bool validateCustom,
-  }) async {
-    if (_disposed) return;
-    final customFfmpeg = _customFfmpegPath;
-    final customFfprobe = _customFfprobePath;
-    _customFfmpegPathNotifier?.value = customFfmpeg;
+    _lastSyncedFfmpegPath = nextFfmpegPath;
+    _lastSyncedFfprobePath = nextFfprobePath;
+    _lastSyncedBinaryErrorKind = nextErrorKind;
+    _lastSyncedBinaryErrorPath = nextErrorPath;
 
-    var resolution = await _binaryService.resolveDetailed(
-      customFfmpegPath: customFfmpeg,
-      customFfprobePath: customFfprobe,
-    );
-    if (_disposed) return;
-    if (generation != _binaryRefreshGeneration) {
-      await _awaitSupersededRefresh(generation);
-      return;
-    }
-
-    if (resolution.isFound) {
-      final paths = resolution.paths!;
-      if (customFfmpeg != null &&
-          (validateCustom || _pendingCustomFfmpegValidation)) {
-        final valid = await _binaryService.validateBinary(
-          paths.ffmpegPath,
-          expectedTool: AppConstants.ffmpegBaseName,
-        );
-        if (_disposed) return;
-        if (generation != _binaryRefreshGeneration) {
-          await _awaitSupersededRefresh(generation);
-          return;
-        }
-        _pendingCustomFfmpegValidation = false;
-        if (!valid) {
-          _invalidCustomFfmpegPath = customFfmpeg;
-        } else if (_sameOptionalPath(_invalidCustomFfmpegPath, customFfmpeg)) {
-          _invalidCustomFfmpegPath = null;
-        }
-      }
-      if (customFfprobe != null &&
-          (validateCustom || _pendingCustomFfprobeValidation)) {
-        final valid = await _binaryService.validateBinary(
-          paths.ffprobePath,
-          expectedTool: AppConstants.ffprobeBaseName,
-        );
-        if (_disposed) return;
-        if (generation != _binaryRefreshGeneration) {
-          await _awaitSupersededRefresh(generation);
-          return;
-        }
-        _pendingCustomFfprobeValidation = false;
-        if (!valid) {
-          _invalidCustomFfprobePath = customFfprobe;
-        } else if (_sameOptionalPath(
-          _invalidCustomFfprobePath,
-          customFfprobe,
-        )) {
-          _invalidCustomFfprobePath = null;
-        }
-      }
-      final ffmpegInvalid = _sameOptionalPath(
-        _invalidCustomFfmpegPath,
-        customFfmpeg,
-      );
-      final ffprobeInvalid = _sameOptionalPath(
-        _invalidCustomFfprobePath,
-        customFfprobe,
-      );
-      if (ffmpegInvalid) {
-        resolution = FfmpegBinaryResolution.error(
-          FfmpegBinaryErrorKind.customFfmpegInvalid,
-          errorPath: paths.ffmpegPath,
-          ffmpegStatus: FfmpegToolStatus.invalid(paths.ffmpegPath),
-          ffprobeStatus: ffprobeInvalid
-              ? FfmpegToolStatus.invalid(paths.ffprobePath)
-              : resolution.effectiveFfprobeStatus,
-        );
-      } else if (ffprobeInvalid) {
-        resolution = FfmpegBinaryResolution.error(
-          FfmpegBinaryErrorKind.customFfprobeInvalid,
-          errorPath: paths.ffprobePath,
-          ffmpegStatus: resolution.effectiveFfmpegStatus,
-          ffprobeStatus: FfmpegToolStatus.invalid(paths.ffprobePath),
-        );
-      }
-    }
-
-    if (_disposed) return;
-    if (generation != _binaryRefreshGeneration) {
-      await _awaitSupersededRefresh(generation);
-      return;
-    }
-    _binaryPaths = resolution.paths;
-    _ffmpegStatus = resolution.effectiveFfmpegStatus;
-    _ffprobeStatus = resolution.effectiveFfprobeStatus;
-    _probeService = _binaryPaths == null
+    _probeService = paths == null
         ? null
         : ProbeService(
-            ffprobeExecutablePath: _binaryPaths!.ffprobePath,
+            ffprobeExecutablePath: paths.ffprobePath,
             runner: _probeRunner,
           );
-    _binaryErrorKind = resolution.errorKind;
-    _binaryErrorPath = resolution.errorPath;
-    _binaryError = resolution.errorMessage;
-    _customFfmpegPathNotifier?.value = _customFfmpegPath;
+
+    if (!notify) return;
     if (!_isBusy && _items.isNotEmpty) {
       _refreshDecisions(reevaluateCompleted: true);
       return;
     }
     _safeNotifyListeners();
-  }
-
-  Future<void> setCustomBinaryPaths({
-    String? ffmpegPath,
-    String? ffprobePath,
-    bool validateExecutable = false,
-  }) async {
-    if (_isBusy || _disposed) return;
-    final nextFfmpeg = FfmpegBinaryService.normalizeOptionalPath(ffmpegPath);
-    final nextFfprobe = FfmpegBinaryService.normalizeOptionalPath(ffprobePath);
-    final shouldValidate =
-        validateExecutable && (nextFfmpeg != null || nextFfprobe != null);
-    if (nextFfmpeg == _customFfmpegPath &&
-        nextFfprobe == _customFfprobePath &&
-        !shouldValidate) {
-      return;
-    }
-    if (nextFfmpeg != _customFfmpegPath) {
-      _invalidCustomFfmpegPath = null;
-      _pendingCustomFfmpegValidation = validateExecutable && nextFfmpeg != null;
-    } else if (validateExecutable && nextFfmpeg != null) {
-      _pendingCustomFfmpegValidation = true;
-    }
-    if (nextFfprobe != _customFfprobePath) {
-      _invalidCustomFfprobePath = null;
-      _pendingCustomFfprobeValidation =
-          validateExecutable && nextFfprobe != null;
-    } else if (validateExecutable && nextFfprobe != null) {
-      _pendingCustomFfprobeValidation = true;
-    }
-    _customFfmpegPath = nextFfmpeg;
-    _customFfprobePath = nextFfprobe;
-    _customFfmpegPathNotifier?.value = _customFfmpegPath;
-    await refreshBinaryStatus(validateCustom: shouldValidate);
-  }
-
-  Future<void> resetCustomBinaryPaths() {
-    if (_isBusy || _disposed) return Future.value();
-    return setCustomBinaryPaths(ffmpegPath: null, ffprobePath: null);
-  }
-
-  Future<CustomBinaryPickResult> _runBinaryPick(
-    Future<CustomBinaryPickResult> Function() action,
-  ) async {
-    if (_isBusy || _isValidatingBinary || _disposed) {
-      return CustomBinaryPickResult.cancelled;
-    }
-    _isValidatingBinary = true;
-    _safeNotifyListeners();
-    var applied = false;
-    try {
-      final result = await action();
-      applied = result == CustomBinaryPickResult.applied;
-      return result;
-    } finally {
-      _isValidatingBinary = false;
-      if (applied) {
-        await refreshBinaryStatus();
-      } else {
-        _safeNotifyListeners();
-      }
-    }
-  }
-
-  Future<CustomBinaryPickResult> _pickAndSetCustomBinary(
-    String expectedTool,
-    void Function(String path) assign,
-  ) => _runBinaryPick(() async {
-    final selected = FfmpegBinaryService.normalizeOptionalPath(
-      await _pickExecutableFile(),
-    );
-    if (_disposed || selected == null) return CustomBinaryPickResult.cancelled;
-    final valid = await _binaryService.validateBinary(
-      selected,
-      expectedTool: expectedTool,
-    );
-    if (_disposed) return CustomBinaryPickResult.cancelled;
-    if (!valid) return CustomBinaryPickResult.invalidBinary;
-    assign(selected);
-    return CustomBinaryPickResult.applied;
-  });
-
-  Future<CustomBinaryPickResult> pickAndSetCustomFfmpeg() =>
-      _pickAndSetCustomBinary(AppConstants.ffmpegBaseName, (path) {
-        _customFfmpegPath = path;
-        _invalidCustomFfmpegPath = null;
-        _pendingCustomFfmpegValidation = false;
-      });
-
-  Future<CustomBinaryPickResult> pickAndSetCustomFfprobe() =>
-      _pickAndSetCustomBinary(AppConstants.ffprobeBaseName, (path) {
-        _customFfprobePath = path;
-        _invalidCustomFfprobePath = null;
-        _pendingCustomFfprobeValidation = false;
-      });
-
-  Future<CustomBinaryPickResult> pickAndSetCustomBinaryFolder() =>
-      _runBinaryPick(() async {
-        final selectedDir = FfmpegBinaryService.normalizeOptionalPath(
-          await _pickDirectory(),
-        );
-        if (_disposed || selectedDir == null) {
-          return CustomBinaryPickResult.cancelled;
-        }
-        final matched = await _binaryService.matchBinariesInDirectory(
-          selectedDir,
-        );
-        if (matched.ffmpegPath == null && matched.ffprobePath == null) {
-          return CustomBinaryPickResult.notFoundInFolder;
-        }
-        if (matched.ffmpegPath == null || matched.ffprobePath == null) {
-          return CustomBinaryPickResult.incompleteFolder;
-        }
-        final ffmpegValid = await _binaryService.validateBinary(
-          matched.ffmpegPath!,
-          expectedTool: AppConstants.ffmpegBaseName,
-        );
-        if (_disposed) return CustomBinaryPickResult.cancelled;
-        if (!ffmpegValid) return CustomBinaryPickResult.invalidBinary;
-        final ffprobeValid = await _binaryService.validateBinary(
-          matched.ffprobePath!,
-          expectedTool: AppConstants.ffprobeBaseName,
-        );
-        if (_disposed) return CustomBinaryPickResult.cancelled;
-        if (!ffprobeValid) return CustomBinaryPickResult.invalidBinary;
-        _customFfmpegPath = matched.ffmpegPath;
-        _customFfprobePath = matched.ffprobePath;
-        _invalidCustomFfmpegPath = null;
-        _invalidCustomFfprobePath = null;
-        _pendingCustomFfmpegValidation = false;
-        _pendingCustomFfprobeValidation = false;
-        return CustomBinaryPickResult.applied;
-      });
-
-  Future<bool> openBinaryDownloadPage() async {
-    return _binaryService.openDownloadPage();
-  }
-
-  Future<bool> openBinaryFolder() async {
-    return _binaryService.openBinaryFolder();
   }
 
   void setOutputFormat(TranscodeOutputFormat format) {
@@ -859,7 +615,6 @@ class TranscodeProvider extends ChangeNotifier {
   TranscodeTaskQueue? _activeQueue;
   bool _cancelRequested = false;
   bool _disposed = false;
-  int _binaryRefreshGeneration = 0;
 
   void _safeNotifyListeners() {
     if (!_disposed) {
@@ -932,6 +687,10 @@ class TranscodeProvider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _ffmpegProvider.removeListener(_handleFfmpegProviderChanged);
+    if (_ownsFfmpegProvider) {
+      _ffmpegProvider.dispose();
+    }
     _coordinator.removeListener(_coordinatorListener);
     _activeQueue?.cancel();
     super.dispose();

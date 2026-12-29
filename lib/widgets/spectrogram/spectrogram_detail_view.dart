@@ -136,13 +136,13 @@ class _SpectrogramDetailViewState extends State<SpectrogramDetailView> {
     SpectrogramProvider provider,
     AppLocalizations l10n,
   ) async {
-    final ok = await provider.openBinaryDownloadPage();
+    final ok = await provider.ffmpegProvider.openBinaryDownloadPage();
     if (!mounted) return;
     BragiMintSnackBar.showFloating(
       context,
       message: ok
-          ? l10n.transcodeOpenDownloadPageSuccess
-          : l10n.transcodeOpenDownloadPageFailed,
+          ? l10n.ffmpegOpenDownloadPageSuccess
+          : l10n.ffmpegOpenDownloadPageFailed,
     );
   }
 
@@ -150,13 +150,13 @@ class _SpectrogramDetailViewState extends State<SpectrogramDetailView> {
     SpectrogramProvider provider,
     AppLocalizations l10n,
   ) async {
-    final ok = await provider.openBinaryFolder();
+    final ok = await provider.ffmpegProvider.openBinaryFolder();
     if (!mounted) return;
     BragiMintSnackBar.showFloating(
       context,
       message: ok
-          ? l10n.transcodeOpenBinaryFolderSuccess
-          : l10n.transcodeOpenBinaryFolderFailed,
+          ? l10n.ffmpegOpenBinaryFolderSuccess
+          : l10n.ffmpegOpenBinaryFolderFailed,
     );
   }
 
@@ -390,13 +390,13 @@ class _SpectrogramDetailViewState extends State<SpectrogramDetailView> {
             maxWidth: AppConstants.dialogMaxWidth,
           ),
           child: FfmpegBinaryBanner(
-            binaryError: binaryError ?? AppConstants.transcodeSkipBinaryMissing,
+            binaryError: binaryError ?? AppConstants.ffmpegBinaryMissing,
             binaryErrorPath: binaryErrorPath,
             enabled: !isRendering,
             onRefresh: onRefreshBinary,
             onConfigurePath: () => context
                 .read<NavigationController>()
-                .navigateToSettings(SettingsCategory.transcode),
+                .navigateToSettings(SettingsCategory.ffmpeg),
             onOpenDownloadPage: onOpenDownloadPage,
             onOpenBinaryFolder: onOpenBinaryFolder,
           ),

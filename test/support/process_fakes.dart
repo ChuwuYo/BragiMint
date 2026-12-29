@@ -53,11 +53,31 @@ class FakeBinaryService extends FfmpegBinaryService {
     Future<Process> Function(String executable, List<String> arguments)?
     startProcess,
     Duration pathLookupTimeout = AppConstants.ffmpegPathLookupTimeout,
+    bool validateExecutables = false,
+    bool probeCapabilities = false,
+    bool bypassValidationCache = false,
   }) async {
     if (resolveCallback != null) {
       return resolveCallback!(customFfmpegPath, customFfprobePath);
     }
     return _resolution;
+  }
+
+  @override
+  Future<FfmpegToolProbe> probeBinary(
+    String path, {
+    required String expectedTool,
+    bool includeCapabilities = false,
+    bool bypassCache = false,
+    bool? useCache,
+    Duration timeout = AppConstants.ffmpegValidationTimeout,
+    Future<Process> Function(String executable, List<String> arguments)?
+    startProcess,
+  }) async {
+    expectedTools?.add(expectedTool);
+    return valid
+        ? const FfmpegToolProbe(isValid: true)
+        : const FfmpegToolProbe.invalid();
   }
 
   @override

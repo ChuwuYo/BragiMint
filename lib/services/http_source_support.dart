@@ -290,6 +290,8 @@ abstract final class HttpSourceSupport {
     bool returnRedirectWithoutLocationAsHttpError = false,
     bool swallowStreamErrors = false,
     bool swallowSendErrors = false,
+    bool Function()? isCancelled,
+    Future<void>? cancelFuture,
     FutureOr<bool> Function(
       Uri uri,
       DateTime deadline,
@@ -310,6 +312,8 @@ abstract final class HttpSourceSupport {
       returnRedirectWithoutLocationAsHttpError:
           returnRedirectWithoutLocationAsHttpError,
       swallowSendErrors: swallowSendErrors,
+      isCancelled: isCancelled,
+      cancelFuture: cancelFuture,
       validateUri: validateUri,
     );
     switch (opened) {
@@ -332,6 +336,10 @@ abstract final class HttpSourceSupport {
         :final deadline,
         :final retryAfterHeader,
       ):
+        if (isCancelled?.call() == true) {
+          await cancelStream(response.stream);
+          return const BoundedFetchRejected(BoundedFetchFailure.cancelled);
+        }
         if (response.contentLength != null &&
             response.contentLength! > maxBytes) {
           await cancelStream(response.stream);
@@ -349,11 +357,15 @@ abstract final class HttpSourceSupport {
             timeout: bodyRemaining,
             deadline: deadline,
             clock: clock,
+            isCancelled: isCancelled,
+            cancelFuture: cancelFuture,
           );
           if (bytes == null) {
             return const BoundedFetchRejected(BoundedFetchFailure.tooLarge);
           }
           return BoundedFetchSuccess(bytes, retryAfterHeader: retryAfterHeader);
+        } on _SendCancelledException {
+          return const BoundedFetchRejected(BoundedFetchFailure.cancelled);
         } on TimeoutException {
           return const BoundedFetchRejected(BoundedFetchFailure.timeout);
         } on Object {
@@ -446,7 +458,13 @@ abstract final class HttpSourceSupport {
     required Duration timeout,
     required DateTime deadline,
     DateTime Function()? clock,
+    bool Function()? isCancelled,
+    Future<void>? cancelFuture,
   }) async {
+    if (isCancelled?.call() == true) {
+      await cancelStream(stream);
+      throw const _SendCancelledException();
+    }
     final completer = Completer<Uint8List?>();
     final builder = BytesBuilder(copy: false);
     var total = 0;
@@ -473,9 +491,31 @@ abstract final class HttpSourceSupport {
       );
     });
 
+    if (cancelFuture != null) {
+      cancelFuture.then(
+        (_) {
+          if (!completer.isCompleted) {
+            _cancelSubscription(sub);
+            finishError(const _SendCancelledException(), StackTrace.current);
+          }
+        },
+        onError: (Object _, StackTrace _) {
+          if (!completer.isCompleted) {
+            _cancelSubscription(sub);
+            finishError(const _SendCancelledException(), StackTrace.current);
+          }
+        },
+      );
+    }
+
     try {
       sub = stream.listen(
         (chunk) {
+          if (isCancelled?.call() == true) {
+            _cancelSubscription(sub);
+            finishError(const _SendCancelledException(), StackTrace.current);
+            return;
+          }
           total += chunk.length;
           if (total > maxBytes) {
             _cancelSubscription(sub);

@@ -13,6 +13,7 @@ import '../services/file_service.dart';
 import '../services/file_task_coordinator.dart';
 import '../services/probe_service.dart';
 import '../services/spectrogram_service.dart';
+import 'ffmpeg_binary_provider.dart';
 
 part 'spectrogram_provider_render.dart';
 part 'spectrogram_provider_sync.dart';
@@ -24,10 +25,9 @@ typedef _SpectrogramCacheKey = (String pathKey, SpectrogramViewOptions options);
 class SpectrogramProvider extends ChangeNotifier {
   SpectrogramProvider({
     FileTaskCoordinator? coordinator,
+    FfmpegBinaryProvider? ffmpegProvider,
     FfmpegBinaryService? binaryService,
     SpectrogramService? spectrogramService,
-    String? Function()? customFfmpegPathResolver,
-    String? Function()? customFfprobePathResolver,
     ProbeCommandRunner? probeRunner,
     Future<SpectrogramFileFingerprint?> Function(String path)? fileStatResolver,
     Future<List<String>> Function({List<String>? allowedExtensions})? pickFiles,
@@ -53,10 +53,10 @@ class SpectrogramProvider extends ChangeNotifier {
     saveBinaryFile,
     int cacheMaxTotalBytes = AppConstants.spectrogramCacheMaxTotalBytes,
   }) : _coordinator = coordinator ?? FileTaskCoordinator(),
-       _binaryService = binaryService ?? const FfmpegBinaryService(),
+       _ownsFfmpegProvider = ffmpegProvider == null,
+       _ffmpegProvider =
+           ffmpegProvider ?? FfmpegBinaryProvider(binaryService: binaryService),
        _spectrogramService = spectrogramService ?? SpectrogramService(),
-       _customFfmpegPathResolver = customFfmpegPathResolver,
-       _customFfprobePathResolver = customFfprobePathResolver,
        _probeRunner = probeRunner,
        _fileStatResolver = fileStatResolver ?? SpectrogramService.statFile,
        _pickFiles = pickFiles ?? FileService.pickFiles,
@@ -74,15 +74,15 @@ class SpectrogramProvider extends ChangeNotifier {
       currentFilePaths: () => _items.map((item) => item.filePath),
     );
     _coordinator.addListener(_coordinatorListener);
-    unawaited(refreshBinaryStatus());
+    _syncBinaryStateFromProvider(notify: false);
+    _ffmpegProvider.addListener(_handleFfmpegProviderChanged);
   }
 
   final FileTaskCoordinator _coordinator;
   late final FileTaskListener _coordinatorListener;
-  final FfmpegBinaryService _binaryService;
+  final FfmpegBinaryProvider _ffmpegProvider;
+  final bool _ownsFfmpegProvider;
   final SpectrogramService _spectrogramService;
-  final String? Function()? _customFfmpegPathResolver;
-  final String? Function()? _customFfprobePathResolver;
   final ProbeCommandRunner? _probeRunner;
   final Future<SpectrogramFileFingerprint?> Function(String path)
   _fileStatResolver;
@@ -109,12 +109,11 @@ class SpectrogramProvider extends ChangeNotifier {
   })
   _saveBinaryFile;
 
-  FfmpegBinaryPaths? _binaryPaths;
   ProbeService? _probeService;
-  String? _binaryError;
-  FfmpegBinaryErrorKind? _binaryErrorKind;
-  String? _binaryErrorPath;
-  int _binaryRefreshGeneration = 0;
+  String? _lastSyncedFfmpegPath;
+  String? _lastSyncedFfprobePath;
+  FfmpegBinaryErrorKind? _lastSyncedBinaryErrorKind;
+  String? _lastSyncedBinaryErrorPath;
 
   final List<SpectrogramTrackItem> _items = [];
   final LinkedHashMap<_SpectrogramCacheKey, SpectrogramResult> _cache =
@@ -165,10 +164,11 @@ class SpectrogramProvider extends ChangeNotifier {
     frequencyRange: _frequencyRange,
   );
 
-  FfmpegBinaryPaths? get binaryPaths => _binaryPaths;
-  String? get binaryError => _binaryError;
-  FfmpegBinaryErrorKind? get binaryErrorKind => _binaryErrorKind;
-  String? get binaryErrorPath => _binaryErrorPath;
+  FfmpegBinaryProvider get ffmpegProvider => _ffmpegProvider;
+  FfmpegBinaryPaths? get binaryPaths => _ffmpegProvider.binaryPaths;
+  String? get binaryError => _ffmpegProvider.binaryError;
+  FfmpegBinaryErrorKind? get binaryErrorKind => _ffmpegProvider.binaryErrorKind;
+  String? get binaryErrorPath => _ffmpegProvider.binaryErrorPath;
 
   SpectrogramResult? get activeResult => _activeResult;
   bool get isRendering => _isRendering;
@@ -217,65 +217,48 @@ class SpectrogramProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> refreshBinaryStatus({bool validateCustom = false}) async {
+  Future<void> refreshBinaryStatus({
+    bool force = false,
+    bool validateCustom = false,
+  }) => _ffmpegProvider.refreshBinaryStatus(
+    force: force,
+    validateCustom: validateCustom,
+  );
+
+  void _handleFfmpegProviderChanged() {
     if (_disposed) return;
-    final generation = ++_binaryRefreshGeneration;
-    final customFfmpeg = _customFfmpegPathResolver?.call();
-    final customFfprobe = _customFfprobePathResolver?.call();
+    _syncBinaryStateFromProvider(notify: true);
+  }
 
-    var resolution = await _binaryService.resolveDetailed(
-      customFfmpegPath: customFfmpeg,
-      customFfprobePath: customFfprobe,
-    );
-    if (_disposed || generation != _binaryRefreshGeneration) return;
+  void _syncBinaryStateFromProvider({required bool notify}) {
+    final paths = _ffmpegProvider.binaryPaths;
+    final nextFfmpegPath = paths?.ffmpegPath;
+    final nextFfprobePath = paths?.ffprobePath;
+    final nextErrorKind = _ffmpegProvider.binaryErrorKind;
+    final nextErrorPath = _ffmpegProvider.binaryErrorPath;
 
-    if (resolution.isFound && validateCustom) {
-      final paths = resolution.paths!;
-      if (customFfmpeg != null) {
-        final valid = await _binaryService.validateBinary(
-          paths.ffmpegPath,
-          expectedTool: AppConstants.ffmpegBaseName,
-        );
-        if (_disposed || generation != _binaryRefreshGeneration) return;
-        if (!valid) {
-          resolution = FfmpegBinaryResolution.error(
-            FfmpegBinaryErrorKind.customFfmpegInvalid,
-            errorPath: paths.ffmpegPath,
-            ffmpegStatus: FfmpegToolStatus.invalid(paths.ffmpegPath),
-            ffprobeStatus: resolution.effectiveFfprobeStatus,
-          );
-        }
-      }
-      if (resolution.isFound && customFfprobe != null) {
-        final valid = await _binaryService.validateBinary(
-          paths.ffprobePath,
-          expectedTool: AppConstants.ffprobeBaseName,
-        );
-        if (_disposed || generation != _binaryRefreshGeneration) return;
-        if (!valid) {
-          resolution = FfmpegBinaryResolution.error(
-            FfmpegBinaryErrorKind.customFfprobeInvalid,
-            errorPath: paths.ffprobePath,
-            ffmpegStatus: resolution.effectiveFfmpegStatus,
-            ffprobeStatus: FfmpegToolStatus.invalid(paths.ffprobePath),
-          );
-        }
-      }
-    }
+    final changed =
+        nextFfmpegPath != _lastSyncedFfmpegPath ||
+        nextFfprobePath != _lastSyncedFfprobePath ||
+        nextErrorKind != _lastSyncedBinaryErrorKind ||
+        nextErrorPath != _lastSyncedBinaryErrorPath;
+    if (!changed) return;
 
-    _binaryPaths = resolution.paths;
-    _probeService = _binaryPaths == null
+    _lastSyncedFfmpegPath = nextFfmpegPath;
+    _lastSyncedFfprobePath = nextFfprobePath;
+    _lastSyncedBinaryErrorKind = nextErrorKind;
+    _lastSyncedBinaryErrorPath = nextErrorPath;
+
+    _probeService = paths == null
         ? null
         : ProbeService(
-            ffprobeExecutablePath: _binaryPaths!.ffprobePath,
+            ffprobeExecutablePath: paths.ffprobePath,
             runner: _probeRunner,
           );
-    _binaryErrorKind = resolution.errorKind;
-    _binaryErrorPath = resolution.errorPath;
-    _binaryError = resolution.errorMessage;
+
+    if (!notify) return;
     final shouldRecoverBinaryError =
-        _binaryPaths != null &&
-        _renderErrorKind == SpectrogramErrorKind.binaryMissing;
+        paths != null && _renderErrorKind == SpectrogramErrorKind.binaryMissing;
     if (shouldRecoverBinaryError) {
       _renderErrorKind = null;
       _renderErrorDetail = null;
@@ -287,10 +270,6 @@ class SpectrogramProvider extends ChangeNotifier {
       _pumpProbeQueue();
     }
   }
-
-  Future<bool> openBinaryDownloadPage() => _binaryService.openDownloadPage();
-
-  Future<bool> openBinaryFolder() => _binaryService.openBinaryFolder();
 
   /// Adds [paths] to the track list immediately without triggering spectrogram
   /// rendering. Returns the number of newly added tracks.
@@ -679,6 +658,10 @@ class SpectrogramProvider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _ffmpegProvider.removeListener(_handleFfmpegProviderChanged);
+    if (_ownsFfmpegProvider) {
+      _ffmpegProvider.dispose();
+    }
     _coordinator.removeListener(_coordinatorListener);
     _cancelActiveRender();
     _probeTokens.clear();

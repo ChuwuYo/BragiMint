@@ -9,6 +9,7 @@ import 'constants.dart';
 import 'l10n/app_localizations.dart';
 import 'models/app_configs.dart';
 import 'providers/audio_provider.dart';
+import 'providers/ffmpeg_binary_provider.dart';
 import 'providers/locale_provider.dart';
 import 'providers/lyrics_provider.dart';
 import 'providers/navigation_provider.dart';
@@ -33,23 +34,26 @@ void main() async {
   final configsStore = AppConfigsStore();
   final sharedHttpClient = http.Client();
   final fileTaskCoordinator = FileTaskCoordinator();
-  final customFfmpegPath = ValueNotifier<String?>(null);
+  final ffmpegProvider = FfmpegBinaryProvider(
+    hasActiveTasks: () => fileTaskCoordinator.isAnyWorkbenchBusy,
+  );
   final transcodeProvider = TranscodeProvider(
     coordinator: fileTaskCoordinator,
-    customFfmpegPathNotifier: customFfmpegPath,
+    ffmpegProvider: ffmpegProvider,
   );
   final audioProvider = AudioProvider(
     coordinator: fileTaskCoordinator,
     metadataRepository: MetadataRepository.production(
       client: sharedHttpClient,
-      webpConverter: (bytes) => CoverImageService.compressToJpeg(
+      webpConverter: (bytes) async => CoverImageService.compressToJpeg(
         bytes,
         quality: 95,
         maxDimension: 0,
-        customFfmpegPath: customFfmpegPath.value,
+        ffmpegPath: await ffmpegProvider.ensureFfmpegPath(),
+        resolveFfmpegIfMissing: false,
       ),
     ),
-    customFfmpegPathResolver: () => customFfmpegPath.value,
+    ffmpegPathResolver: ffmpegProvider.ensureFfmpegPath,
   );
   final lyricsProvider = LyricsProvider(
     coordinator: fileTaskCoordinator,
@@ -57,8 +61,7 @@ void main() async {
   );
   final spectrogramProvider = SpectrogramProvider(
     coordinator: fileTaskCoordinator,
-    customFfmpegPathResolver: () => transcodeProvider.customFfmpegPath,
-    customFfprobePathResolver: () => transcodeProvider.customFfprobePath,
+    ffmpegProvider: ffmpegProvider,
   );
   final localeController = LocaleController();
   final themeController = ThemeController();
@@ -70,7 +73,8 @@ void main() async {
         audioProvider.isBusy ||
         transcodeProvider.isBusy ||
         lyricsProvider.isBusy ||
-        spectrogramProvider.isBusy,
+        spectrogramProvider.isBusy ||
+        ffmpegProvider.isInstalling,
   );
 
   final settings = await configsStore.load();
@@ -113,13 +117,12 @@ void main() async {
     transcodeProvider.setOutputDirectory(settings.transcodeOutputDirectory);
     if (settings.ffmpegPath != null || settings.ffprobePath != null) {
       unawaited(
-        transcodeProvider.setCustomBinaryPaths(
+        ffmpegProvider.setCustomBinaryPaths(
           ffmpegPath: settings.ffmpegPath,
           ffprobePath: settings.ffprobePath,
           validateExecutable: true,
         ),
       );
-      unawaited(spectrogramProvider.refreshBinaryStatus(validateCustom: true));
     }
     transcodeProvider.setConcurrency(settings.transcodeConcurrency);
     transcodeProvider.setSortCriteria(settings.transcodeSortCriteria);
@@ -178,8 +181,8 @@ void main() async {
       enableTranscodeDither: transcodeProvider.enableDither,
       transcodeOutputMode: transcodeProvider.outputMode,
       transcodeOutputDirectory: transcodeProvider.outputDirectory,
-      ffmpegPath: transcodeProvider.customFfmpegPath,
-      ffprobePath: transcodeProvider.customFfprobePath,
+      ffmpegPath: ffmpegProvider.customFfmpegPath,
+      ffprobePath: ffmpegProvider.customFfprobePath,
       transcodeConcurrency: transcodeProvider.concurrency,
       transcodeSortCriteria: transcodeProvider.sortCriteria,
       transcodeSortAscending: transcodeProvider.sortAscending,
@@ -246,24 +249,24 @@ void main() async {
   }
 
   var lastBinaryPaths = (
-    transcodeProvider.customFfmpegPath,
-    transcodeProvider.customFfprobePath,
+    ffmpegProvider.customFfmpegPath,
+    ffmpegProvider.customFfprobePath,
   );
-  void handleTranscodeChanged() {
-    scheduleSave();
+  void handleFfmpegChanged() {
     final next = (
-      transcodeProvider.customFfmpegPath,
-      transcodeProvider.customFfprobePath,
+      ffmpegProvider.customFfmpegPath,
+      ffmpegProvider.customFfprobePath,
     );
     if (next == lastBinaryPaths) return;
     lastBinaryPaths = next;
-    unawaited(spectrogramProvider.refreshBinaryStatus(validateCustom: true));
+    scheduleSave();
   }
 
   localeController.addListener(scheduleSave);
   themeController.addListener(handleThemeChanged);
   audioProvider.addListener(scheduleSave);
-  transcodeProvider.addListener(handleTranscodeChanged);
+  transcodeProvider.addListener(scheduleSave);
+  ffmpegProvider.addListener(handleFfmpegChanged);
   lyricsProvider.addListener(scheduleSave);
   spectrogramProvider.addListener(handleSpectrogramChanged);
   navigationController.addListener(scheduleSave);
@@ -291,6 +294,7 @@ void main() async {
   runApp(
     MultiProvider(
       providers: [
+        ChangeNotifierProvider.value(value: ffmpegProvider),
         ChangeNotifierProvider.value(value: audioProvider),
         ChangeNotifierProvider.value(value: transcodeProvider),
         ChangeNotifierProvider.value(value: lyricsProvider),

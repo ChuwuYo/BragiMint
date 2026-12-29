@@ -1,0 +1,481 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../constants.dart';
+import '../../l10n/app_localizations.dart';
+import '../../providers/ffmpeg_binary_provider.dart';
+import '../../services/cover_image_service.dart';
+import '../../services/error_message_mapper.dart';
+import '../../services/ffmpeg_binary_service.dart';
+import '../../services/ffmpeg_installer_service.dart';
+import '../common/bragimint_snack_bar.dart';
+import '../common/setting_item_header.dart';
+
+class FfmpegSettings extends StatelessWidget {
+  const FfmpegSettings({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final provider = context.watch<FfmpegBinaryProvider>();
+    final readProvider = context.read<FfmpegBinaryProvider>();
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final bodyStyle = theme.textTheme.bodyLarge?.copyWith(
+      fontWeight: FontWeight.w500,
+    );
+    final controlsLocked = provider.isLocked;
+    final ffmpegStatus = provider.ffmpegStatus;
+    final ffprobeStatus = provider.ffprobeStatus;
+    final linuxCommand = provider.linuxInstallCommand;
+    final missingCapabilities =
+        ffmpegStatus.capabilities?.missingCapabilities ?? const <String>[];
+
+    Future<void> showPickResult(CustomBinaryPickResult result) async {
+      if (!context.mounted || result == CustomBinaryPickResult.cancelled) {
+        return;
+      }
+      final message = switch (result) {
+        CustomBinaryPickResult.applied => l10n.ffmpegCustomBinaryApplied,
+        CustomBinaryPickResult.invalidBinary => l10n.ffmpegCustomBinaryInvalid,
+        CustomBinaryPickResult.notFoundInFolder =>
+          l10n.ffmpegCustomBinaryNotFoundInFolder,
+        CustomBinaryPickResult.incompleteFolder =>
+          l10n.ffmpegCustomBinaryIncompleteFolder,
+        CustomBinaryPickResult.cancelled => '',
+      };
+      BragiMintSnackBar.showFloating(context, message: message);
+    }
+
+    Future<void> handleRefresh() async {
+      await readProvider.refreshBinaryStatus(force: true);
+      if (!context.mounted) return;
+      final message = ErrorMessageMapper.formatBinaryRefreshMessage(
+        l10n,
+        readProvider.binaryErrorKind,
+      );
+      BragiMintSnackBar.showFloating(context, message: message);
+    }
+
+    Future<void> handleOpenDownloadPage() async {
+      final ok = await readProvider.openBinaryDownloadPage();
+      if (!context.mounted) return;
+      BragiMintSnackBar.showFloating(
+        context,
+        message: ok
+            ? l10n.ffmpegOpenDownloadPageSuccess
+            : l10n.ffmpegOpenDownloadPageFailed,
+      );
+    }
+
+    Future<void> handleOpenBinaryFolder() async {
+      final ok = await readProvider.openBinaryFolder();
+      if (!context.mounted) return;
+      BragiMintSnackBar.showFloating(
+        context,
+        message: ok
+            ? l10n.ffmpegOpenBinaryFolderSuccess
+            : l10n.ffmpegOpenBinaryFolderFailed,
+      );
+    }
+
+    String sourceLabel(FfmpegBinarySource source) => switch (source) {
+      FfmpegBinarySource.custom => l10n.ffmpegBinarySourceCustom,
+      FfmpegBinarySource.bundled => l10n.ffmpegBinarySourceBundled,
+      FfmpegBinarySource.systemPath => l10n.ffmpegBinarySourceSystemPath,
+    };
+
+    String statusLabelFor(FfmpegToolStatus status) {
+      if (status.isInvalid) return l10n.ffmpegBinarySourceInvalid;
+      if (status.isFound) return sourceLabel(status.source!);
+      return l10n.ffmpegBinarySourceMissing;
+    }
+
+    Widget buildBinaryRow({
+      required String toolLabel,
+      required FfmpegToolStatus status,
+    }) {
+      final isError = !status.isFound;
+      final effectivePath = status.path;
+      return Padding(
+        padding: const EdgeInsets.only(top: AppConstants.spacingSmall),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: AppConstants.binaryToolLabelWidth,
+              child: Text(
+                toolLabel,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppConstants.spacingSmall),
+            Expanded(
+              child: Tooltip(
+                message: effectivePath ?? '',
+                child: Text(
+                  effectivePath ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: isError ? scheme.error : scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+            if (status.isFound && status.version != null) ...[
+              const SizedBox(width: AppConstants.spacingSmall),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppConstants.spacingSmall,
+                  vertical: AppConstants.spacingTiny,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(
+                    AppConstants.borderRadiusSmall,
+                  ),
+                ),
+                child: Text(
+                  l10n.ffmpegVersionLabel(status.version!),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontFamily: AppConstants.monospaceFontFamily,
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(width: AppConstants.spacingSmall),
+            Text(
+              statusLabelFor(status),
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: isError ? scheme.error : scheme.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SettingItemHeader(
+          title: l10n.ffmpegToolchainTitle,
+          helpText: l10n.ffmpegToolchainHelp,
+          titleStyle: bodyStyle,
+          trailing: provider.isValidatingBinary || provider.isRefreshing
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : null,
+        ),
+        buildBinaryRow(
+          toolLabel: AppConstants.ffmpegBaseName,
+          status: ffmpegStatus,
+        ),
+        buildBinaryRow(
+          toolLabel: AppConstants.ffprobeBaseName,
+          status: ffprobeStatus,
+        ),
+        if (missingCapabilities.isNotEmpty) ...[
+          const SizedBox(height: AppConstants.spacingSmall),
+          _InstallStatusCallout(
+            icon: Icons.warning_amber_outlined,
+            color: scheme.tertiary,
+            text: l10n.ffmpegCapabilitiesMissing(
+              missingCapabilities.join(', '),
+            ),
+          ),
+        ],
+        const SizedBox(height: AppConstants.spacingMedium),
+        if (provider.supportsOneClickInstall) ...[
+          _buildWindowsInstallSection(
+            context,
+            l10n,
+            provider,
+            readProvider,
+            controlsLocked,
+            hasFoundBoth: ffmpegStatus.isFound && ffprobeStatus.isFound,
+          ),
+          const SizedBox(height: AppConstants.spacingMedium),
+        ] else if (linuxCommand != null) ...[
+          Text(
+            l10n.ffmpegInstallLinuxHint,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: AppConstants.spacingSmall),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppConstants.spacingMediumSmall,
+              vertical: AppConstants.spacingSmall,
+            ),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(
+                AppConstants.borderRadiusSmall,
+              ),
+              border: Border.all(
+                color: scheme.outlineVariant.withValues(alpha: 0.6),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SelectableText(
+                    linuxCommand,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontFamily: AppConstants.monospaceFontFamily,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppConstants.spacingSmall),
+                IconButton(
+                  tooltip: l10n.updateCopyCommand,
+                  icon: const Icon(
+                    Icons.copy_outlined,
+                    size: AppConstants.iconSizeSmall,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () async {
+                    final ok = await readProvider.copyLinuxInstallCommand();
+                    if (!ok || !context.mounted) return;
+                    BragiMintSnackBar.showFloating(
+                      context,
+                      message: l10n.updateCommandCopied,
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppConstants.spacingMedium),
+        ],
+        Wrap(
+          spacing: AppConstants.spacingSmall,
+          runSpacing: AppConstants.spacingSmall,
+          children: [
+            OutlinedButton.icon(
+              onPressed: controlsLocked
+                  ? null
+                  : () async => showPickResult(
+                      await readProvider.pickAndSetCustomBinaryFolder(),
+                    ),
+              icon: const Icon(Icons.folder_open),
+              label: Text(l10n.ffmpegPickBinaryFolder),
+            ),
+            OutlinedButton.icon(
+              onPressed: controlsLocked
+                  ? null
+                  : () async => showPickResult(
+                      await readProvider.pickAndSetCustomFfmpeg(),
+                    ),
+              icon: const Icon(Icons.file_open_outlined),
+              label: Text(l10n.ffmpegPickFfmpeg),
+            ),
+            OutlinedButton.icon(
+              onPressed: controlsLocked
+                  ? null
+                  : () async => showPickResult(
+                      await readProvider.pickAndSetCustomFfprobe(),
+                    ),
+              icon: const Icon(Icons.file_open_outlined),
+              label: Text(l10n.ffmpegPickFfprobe),
+            ),
+            OutlinedButton.icon(
+              onPressed: controlsLocked ? null : handleRefresh,
+              icon: const Icon(Icons.refresh),
+              label: Text(l10n.ffmpegRefreshBinary),
+            ),
+            OutlinedButton.icon(
+              onPressed: controlsLocked ? null : handleOpenDownloadPage,
+              icon: const Icon(Icons.open_in_new),
+              label: Text(l10n.ffmpegOpenDownloadPage),
+            ),
+            OutlinedButton.icon(
+              onPressed: controlsLocked ? null : handleOpenBinaryFolder,
+              icon: const Icon(Icons.folder_outlined),
+              label: Text(l10n.ffmpegOpenBinaryFolder),
+            ),
+            if (provider.hasCustomBinaryPath)
+              TextButton.icon(
+                onPressed: controlsLocked
+                    ? null
+                    : readProvider.resetCustomBinaryPaths,
+                icon: const Icon(Icons.restart_alt),
+                label: Text(l10n.ffmpegResetBinaryPaths),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildWindowsInstallSection(
+    BuildContext context,
+    AppLocalizations l10n,
+    FfmpegBinaryProvider provider,
+    FfmpegBinaryProvider readProvider,
+    bool controlsLocked, {
+    required bool hasFoundBoth,
+  }) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final state = provider.installState;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: AppConstants.spacingSmall,
+          runSpacing: AppConstants.spacingSmall,
+          children: [
+            if (!provider.isInstalling)
+              FilledButton.tonalIcon(
+                onPressed: controlsLocked
+                    ? null
+                    : readProvider.startOneClickInstall,
+                icon: const Icon(Icons.download_outlined),
+                label: Text(
+                  hasFoundBoth
+                      ? l10n.ffmpegReinstallButton
+                      : l10n.ffmpegInstallButton,
+                ),
+              ),
+            if (provider.isInstalling)
+              OutlinedButton(
+                onPressed: readProvider.cancelInstall,
+                child: Text(l10n.cancel),
+              ),
+          ],
+        ),
+        if (state != FfmpegInstallState.idle) ...[
+          const SizedBox(height: AppConstants.spacingSmall),
+          switch (state) {
+            FfmpegInstallState.idle => const SizedBox.shrink(),
+            FfmpegInstallState.fetchingChecksum => _InstallStatusCallout(
+              icon: Icons.security_outlined,
+              color: scheme.primary,
+              text: l10n.ffmpegInstallFetchingChecksum,
+              showSpinner: true,
+            ),
+            FfmpegInstallState.downloading => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LinearProgressIndicator(
+                  value: provider.totalBytes > 0
+                      ? provider.installProgress
+                      : null,
+                  borderRadius: BorderRadius.circular(
+                    AppConstants.progressBorderRadius,
+                  ),
+                ),
+                const SizedBox(height: AppConstants.spacingExtraSmall),
+                Text(
+                  l10n.ffmpegInstallDownloadingProgress(
+                    CoverImageService.formatByteSize(provider.downloadedBytes),
+                    CoverImageService.formatByteSize(provider.totalBytes),
+                  ),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            FfmpegInstallState.verifying => _InstallStatusCallout(
+              icon: Icons.verified_user_outlined,
+              color: scheme.primary,
+              text: l10n.ffmpegInstallVerifying,
+              showSpinner: true,
+            ),
+            FfmpegInstallState.extracting => _InstallStatusCallout(
+              icon: Icons.unarchive_outlined,
+              color: scheme.primary,
+              text: l10n.ffmpegInstallExtracting,
+              showSpinner: true,
+            ),
+            FfmpegInstallState.validating => _InstallStatusCallout(
+              icon: Icons.check_circle_outline,
+              color: scheme.primary,
+              text: l10n.ffmpegInstallValidating,
+              showSpinner: true,
+            ),
+            FfmpegInstallState.installed => _InstallStatusCallout(
+              icon: Icons.check_circle_outline,
+              color: scheme.primary,
+              text: l10n.ffmpegInstallSuccess,
+            ),
+            FfmpegInstallState.cancelled => _InstallStatusCallout(
+              icon: Icons.cancel_outlined,
+              color: scheme.onSurfaceVariant,
+              text: l10n.ffmpegInstallCancelled,
+            ),
+            FfmpegInstallState.error => _InstallStatusCallout(
+              icon: Icons.error_outline,
+              color: scheme.error,
+              text: ErrorMessageMapper.formatFfmpegInstallError(
+                l10n,
+                provider.installErrorKind ?? FfmpegInstallErrorKind.network,
+              ),
+            ),
+          },
+        ],
+      ],
+    );
+  }
+}
+
+class _InstallStatusCallout extends StatelessWidget {
+  const _InstallStatusCallout({
+    required this.icon,
+    required this.color,
+    required this.text,
+    this.showSpinner = false,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String text;
+  final bool showSpinner;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppConstants.spacingMediumSmall),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(AppConstants.borderRadiusMedium),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          if (showSpinner)
+            SizedBox(
+              width: AppConstants.iconSizeSmall,
+              height: AppConstants.iconSizeSmall,
+              child: CircularProgressIndicator(strokeWidth: 2, color: color),
+            )
+          else
+            Icon(icon, size: AppConstants.iconSizeNotice, color: color),
+          const SizedBox(width: AppConstants.spacingSmall),
+          Expanded(
+            child: Text(
+              text,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -7,6 +7,7 @@ import '../providers/navigation_provider.dart';
 import '../providers/theme_provider.dart';
 import '../widgets/common/category_tab_bar.dart';
 import '../widgets/common/selectable_card.dart';
+import '../widgets/settings/ffmpeg_settings.dart';
 import '../widgets/settings/font_family_selector.dart';
 import '../widgets/settings/general_settings.dart';
 import '../widgets/settings/lyrics_settings.dart';
@@ -105,6 +106,11 @@ class _SettingsPageState extends State<SettingsPage> {
         value: SettingsCategory.lyrics,
         icon: Icons.lyrics_outlined,
         label: l10n.lyricsSettings,
+      ),
+      CategoryTabItem(
+        value: SettingsCategory.ffmpeg,
+        icon: Icons.build_outlined,
+        label: l10n.ffmpegSettings,
       ),
     ];
 
@@ -225,6 +231,10 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsCategory.lyrics => _SettingsCard(
         title: l10n.lyricsSettings,
         children: const [LyricsSettings()],
+      ),
+      SettingsCategory.ffmpeg => _SettingsCard(
+        title: l10n.ffmpegSettings,
+        children: const [FfmpegSettings()],
       ),
     };
   }

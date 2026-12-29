@@ -535,104 +535,211 @@ class AppLocalizationsEn extends AppLocalizations {
       'Output folder is required for this output mode';
 
   @override
-  String get transcodeSkipBinaryMissing => 'FFmpeg binaries are missing';
+  String get ffmpegSettings => 'FFmpeg toolchain';
 
   @override
-  String get transcodeBinaryMissingHintWindows =>
-      'Install ffmpeg and ffprobe onto PATH, or place ffmpeg.exe and ffprobe.exe in the FFmpeg folder.';
+  String get ffmpegBinaryMissing => 'FFmpeg binaries are missing';
 
   @override
-  String get transcodeBinaryMissingHintLinux =>
+  String get ffmpegBinaryMissingHintWindows =>
+      'Install ffmpeg and ffprobe onto PATH, download them in FFmpeg settings, or place ffmpeg.exe and ffprobe.exe in the FFmpeg folder.';
+
+  @override
+  String get ffmpegBinaryMissingHintLinux =>
       'Install FFmpeg via your package manager (for example: sudo apt install ffmpeg), or place ffmpeg and ffprobe in the FFmpeg folder.';
 
   @override
-  String get transcodeCustomFfmpegInvalid =>
+  String get ffmpegCustomFfmpegInvalid =>
       'Custom FFmpeg path is invalid or missing';
 
   @override
-  String get transcodeCustomFfprobeInvalid =>
+  String get ffmpegCustomFfprobeInvalid =>
       'Custom FFprobe path is invalid or missing';
 
   @override
-  String get transcodeConfigureBinaryPath => 'Configure path';
+  String get ffmpegBinaryInvalid =>
+      'Detected FFmpeg executable failed validation';
 
   @override
-  String get transcodeBinaryPathsTitle => 'FFmpeg & FFprobe paths';
+  String get ffprobeBinaryInvalid =>
+      'Detected FFprobe executable failed validation';
 
   @override
-  String get transcodeBinaryPathsHelp =>
-      'Leave unset to detect automatically from system PATH or the local tools folder. Invalid custom paths report an error instead of falling back silently.';
+  String get ffmpegConfigureBinaryPath => 'Configure FFmpeg';
 
   @override
-  String get transcodeBinarySourceCustom => 'Custom';
+  String get ffmpegToolchainTitle => 'FFmpeg & FFprobe toolchain';
 
   @override
-  String get transcodeBinarySourceBundled => 'Tools folder';
+  String get ffmpegToolchainHelp =>
+      'Shared across transcoding, spectrogram analysis, and cover conversion. Leave custom paths unset to detect automatically from the tools folder or system PATH.';
 
   @override
-  String get transcodeBinarySourceSystemPath => 'System PATH';
+  String get ffmpegBinarySourceCustom => 'Custom';
 
   @override
-  String get transcodeBinarySourceMissing => 'Not found';
+  String get ffmpegBinarySourceBundled => 'Tools folder';
 
   @override
-  String get transcodeBinarySourceInvalid => 'Invalid path';
+  String get ffmpegBinarySourceSystemPath => 'System PATH';
 
   @override
-  String get transcodePickBinaryFolder => 'Choose folder';
+  String get ffmpegBinarySourceMissing => 'Not found';
 
   @override
-  String get transcodePickFfmpeg => 'Choose ffmpeg';
+  String get ffmpegBinarySourceInvalid => 'Invalid path';
 
   @override
-  String get transcodePickFfprobe => 'Choose ffprobe';
+  String ffmpegVersionLabel(String version) {
+    return 'v$version';
+  }
 
   @override
-  String get transcodeResetBinaryPaths => 'Reset to auto-detect';
+  String ffmpegCapabilitiesMissing(String capabilities) {
+    return 'Missing capabilities: $capabilities. Some features may not work with this build.';
+  }
 
   @override
-  String get transcodeCustomBinaryApplied => 'Custom binary path updated';
+  String get ffmpegPickBinaryFolder => 'Choose folder';
 
   @override
-  String get transcodeCustomBinaryInvalid =>
+  String get ffmpegPickFfmpeg => 'Choose ffmpeg';
+
+  @override
+  String get ffmpegPickFfprobe => 'Choose ffprobe';
+
+  @override
+  String get ffmpegResetBinaryPaths => 'Reset to auto-detect';
+
+  @override
+  String get ffmpegCustomBinaryApplied => 'Custom binary path updated';
+
+  @override
+  String get ffmpegCustomBinaryInvalid =>
       'Selected file is not a valid FFmpeg/FFprobe executable';
 
   @override
-  String get transcodeCustomBinaryNotFoundInFolder =>
+  String get ffmpegCustomBinaryNotFoundInFolder =>
       'No ffmpeg or ffprobe executable found in this folder';
 
   @override
-  String get transcodeCustomBinaryIncompleteFolder =>
+  String get ffmpegCustomBinaryIncompleteFolder =>
       'This folder must contain both ffmpeg and ffprobe executables';
 
   @override
-  String get transcodeOpenDownloadPage => 'Open FFmpeg download page';
+  String get ffmpegOpenDownloadPage => 'Open FFmpeg download page';
 
   @override
-  String get transcodeOpenDownloadPageSuccess => 'FFmpeg download page opened';
+  String get ffmpegOpenDownloadPageSuccess => 'FFmpeg download page opened';
 
   @override
-  String get transcodeOpenDownloadPageFailed =>
+  String get ffmpegOpenDownloadPageFailed =>
       'Failed to open FFmpeg download page';
 
   @override
-  String get transcodeOpenBinaryFolder => 'Open FFmpeg folder';
+  String get ffmpegOpenBinaryFolder => 'Open FFmpeg folder';
 
   @override
-  String get transcodeOpenBinaryFolderSuccess => 'FFmpeg folder opened';
+  String get ffmpegOpenBinaryFolderSuccess => 'FFmpeg folder opened';
 
   @override
-  String get transcodeOpenBinaryFolderFailed => 'Failed to open FFmpeg folder';
+  String get ffmpegOpenBinaryFolderFailed => 'Failed to open FFmpeg folder';
 
   @override
-  String get transcodeRefreshBinary => 'Refresh check';
+  String get ffmpegRefreshBinary => 'Refresh check';
 
   @override
-  String get transcodeRefreshBinarySuccess => 'FFmpeg binaries detected';
+  String get ffmpegRefreshBinarySuccess => 'FFmpeg binaries detected';
 
   @override
-  String get transcodeRefreshBinaryStillMissing =>
+  String get ffmpegRefreshBinaryStillMissing =>
       'FFmpeg binaries are still missing';
+
+  @override
+  String get ffmpegInstallButton => 'Download & install FFmpeg';
+
+  @override
+  String get ffmpegReinstallButton => 'Reinstall / update FFmpeg';
+
+  @override
+  String get ffmpegInstallFetchingChecksum =>
+      'Fetching official SHA-256 checksum...';
+
+  @override
+  String ffmpegInstallDownloadingProgress(String downloaded, String total) {
+    return 'Downloading FFmpeg... $downloaded / $total';
+  }
+
+  @override
+  String get ffmpegInstallVerifying => 'Verifying SHA-256 checksum...';
+
+  @override
+  String get ffmpegInstallExtracting => 'Extracting ffmpeg and ffprobe...';
+
+  @override
+  String get ffmpegInstallValidating => 'Validating executables...';
+
+  @override
+  String get ffmpegInstallSuccess =>
+      'FFmpeg installed and verified successfully';
+
+  @override
+  String get ffmpegInstallCancelled => 'FFmpeg download cancelled';
+
+  @override
+  String get ffmpegInstallLinuxHint =>
+      'Install FFmpeg with your system package manager:';
+
+  @override
+  String get ffmpegInstallErrorNetwork =>
+      'Failed to download FFmpeg. Check your network or proxy settings.';
+
+  @override
+  String get ffmpegInstallErrorRateLimited =>
+      'Download server rate limit reached. Try again later.';
+
+  @override
+  String get ffmpegInstallErrorUnsafeUrl =>
+      'Blocked an untrusted download URL.';
+
+  @override
+  String get ffmpegInstallErrorTooManyRedirects =>
+      'Too many redirects while downloading FFmpeg.';
+
+  @override
+  String get ffmpegInstallErrorTooLarge =>
+      'Downloaded archive exceeded the safety size limit.';
+
+  @override
+  String get ffmpegInstallErrorTimeout => 'FFmpeg installation timed out.';
+
+  @override
+  String get ffmpegInstallErrorChecksumMissing =>
+      'Official SHA-256 checksum could not be retrieved.';
+
+  @override
+  String get ffmpegInstallErrorChecksumMismatch =>
+      'SHA-256 checksum verification failed. The archive was discarded.';
+
+  @override
+  String get ffmpegInstallErrorExtractFailed =>
+      'Failed to extract FFmpeg binaries from the archive.';
+
+  @override
+  String get ffmpegInstallErrorValidationFailed =>
+      'Downloaded FFmpeg binaries failed validation.';
+
+  @override
+  String get ffmpegInstallErrorFileSystem =>
+      'Failed to write FFmpeg binaries to disk.';
+
+  @override
+  String get ffmpegInstallErrorBusyTasks =>
+      'Finish active audio tasks before installing FFmpeg.';
+
+  @override
+  String get ffmpegInstallErrorUnsupported =>
+      'One-click installation is not supported on this platform.';
 
   @override
   String get transcodeShowAll => 'Show all';

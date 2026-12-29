@@ -25,6 +25,9 @@ class _MutableBinaryService extends FfmpegBinaryService {
     Future<Process> Function(String executable, List<String> arguments)?
     startProcess,
     Duration pathLookupTimeout = AppConstants.ffmpegPathLookupTimeout,
+    bool validateExecutables = false,
+    bool probeCapabilities = false,
+    bool bypassValidationCache = false,
   }) async {
     if (isFound()) {
       return const FakeBinaryService.found().resolveDetailed();

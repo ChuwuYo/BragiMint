@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/l10n/app_localizations.dart';
 import 'package:bragimint/providers/audio_provider.dart';
+import 'package:bragimint/providers/ffmpeg_binary_provider.dart';
 import 'package:bragimint/providers/locale_provider.dart';
 import 'package:bragimint/providers/lyrics_provider.dart';
 import 'package:bragimint/providers/navigation_provider.dart';
@@ -31,6 +32,9 @@ Widget _buildTestApp({
   return MultiProvider(
     providers: [
       ChangeNotifierProvider.value(value: audioProvider),
+      ChangeNotifierProvider<FfmpegBinaryProvider>.value(
+        value: transcodeProvider.ffmpegProvider,
+      ),
       ChangeNotifierProvider.value(value: localeController),
       ChangeNotifierProvider.value(value: themeController),
       ChangeNotifierProvider.value(value: transcodeProvider),
@@ -213,8 +217,14 @@ void main() {
     await tester.tap(find.text('转码设置'));
     await tester.pumpAndSettle();
     expect(find.text('启用三角概率密度抖动'), findsOneWidget);
-    expect(find.text('FFmpeg 与 FFprobe 路径'), findsOneWidget);
-    expect(find.byType(SettingItemHeader), findsNWidgets(3));
+    expect(find.text('FFmpeg 与 FFprobe 工具链'), findsNothing);
+    expect(find.byType(SettingItemHeader), findsNWidgets(2));
+
+    // Switch to FFmpeg toolchain settings category.
+    await tester.ensureVisible(find.text('FFmpeg 工具链'));
+    await tester.tap(find.text('FFmpeg 工具链'));
+    await tester.pumpAndSettle();
+    expect(find.text('FFmpeg 与 FFprobe 工具链'), findsOneWidget);
 
     // Switch to Lyrics settings category.
     await tester.ensureVisible(find.text('歌词设置'));

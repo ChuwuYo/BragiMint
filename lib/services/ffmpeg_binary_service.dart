@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,6 +7,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 
 import '../constants.dart';
+import 'file_service.dart';
 import 'platform_launcher.dart';
 import 'platform_paths.dart';
 import 'process_utils.dart';
@@ -16,21 +18,79 @@ enum FfmpegBinaryErrorKind {
   missing,
   customFfmpegInvalid,
   customFfprobeInvalid,
+  ffmpegInvalid,
+  ffprobeInvalid,
+}
+
+class FfmpegCapabilities {
+  const FfmpegCapabilities({this.hasShowSpectrumPic, this.hasLibMp3Lame});
+
+  final bool? hasShowSpectrumPic;
+  final bool? hasLibMp3Lame;
+
+  List<String> get missingCapabilities => [
+    if (hasShowSpectrumPic == false)
+      AppConstants.ffmpegCapabilityShowSpectrumPic,
+    if (hasLibMp3Lame == false) AppConstants.ffmpegCapabilityLibMp3Lame,
+  ];
+
+  bool get hasMissingCapabilities =>
+      hasShowSpectrumPic == false || hasLibMp3Lame == false;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is FfmpegCapabilities &&
+        other.hasShowSpectrumPic == hasShowSpectrumPic &&
+        other.hasLibMp3Lame == hasLibMp3Lame;
+  }
+
+  @override
+  int get hashCode => Object.hash(hasShowSpectrumPic, hasLibMp3Lame);
+}
+
+class FfmpegToolProbe {
+  const FfmpegToolProbe({
+    required this.isValid,
+    this.version,
+    this.capabilities,
+  });
+
+  const FfmpegToolProbe.invalid()
+    : isValid = false,
+      version = null,
+      capabilities = null;
+
+  final bool isValid;
+  final String? version;
+  final FfmpegCapabilities? capabilities;
 }
 
 class FfmpegToolStatus {
   final String? path;
   final FfmpegBinarySource? source;
   final bool isInvalid;
+  final String? version;
+  final FfmpegCapabilities? capabilities;
 
-  const FfmpegToolStatus.found(this.path, this.source) : isInvalid = false;
+  const FfmpegToolStatus.found(
+    this.path,
+    this.source, {
+    this.version,
+    this.capabilities,
+  }) : isInvalid = false;
 
-  const FfmpegToolStatus.invalid(this.path) : source = null, isInvalid = true;
+  const FfmpegToolStatus.invalid(this.path, {this.source})
+    : isInvalid = true,
+      version = null,
+      capabilities = null;
 
   const FfmpegToolStatus.missing()
     : path = null,
       source = null,
-      isInvalid = false;
+      isInvalid = false,
+      version = null,
+      capabilities = null;
 
   bool get isFound => path != null && !isInvalid;
 }
@@ -76,27 +136,48 @@ class FfmpegBinaryResolution {
       ffmpegStatus ??
       (paths != null
           ? FfmpegToolStatus.found(paths!.ffmpegPath, paths!.ffmpegSource)
-          : errorKind == FfmpegBinaryErrorKind.customFfmpegInvalid
-          ? FfmpegToolStatus.invalid(errorPath)
+          : (errorKind == FfmpegBinaryErrorKind.customFfmpegInvalid ||
+                errorKind == FfmpegBinaryErrorKind.ffmpegInvalid)
+          ? FfmpegToolStatus.invalid(
+              errorPath,
+              source: errorKind == FfmpegBinaryErrorKind.customFfmpegInvalid
+                  ? FfmpegBinarySource.custom
+                  : null,
+            )
           : const FfmpegToolStatus.missing());
 
   FfmpegToolStatus get effectiveFfprobeStatus =>
       ffprobeStatus ??
       (paths != null
           ? FfmpegToolStatus.found(paths!.ffprobePath, paths!.ffprobeSource)
-          : errorKind == FfmpegBinaryErrorKind.customFfprobeInvalid
-          ? FfmpegToolStatus.invalid(errorPath)
+          : (errorKind == FfmpegBinaryErrorKind.customFfprobeInvalid ||
+                errorKind == FfmpegBinaryErrorKind.ffprobeInvalid)
+          ? FfmpegToolStatus.invalid(
+              errorPath,
+              source: errorKind == FfmpegBinaryErrorKind.customFfprobeInvalid
+                  ? FfmpegBinarySource.custom
+                  : null,
+            )
           : const FfmpegToolStatus.missing());
 
   String? get errorMessage => switch (errorKind) {
     null => null,
-    FfmpegBinaryErrorKind.missing => AppConstants.transcodeSkipBinaryMissing,
+    FfmpegBinaryErrorKind.missing => AppConstants.ffmpegBinaryMissing,
     FfmpegBinaryErrorKind.customFfmpegInvalid =>
-      AppConstants.transcodeCustomFfmpegInvalid,
+      AppConstants.ffmpegCustomFfmpegInvalid,
     FfmpegBinaryErrorKind.customFfprobeInvalid =>
-      AppConstants.transcodeCustomFfprobeInvalid,
+      AppConstants.ffmpegCustomFfprobeInvalid,
+    FfmpegBinaryErrorKind.ffmpegInvalid => AppConstants.ffmpegBinaryInvalid,
+    FfmpegBinaryErrorKind.ffprobeInvalid => AppConstants.ffprobeBinaryInvalid,
   };
 }
+
+typedef _ProbeCacheKey = (
+  String expectedTool,
+  String canonicalPath,
+  int size,
+  int modifiedMicros,
+);
 
 class FfmpegBinaryService {
   const FfmpegBinaryService({
@@ -104,6 +185,12 @@ class FfmpegBinaryService {
   }) : _candidateDirectoriesOverride = candidateDirectories;
 
   final List<String>? _candidateDirectoriesOverride;
+
+  static final LinkedHashMap<_ProbeCacheKey, FfmpegToolProbe> _probeCache =
+      LinkedHashMap<_ProbeCacheKey, FfmpegToolProbe>();
+
+  @visibleForTesting
+  static void clearProbeCache() => _probeCache.clear();
 
   static String executableName(String baseName) =>
       AppConstants.executableNameFor(baseName, isWindows: Platform.isWindows);
@@ -120,6 +207,32 @@ class FfmpegBinaryService {
     return trimmed.isEmpty ? null : trimmed;
   }
 
+  /// Parses the version token from the first non-empty line of
+  /// `<expectedTool> -version` output.
+  @visibleForTesting
+  static String? parseVersionOutput(
+    String stdout, {
+    required String expectedTool,
+  }) {
+    final pattern = RegExp(
+      '\\b${RegExp.escape(expectedTool)}\\s+version\\s+(\\S+)',
+      caseSensitive: false,
+    );
+    for (final rawLine in stdout.split(RegExp(r'\r?\n'))) {
+      final line = rawLine.trim();
+      if (line.isEmpty) continue;
+      final match = pattern.firstMatch(line);
+      return match?.group(1);
+    }
+    return null;
+  }
+
+  /// Returns whether [name] appears as a standalone token in FFmpeg
+  /// `-filters` or `-encoders` output.
+  @visibleForTesting
+  static bool parseCapabilitySupport(String stdout, String name) =>
+      RegExp('\\b${RegExp.escape(name)}\\b').hasMatch(stdout);
+
   static Future<bool> _isExistingFile(String path) async =>
       (await FileSystemEntity.type(path)) == FileSystemEntityType.file;
 
@@ -132,34 +245,46 @@ class FfmpegBinaryService {
   /// Priority for each binary:
   /// 1. User-specified custom path (invalid custom path reports an error
   ///    instead of silently falling back to another version).
-  /// 2. Bundled directories (`exeDir`, `tools/ffmpeg/<platform>`, Windows
-  ///    `%LOCALAPPDATA%/BragiMint/tools/ffmpeg/windows`).
+  /// 2. Bundled directories (`exeDir`, `tools/ffmpeg/<platform>`, user data dir).
   /// 3. System `PATH`.
   Future<FfmpegBinaryResolution> resolveDetailed({
     String? customFfmpegPath,
     String? customFfprobePath,
-    @visibleForTesting
-    Future<Process> Function(String executable, List<String> arguments)?
-    startProcess,
+    bool validateExecutables = false,
+    bool probeCapabilities = false,
+    bool bypassValidationCache = false,
+    @visibleForTesting ProcessStarter? startProcess,
     @visibleForTesting
     Duration pathLookupTimeout = AppConstants.ffmpegPathLookupTimeout,
   }) async {
-    final ffmpeg = await _resolveTool(
-      baseName: AppConstants.ffmpegBaseName,
-      customPath: customFfmpegPath,
-      startProcess: startProcess,
-      pathLookupTimeout: pathLookupTimeout,
-    );
-    final ffprobe = await _resolveTool(
-      baseName: AppConstants.ffprobeBaseName,
-      customPath: customFfprobePath,
-      startProcess: startProcess,
-      pathLookupTimeout: pathLookupTimeout,
-    );
+    final results = await Future.wait<FfmpegToolStatus>([
+      _resolveTool(
+        baseName: AppConstants.ffmpegBaseName,
+        customPath: customFfmpegPath,
+        validateExecutables: validateExecutables,
+        probeCapabilities: probeCapabilities,
+        bypassValidationCache: bypassValidationCache,
+        startProcess: startProcess,
+        pathLookupTimeout: pathLookupTimeout,
+      ),
+      _resolveTool(
+        baseName: AppConstants.ffprobeBaseName,
+        customPath: customFfprobePath,
+        validateExecutables: validateExecutables,
+        probeCapabilities: false,
+        bypassValidationCache: bypassValidationCache,
+        startProcess: startProcess,
+        pathLookupTimeout: pathLookupTimeout,
+      ),
+    ]);
+    final ffmpeg = results[0];
+    final ffprobe = results[1];
 
     if (ffmpeg.isInvalid) {
       return FfmpegBinaryResolution.error(
-        FfmpegBinaryErrorKind.customFfmpegInvalid,
+        ffmpeg.source == FfmpegBinarySource.custom
+            ? FfmpegBinaryErrorKind.customFfmpegInvalid
+            : FfmpegBinaryErrorKind.ffmpegInvalid,
         errorPath: ffmpeg.path,
         ffmpegStatus: ffmpeg,
         ffprobeStatus: ffprobe,
@@ -167,7 +292,9 @@ class FfmpegBinaryService {
     }
     if (ffprobe.isInvalid) {
       return FfmpegBinaryResolution.error(
-        FfmpegBinaryErrorKind.customFfprobeInvalid,
+        ffprobe.source == FfmpegBinarySource.custom
+            ? FfmpegBinaryErrorKind.customFfprobeInvalid
+            : FfmpegBinaryErrorKind.ffprobeInvalid,
         errorPath: ffprobe.path,
         ffmpegStatus: ffmpeg,
         ffprobeStatus: ffprobe,
@@ -224,23 +351,54 @@ class FfmpegBinaryService {
     );
   }
 
-  /// Verifies that [path] exists and executes `<path> -version` successfully,
-  /// reporting [expectedTool] (`ffmpeg` or `ffprobe`).
-  Future<bool> validateBinary(
+  /// Executes `<path> -version` (and optionally `-filters`/`-encoders` for
+  /// `ffmpeg`), caching results by `(expectedTool, path, size, mtime)`.
+  Future<FfmpegToolProbe> probeBinary(
     String path, {
     required String expectedTool,
+    bool includeCapabilities = false,
+    bool bypassCache = false,
+    bool? useCache,
     Duration timeout = AppConstants.ffmpegValidationTimeout,
-    Future<Process> Function(String executable, List<String> arguments)?
-    startProcess,
+    ProcessStarter? startProcess,
   }) async {
     final normalized = normalizeOptionalPath(path);
-    if (normalized == null || !await _isExistingFile(normalized)) {
-      return false;
+    if (normalized == null) return const FfmpegToolProbe.invalid();
+
+    final FileStat stat;
+    try {
+      stat = await File(normalized).stat();
+    } on FileSystemException {
+      return const FfmpegToolProbe.invalid();
     }
+    if (stat.type != FileSystemEntityType.file) {
+      return const FfmpegToolProbe.invalid();
+    }
+
+    final shouldUseCache = useCache ?? (startProcess == null);
+    final cacheKey = (
+      expectedTool.toLowerCase(),
+      FileService.canonicalPathKey(normalized),
+      stat.size,
+      stat.modified.microsecondsSinceEpoch,
+    );
+    if (shouldUseCache && !bypassCache) {
+      final cached = _probeCache.remove(cacheKey);
+      if (cached != null) {
+        _probeCache[cacheKey] = cached;
+        if (!cached.isValid ||
+            !includeCapabilities ||
+            cached.capabilities != null) {
+          return cached;
+        }
+      }
+    }
+
+    final String? version;
     try {
       final result = await runProcessWithTimeout(
         normalized,
-        ['-version'],
+        const ['-version'],
         timeout: timeout,
         killGracePeriod: AppConstants.shortProcessKillGracePeriod,
         captureStdout: true,
@@ -248,19 +406,112 @@ class FfmpegBinaryService {
         startProcess: startProcess,
       );
       if (result.exitCode != 0) {
-        return false;
+        const invalid = FfmpegToolProbe.invalid();
+        if (shouldUseCache) _putProbeCache(cacheKey, invalid);
+        return invalid;
       }
       final stdout = const Utf8Decoder(
         allowMalformed: true,
-      ).convert(result.stdoutBytes).toLowerCase();
-      return stdout.contains('${expectedTool.toLowerCase()} version');
+      ).convert(result.stdoutBytes);
+      version = parseVersionOutput(stdout, expectedTool: expectedTool);
+      if (version == null) {
+        const invalid = FfmpegToolProbe.invalid();
+        if (shouldUseCache) _putProbeCache(cacheKey, invalid);
+        return invalid;
+      }
     } on TimeoutException {
-      return false;
+      return const FfmpegToolProbe.invalid();
     } on ProcessException {
-      return false;
+      return const FfmpegToolProbe.invalid();
     } on Exception {
-      return false;
+      return const FfmpegToolProbe.invalid();
     }
+
+    FfmpegCapabilities? capabilities;
+    if (includeCapabilities &&
+        expectedTool.toLowerCase() == AppConstants.ffmpegBaseName) {
+      capabilities = await _probeFfmpegCapabilities(
+        normalized,
+        timeout: timeout,
+        startProcess: startProcess,
+      );
+    }
+
+    final probe = FfmpegToolProbe(
+      isValid: true,
+      version: version,
+      capabilities: capabilities,
+    );
+    if (shouldUseCache) _putProbeCache(cacheKey, probe);
+    return probe;
+  }
+
+  Future<FfmpegCapabilities> _probeFfmpegCapabilities(
+    String executablePath, {
+    required Duration timeout,
+    ProcessStarter? startProcess,
+  }) async {
+    Future<bool?> checkFeature(List<String> args, String featureName) async {
+      try {
+        final result = await runProcessWithTimeout(
+          executablePath,
+          args,
+          timeout: timeout,
+          killGracePeriod: AppConstants.shortProcessKillGracePeriod,
+          captureStdout: true,
+          captureStderr: false,
+          startProcess: startProcess,
+        );
+        if (result.exitCode != 0) return null;
+        final stdout = const Utf8Decoder(
+          allowMalformed: true,
+        ).convert(result.stdoutBytes);
+        return parseCapabilitySupport(stdout, featureName);
+      } on Object {
+        return null;
+      }
+    }
+
+    final results = await Future.wait<bool?>([
+      checkFeature(const [
+        '-hide_banner',
+        '-filters',
+      ], AppConstants.ffmpegCapabilityShowSpectrumPic),
+      checkFeature(const [
+        '-hide_banner',
+        '-encoders',
+      ], AppConstants.ffmpegCapabilityLibMp3Lame),
+    ]);
+    return FfmpegCapabilities(
+      hasShowSpectrumPic: results[0],
+      hasLibMp3Lame: results[1],
+    );
+  }
+
+  static void _putProbeCache(_ProbeCacheKey key, FfmpegToolProbe probe) {
+    _probeCache.remove(key);
+    _probeCache[key] = probe;
+    while (_probeCache.length > AppConstants.ffmpegProbeCacheMaxEntries) {
+      _probeCache.remove(_probeCache.keys.first);
+    }
+  }
+
+  /// Verifies that [path] exists and executes `<path> -version` successfully,
+  /// reporting [expectedTool] (`ffmpeg` or `ffprobe`).
+  Future<bool> validateBinary(
+    String path, {
+    required String expectedTool,
+    Duration timeout = AppConstants.ffmpegValidationTimeout,
+    ProcessStarter? startProcess,
+  }) async {
+    final probe = await probeBinary(
+      path,
+      expectedTool: expectedTool,
+      includeCapabilities: false,
+      timeout: timeout,
+      startProcess: startProcess,
+    );
+    return probe.isValid;
   }
 
   String bundledBinaryFolderPath() {
@@ -275,12 +526,11 @@ class FfmpegBinaryService {
 
   Future<bool> openDownloadPage() {
     final url = Platform.isWindows
-        ? AppConstants.ffmpegWindowsDownloadUrl
+        ? AppConstants.ffmpegWindowsDownloadPageUrl
         : AppConstants.ffmpegOfficialDownloadUrl;
     return PlatformLauncher.openExternalUrl(Uri.parse(url));
   }
 
-  @visibleForTesting
   static String? userWritableBinaryFolderPath({
     required bool isWindows,
     required bool isMacOS,
@@ -391,39 +641,104 @@ class FfmpegBinaryService {
   Future<FfmpegToolStatus> _resolveTool({
     required String baseName,
     String? customPath,
-    Future<Process> Function(String executable, List<String> arguments)?
-    startProcess,
+    bool validateExecutables = false,
+    bool probeCapabilities = false,
+    bool bypassValidationCache = false,
+    ProcessStarter? startProcess,
     Duration pathLookupTimeout = AppConstants.ffmpegPathLookupTimeout,
   }) async {
     final normalized = normalizeOptionalPath(customPath);
     if (normalized != null) {
-      return await _isExistingFile(normalized)
-          ? FfmpegToolStatus.found(normalized, FfmpegBinarySource.custom)
-          : FfmpegToolStatus.invalid(normalized);
+      if (!await _isExistingFile(normalized)) {
+        return FfmpegToolStatus.invalid(
+          normalized,
+          source: FfmpegBinarySource.custom,
+        );
+      }
+      if (!validateExecutables) {
+        return FfmpegToolStatus.found(normalized, FfmpegBinarySource.custom);
+      }
+      final probe = await probeBinary(
+        normalized,
+        expectedTool: baseName,
+        includeCapabilities: probeCapabilities,
+        bypassCache: bypassValidationCache,
+        startProcess: startProcess,
+      );
+      return probe.isValid
+          ? FfmpegToolStatus.found(
+              normalized,
+              FfmpegBinarySource.custom,
+              version: probe.version,
+              capabilities: probe.capabilities,
+            )
+          : FfmpegToolStatus.invalid(
+              normalized,
+              source: FfmpegBinarySource.custom,
+            );
     }
+
+    final seenKeys = <String>{};
+    FfmpegToolStatus? firstInvalid;
+
+    Future<FfmpegToolStatus?> tryCandidate(
+      String candidate,
+      FfmpegBinarySource source,
+    ) async {
+      final key = FileService.canonicalPathKey(candidate);
+      if (key.isEmpty || !seenKeys.add(key)) return null;
+      if (!await _isExistingFile(candidate)) return null;
+      if (!validateExecutables) {
+        return FfmpegToolStatus.found(candidate, source);
+      }
+      final probe = await probeBinary(
+        candidate,
+        expectedTool: baseName,
+        includeCapabilities: probeCapabilities,
+        bypassCache: bypassValidationCache,
+        startProcess: startProcess,
+      );
+      if (probe.isValid) {
+        return FfmpegToolStatus.found(
+          candidate,
+          source,
+          version: probe.version,
+          capabilities: probe.capabilities,
+        );
+      }
+      firstInvalid ??= FfmpegToolStatus.invalid(candidate, source: source);
+      return null;
+    }
+
     final name = executableName(baseName);
     for (final directory in _candidateDirectories()) {
-      final candidate = p.join(directory, name);
-      if (await _isExistingFile(candidate)) {
-        return FfmpegToolStatus.found(candidate, FfmpegBinarySource.bundled);
-      }
+      final status = await tryCandidate(
+        p.join(directory, name),
+        FfmpegBinarySource.bundled,
+      );
+      if (status != null) return status;
     }
+
     final fromPath = await _resolveFromSystemPath(
       name,
       timeout: pathLookupTimeout,
       startProcess: startProcess,
     );
     if (fromPath != null) {
-      return FfmpegToolStatus.found(fromPath, FfmpegBinarySource.systemPath);
+      final status = await tryCandidate(
+        fromPath,
+        FfmpegBinarySource.systemPath,
+      );
+      if (status != null) return status;
     }
-    return const FfmpegToolStatus.missing();
+
+    return firstInvalid ?? const FfmpegToolStatus.missing();
   }
 
   Future<String?> _resolveFromSystemPath(
     String name, {
     Duration timeout = AppConstants.ffmpegPathLookupTimeout,
-    Future<Process> Function(String executable, List<String> arguments)?
-    startProcess,
+    ProcessStarter? startProcess,
   }) async {
     try {
       final command = Platform.isWindows ? 'where' : 'which';
