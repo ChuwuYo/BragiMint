@@ -1127,7 +1127,7 @@ abstract class AppLocalizations {
   /// No description provided for @ffmpegToolchainHelp.
   ///
   /// In en, this message translates to:
-  /// **'Shared across transcoding, spectrogram analysis, and cover conversion. Switch between auto-detect (app tools folder first, then system PATH) or system PATH only; custom paths override the source mode and report an error if invalid.'**
+  /// **'Shared across all FFmpeg-powered features. Switch between auto-detect (app tools folder first, then system PATH) or system PATH only; custom paths override the source mode and report an error if invalid.'**
   String get ffmpegToolchainHelp;
 
   /// No description provided for @ffmpegBinarySourceCustom.
@@ -2483,7 +2483,7 @@ abstract class AppLocalizations {
   /// No description provided for @fileAddModeScopeHelp.
   ///
   /// In en, this message translates to:
-  /// **'Applies when adding files or scanning folders across Home, Transcode, Lyrics, and Spectrogram pages.'**
+  /// **'Applies when adding files or scanning folders across all feature pages.'**
   String get fileAddModeScopeHelp;
 
   /// No description provided for @shareFileListLabel.
@@ -2495,7 +2495,7 @@ abstract class AppLocalizations {
   /// No description provided for @shareFileListHelp.
   ///
   /// In en, this message translates to:
-  /// **'Share one file list across Home, Transcode, Lyrics, and Spectrogram. Each page lazily syncs only formats it supports when opened without removing unsupported files from the shared list.'**
+  /// **'Share one file list across all feature pages. Each page lazily syncs only formats it supports when opened without removing unsupported files from the shared list.'**
   String get shareFileListHelp;
 
   /// No description provided for @clearListBusyTooltip.
@@ -3347,7 +3347,7 @@ abstract class AppLocalizations {
   /// No description provided for @updateErrorBusyTasks.
   ///
   /// In en, this message translates to:
-  /// **'Finish or cancel ongoing audio, lyrics, transcode, or spectrogram tasks before installing or restarting.'**
+  /// **'Finish or cancel ongoing tasks before installing or restarting.'**
   String get updateErrorBusyTasks;
 
   /// No description provided for @navSpectrogram.

@@ -572,7 +572,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ffmpegToolchainHelp =>
-      'Shared across transcoding, spectrogram analysis, and cover conversion. Switch between auto-detect (app tools folder first, then system PATH) or system PATH only; custom paths override the source mode and report an error if invalid.';
+      'Shared across all FFmpeg-powered features. Switch between auto-detect (app tools folder first, then system PATH) or system PATH only; custom paths override the source mode and report an error if invalid.';
 
   @override
   String get ffmpegBinarySourceCustom => 'Custom';
@@ -1350,14 +1350,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get fileAddModeScopeHelp =>
-      'Applies when adding files or scanning folders across Home, Transcode, Lyrics, and Spectrogram pages.';
+      'Applies when adding files or scanning folders across all feature pages.';
 
   @override
   String get shareFileListLabel => 'Share file list across workbenches';
 
   @override
   String get shareFileListHelp =>
-      'Share one file list across Home, Transcode, Lyrics, and Spectrogram. Each page lazily syncs only formats it supports when opened without removing unsupported files from the shared list.';
+      'Share one file list across all feature pages. Each page lazily syncs only formats it supports when opened without removing unsupported files from the shared list.';
 
   @override
   String get clearListBusyTooltip =>
@@ -1850,7 +1850,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get updateErrorBusyTasks =>
-      'Finish or cancel ongoing audio, lyrics, transcode, or spectrogram tasks before installing or restarting.';
+      'Finish or cancel ongoing tasks before installing or restarting.';
 
   @override
   String get navSpectrogram => 'Spectrogram';

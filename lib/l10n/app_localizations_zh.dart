@@ -550,7 +550,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ffmpegToolchainHelp =>
-      '转码、频谱分析与封面转换共用同一套工具链。可切换自动检测（应用工具目录优先，其次系统 PATH）或仅使用系统 PATH；指定自定义路径时会覆盖当前来源，路径无效将直接报错。';
+      '所有需要 FFmpeg 的功能共用同一套工具链。可切换自动检测（应用工具目录优先，其次系统 PATH）或仅使用系统 PATH；指定自定义路径时会覆盖当前来源，路径无效将直接报错。';
 
   @override
   String get ffmpegBinarySourceCustom => '自定义';
@@ -1287,14 +1287,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fileAddModeSection => '文件导入方式';
 
   @override
-  String get fileAddModeScopeHelp => '同时作用于主页重命名、音频转码、歌词获取与频谱分析的文件与文件夹导入。';
+  String get fileAddModeScopeHelp => '同时作用于所有功能页的文件与文件夹导入。';
 
   @override
   String get shareFileListLabel => '跨工作台共享文件列表';
 
   @override
   String get shareFileListHelp =>
-      '开启后，主页、转码、歌词与频谱分析共享同一份文件列表；切换页面时仅按需同步当前页支持的音频格式，不会移除不支持格式的共享记录。';
+      '开启后，所有功能页共享同一份文件列表；切换页面时仅按需同步当前页支持的音频格式，不会移除不支持格式的共享记录。';
 
   @override
   String get clearListBusyTooltip => '有工作台正在处理任务，暂不可清空共享列表';
@@ -1763,7 +1763,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateErrorLaunchFailed => '无法启动安装程序或新版应用，请手动打开下载的文件。';
 
   @override
-  String get updateErrorBusyTasks => '请等待当前音频、歌词、转码或频谱分析任务完成或取消后再安装或重启。';
+  String get updateErrorBusyTasks => '请等待当前进行中的任务完成或取消后再安装或重启。';
 
   @override
   String get navSpectrogram => '频谱分析';
