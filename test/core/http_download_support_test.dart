@@ -219,4 +219,281 @@ void main() {
       ),
     );
   });
+
+  test('parseContentRange and extractRangeValidator follow RFC 9110', () {
+    expect(HttpDownloadSupport.parseContentRange('bytes 10-19/100'), (
+      start: 10,
+      end: 19,
+      total: 100,
+    ));
+    expect(HttpDownloadSupport.parseContentRange('bytes 20-19/100'), isNull);
+    expect(HttpDownloadSupport.parseContentRange('bytes 10-100/100'), isNull);
+    expect(HttpDownloadSupport.parseContentRange('bytes */100'), isNull);
+
+    expect(
+      HttpDownloadSupport.extractRangeValidator({
+        'etag': '"abc123"',
+        'last-modified': 'Fri, 20 Nov 2026 05:03:03 GMT',
+      }),
+      '"abc123"',
+    );
+    expect(
+      HttpDownloadSupport.extractRangeValidator({
+        'etag': 'W/"weak"',
+        'last-modified': 'Fri, 20 Nov 2026 05:03:03 GMT',
+      }),
+      'Fri, 20 Nov 2026 05:03:03 GMT',
+    );
+    expect(
+      HttpDownloadSupport.extractRangeValidator({'etag': 'W/"w"'}),
+      isNull,
+    );
+  });
+
+  test(
+    'downloadToFile resumes with Range/If-Range after mid-stream drop',
+    () async {
+      final payload = utf8.encode('0123456789abcdefghij');
+      final sha = sha256.convert(payload).toString();
+      var attempts = 0;
+      Map<String, String>? resumeHeaders;
+
+      final client = _FakeHttpClient((req) async {
+        attempts++;
+        if (attempts == 1) {
+          final stream = Stream<List<int>>.multi((controller) {
+            controller.add(payload.sublist(0, 8));
+            controller.addError(const SocketException('reset'));
+          });
+          return http.StreamedResponse(
+            stream,
+            200,
+            contentLength: payload.length,
+            headers: {'etag': '"v1"', 'accept-ranges': 'bytes'},
+          );
+        }
+        resumeHeaders = Map<String, String>.of(req.headers);
+        return http.StreamedResponse(
+          Stream.value(payload.sublist(8)),
+          206,
+          contentLength: payload.length - 8,
+          headers: {
+            'content-range': 'bytes 8-${payload.length - 1}/${payload.length}',
+          },
+        );
+      });
+
+      final target = p.join(tempDir.path, 'resumed.zip');
+      await HttpDownloadSupport.downloadToFile(
+        client: client,
+        uri: Uri.parse('https://www.gyan.dev/resumed.zip'),
+        targetPath: target,
+        maxBytes: 1024,
+        timeout: const Duration(seconds: 5),
+        isTrustedUri: (_) => true,
+        expectedSha256: sha,
+        delay: (_) async {},
+      );
+
+      expect(attempts, 2);
+      expect(resumeHeaders?['Range'], 'bytes=8-');
+      expect(resumeHeaders?['If-Range'], '"v1"');
+      expect(File(target).readAsBytesSync(), payload);
+    },
+  );
+
+  test('downloadToFile recovers from idle stall timeout via resume', () async {
+    final payload = utf8.encode('stalled-then-resumed');
+    final stallController = StreamController<List<int>>();
+    addTearDown(stallController.close);
+    var attempts = 0;
+    Map<String, String>? resumeHeaders;
+
+    final client = _FakeHttpClient((req) async {
+      attempts++;
+      if (attempts == 1) {
+        stallController.add(payload.sublist(0, 7));
+        return http.StreamedResponse(
+          stallController.stream,
+          200,
+          contentLength: payload.length,
+          headers: {'etag': '"stall-v1"'},
+        );
+      }
+      resumeHeaders = Map<String, String>.of(req.headers);
+      return http.StreamedResponse(
+        Stream.value(payload.sublist(7)),
+        206,
+        contentLength: payload.length - 7,
+        headers: {
+          'content-range': 'bytes 7-${payload.length - 1}/${payload.length}',
+        },
+      );
+    });
+
+    final target = p.join(tempDir.path, 'stall.zip');
+    await HttpDownloadSupport.downloadToFile(
+      client: client,
+      uri: Uri.parse('https://www.gyan.dev/stall.zip'),
+      targetPath: target,
+      maxBytes: 1024,
+      timeout: const Duration(seconds: 5),
+      idleTimeout: const Duration(milliseconds: 40),
+      isTrustedUri: (_) => true,
+      delay: (_) async {},
+    );
+
+    expect(attempts, 2);
+    expect(resumeHeaders?['Range'], 'bytes=7-');
+    expect(File(target).readAsBytesSync(), payload);
+  });
+
+  test('downloadToFile restarts cleanly on 200 OK during resume', () async {
+    final payload = utf8.encode('fresh-complete-body');
+    var attempts = 0;
+
+    final client = _FakeHttpClient((req) async {
+      attempts++;
+      if (attempts == 1) {
+        final stream = Stream<List<int>>.multi((controller) {
+          controller.add(utf8.encode('stale-'));
+          controller.addError(const SocketException('dropped'));
+        });
+        return http.StreamedResponse(
+          stream,
+          200,
+          contentLength: 100,
+          headers: {'etag': '"old"'},
+        );
+      }
+      expect(req.headers['Range'], 'bytes=6-');
+      return http.StreamedResponse(
+        Stream.value(payload),
+        200,
+        contentLength: payload.length,
+        headers: {'etag': '"new"'},
+      );
+    });
+
+    final target = p.join(tempDir.path, 'restart200.zip');
+    await HttpDownloadSupport.downloadToFile(
+      client: client,
+      uri: Uri.parse('https://www.gyan.dev/restart200.zip'),
+      targetPath: target,
+      maxBytes: 1024,
+      timeout: const Duration(seconds: 5),
+      isTrustedUri: (_) => true,
+      delay: (_) async {},
+    );
+
+    expect(attempts, 2);
+    expect(File(target).readAsBytesSync(), payload);
+  });
+
+  test(
+    'downloadToFile restarts cleanly on 416 Range Not Satisfiable',
+    () async {
+      final payload = utf8.encode('full-after-416');
+      var attempts = 0;
+
+      final client = _FakeHttpClient((req) async {
+        attempts++;
+        if (attempts == 1) {
+          final stream = Stream<List<int>>.multi((controller) {
+            controller.add(payload.sublist(0, 5));
+            controller.addError(const SocketException('dropped'));
+          });
+          return http.StreamedResponse(
+            stream,
+            200,
+            contentLength: payload.length,
+            headers: {'etag': '"v416"'},
+          );
+        }
+        if (attempts == 2) {
+          return http.StreamedResponse(const Stream.empty(), 416);
+        }
+        expect(req.headers.containsKey('Range'), isFalse);
+        return http.StreamedResponse(
+          Stream.value(payload),
+          200,
+          contentLength: payload.length,
+        );
+      });
+
+      final target = p.join(tempDir.path, 'r416.zip');
+      await HttpDownloadSupport.downloadToFile(
+        client: client,
+        uri: Uri.parse('https://www.gyan.dev/r416.zip'),
+        targetPath: target,
+        maxBytes: 1024,
+        timeout: const Duration(seconds: 5),
+        isTrustedUri: (_) => true,
+        delay: (_) async {},
+      );
+
+      expect(attempts, 3);
+      expect(File(target).readAsBytesSync(), payload);
+    },
+  );
+
+  test(
+    'downloadToFile cancels during retry backoff without retrying',
+    () async {
+      final token = CancelToken();
+      var attempts = 0;
+      final client = _FakeHttpClient((_) async {
+        attempts++;
+        return http.StreamedResponse(const Stream.empty(), 503);
+      });
+
+      final target = p.join(tempDir.path, 'backoff_cancel.zip');
+      await expectLater(
+        HttpDownloadSupport.downloadToFile(
+          client: client,
+          uri: Uri.parse('https://www.gyan.dev/backoff.zip'),
+          targetPath: target,
+          maxBytes: 1024,
+          timeout: const Duration(seconds: 5),
+          isTrustedUri: (_) => true,
+          cancelToken: token,
+          delay: (_) async {
+            token.cancel();
+            await Future<void>.delayed(const Duration(seconds: 5));
+          },
+        ),
+        throwsA(
+          isA<DownloadException>().having(
+            (e) => e.kind,
+            'kind',
+            DownloadErrorKind.cancelled,
+          ),
+        ),
+      );
+      expect(attempts, 1);
+    },
+  );
+
+  test('downloadToFile does not retry non-retryable 404 or 429', () async {
+    for (final status in [404, 429]) {
+      var attempts = 0;
+      final client = _FakeHttpClient((_) async {
+        attempts++;
+        return http.StreamedResponse(const Stream.empty(), status);
+      });
+      await expectLater(
+        HttpDownloadSupport.downloadToFile(
+          client: client,
+          uri: Uri.parse('https://www.gyan.dev/fail-$status.zip'),
+          targetPath: p.join(tempDir.path, 'fail-$status.zip'),
+          maxBytes: 1024,
+          timeout: const Duration(seconds: 5),
+          isTrustedUri: (_) => true,
+          delay: (_) async {},
+        ),
+        throwsA(isA<DownloadException>()),
+      );
+      expect(attempts, 1);
+    }
+  });
 }

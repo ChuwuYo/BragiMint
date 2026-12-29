@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import '../constants.dart';
 import 'ffmpeg_binary_service.dart';
 import 'file_service.dart';
+import 'github_release_support.dart';
 import 'http_download_support.dart';
 import 'http_source_support.dart';
 import 'process_utils.dart';
@@ -67,6 +68,12 @@ class FfmpegInstallerService {
     @visibleForTesting String? targetDirectoryOverride,
     @visibleForTesting Uri? downloadUriOverride,
     @visibleForTesting Uri? checksumUriOverride,
+    @visibleForTesting Uri? githubReleaseApiUriOverride,
+    @visibleForTesting bool? enableGitHubMirrorFallbackOverride,
+    @visibleForTesting Duration? downloadIdleTimeoutOverride,
+    @visibleForTesting int? downloadMaxRetriesOverride,
+    @visibleForTesting
+    Future<void> Function(Duration duration)? retryDelayOverride,
   }) : _proxyResolver = client == null
            ? (proxyResolver ?? SystemProxyResolver())
            : null,
@@ -81,7 +88,12 @@ class FfmpegInstallerService {
        _tarExecutableOverride = tarExecutableOverride,
        _targetDirectoryOverride = targetDirectoryOverride,
        _downloadUriOverride = downloadUriOverride,
-       _checksumUriOverride = checksumUriOverride {
+       _checksumUriOverride = checksumUriOverride,
+       _githubReleaseApiUriOverride = githubReleaseApiUriOverride,
+       _enableGitHubMirrorFallbackOverride = enableGitHubMirrorFallbackOverride,
+       _downloadIdleTimeoutOverride = downloadIdleTimeoutOverride,
+       _downloadMaxRetriesOverride = downloadMaxRetriesOverride,
+       _retryDelayOverride = retryDelayOverride {
     _client = client ?? _proxyResolver!.createHttpClient();
   }
 
@@ -99,6 +111,11 @@ class FfmpegInstallerService {
   final String? _targetDirectoryOverride;
   final Uri? _downloadUriOverride;
   final Uri? _checksumUriOverride;
+  final Uri? _githubReleaseApiUriOverride;
+  final bool? _enableGitHubMirrorFallbackOverride;
+  final Duration? _downloadIdleTimeoutOverride;
+  final int? _downloadMaxRetriesOverride;
+  final Future<void> Function(Duration duration)? _retryDelayOverride;
 
   bool get _isWindows => _isWindowsOverride ?? Platform.isWindows;
   bool get _isLinux => _isLinuxOverride ?? Platform.isLinux;
@@ -115,6 +132,23 @@ class FfmpegInstallerService {
         uri,
         AppConstants.trustedFfmpegDownloadHostSuffixes,
       );
+
+  @visibleForTesting
+  static GitHubReleaseAsset? resolveWindowsEssentialsAsset(
+    GitHubRelease release,
+  ) {
+    final lowerSuffix = AppConstants.ffmpegWindowsEssentialsAssetSuffix
+        .toLowerCase();
+    for (final asset in release.assets) {
+      final lowerName = asset.name.toLowerCase();
+      if (lowerName.startsWith('ffmpeg-') &&
+          lowerName.endsWith(lowerSuffix) &&
+          asset.hasSha256) {
+        return asset;
+      }
+    }
+    return null;
+  }
 
   /// Finds safe archive entry paths for `ffmpeg` and `ffprobe`, rejecting
   /// path-traversal, backslash, drive-letter, absolute, and control entries.
@@ -284,88 +318,17 @@ class FfmpegInstallerService {
       throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
     }
 
-    onStage?.call(FfmpegInstallStage.fetchingChecksum);
-    final checksumUri =
-        _checksumUriOverride ?? Uri.parse(AppConstants.ffmpegWindowsSha256Url);
-    final downloadUri =
-        _downloadUriOverride ??
-        Uri.parse(AppConstants.ffmpegWindowsDownloadUrl);
-
-    final checksumResult = await HttpSourceSupport.fetchBoundedHttps(
-      _client,
-      checksumUri,
-      maxBytes: AppConstants.ffmpegChecksumMaxBytes,
-      timeout: AppConstants.ffmpegChecksumTimeout,
-      clock: _clock,
-      maxRedirects: AppConstants.httpMaxRedirects,
-      headers: const {'User-Agent': AppConstants.appUserAgent},
-      validateUri: (target, _, _) => isTrustedDownloadUri(target),
-      swallowSendErrors: true,
-      swallowStreamErrors: true,
-      isCancelled: () => cancelToken?.isCancelled ?? false,
-      cancelFuture: cancelToken?.cancelled,
-    );
-
-    final String expectedSha256;
-    switch (checksumResult) {
-      case BoundedFetchHttpError(
-        :final statusCode,
-        :final retryAfterHeader,
-        :final rateLimitRemainingHeader,
-      ):
-        throw _downloadErrorToInstallException(
-          HttpDownloadSupport.httpErrorToException(
-            statusCode,
-            retryAfterHeader: retryAfterHeader,
-            rateLimitRemainingHeader: rateLimitRemainingHeader,
-          ),
-        );
-      case BoundedFetchRejected(:final reason):
-        throw _downloadErrorToInstallException(
-          HttpDownloadSupport.rejectedFailureToException(reason),
-        );
-      case BoundedFetchSuccess(:final bytes):
-        final parsed = HttpDownloadSupport.parseSha256Text(
-          utf8.decode(bytes, allowMalformed: true),
-        );
-        if (parsed == null) {
-          throw const FfmpegInstallException(
-            FfmpegInstallErrorKind.checksumMissing,
-          );
-        }
-        expectedSha256 = parsed;
-    }
-
-    if (cancelToken?.isCancelled == true) {
-      throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
-    }
-
     Directory? workDir;
     try {
       workDir = await targetDir.createTemp('.bragimint_ffmpeg_install_');
       final zipPath = p.join(workDir.path, 'ffmpeg.zip');
 
-      onStage?.call(FfmpegInstallStage.downloading);
-      try {
-        await HttpDownloadSupport.downloadToFile(
-          client: _client,
-          uri: downloadUri,
-          targetPath: zipPath,
-          maxBytes: AppConstants.ffmpegDownloadMaxBytes,
-          timeout: AppConstants.ffmpegDownloadTimeout,
-          isTrustedUri: isTrustedDownloadUri,
-          headers: const {'User-Agent': AppConstants.appUserAgent},
-          maxRedirects: AppConstants.httpMaxRedirects,
-          expectedSha256: expectedSha256,
-          clock: _clock,
-          cancelToken: cancelToken,
-          onProgress: onProgress,
-          onVerifying: () =>
-              onStage?.call(FfmpegInstallStage.verifyingChecksum),
-        );
-      } on DownloadException catch (e) {
-        throw _downloadErrorToInstallException(e);
-      }
+      await _downloadVerifiedArchive(
+        zipPath: zipPath,
+        cancelToken: cancelToken,
+        onStage: onStage,
+        onProgress: onProgress,
+      );
 
       if (cancelToken?.isCancelled == true) {
         throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
@@ -501,6 +464,236 @@ class FfmpegInstallerService {
           // Best-effort temp cleanup.
         }
       }
+    }
+  }
+
+  Future<void> _downloadVerifiedArchive({
+    required String zipPath,
+    CancelToken? cancelToken,
+    void Function(FfmpegInstallStage stage)? onStage,
+    void Function(int receivedBytes, int totalBytes)? onProgress,
+  }) async {
+    final allowMirrorFallback =
+        _enableGitHubMirrorFallbackOverride ??
+        ((_downloadUriOverride == null && _checksumUriOverride == null) ||
+            _githubReleaseApiUriOverride != null);
+
+    FfmpegInstallException? primaryError;
+    try {
+      await _downloadFromPrimaryGyan(
+        zipPath: zipPath,
+        cancelToken: cancelToken,
+        onStage: onStage,
+        onProgress: onProgress,
+      );
+      return;
+    } on FfmpegInstallException catch (e) {
+      primaryError = e;
+      if (!allowMirrorFallback || !_shouldFallbackToMirror(e.kind)) {
+        rethrow;
+      }
+    }
+
+    if (cancelToken?.isCancelled == true) {
+      throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
+    }
+
+    try {
+      await _downloadFromGitHubMirror(
+        zipPath: zipPath,
+        cancelToken: cancelToken,
+        onStage: onStage,
+        onProgress: onProgress,
+      );
+    } on FfmpegInstallException catch (mirrorError) {
+      if (mirrorError.kind == FfmpegInstallErrorKind.cancelled ||
+          mirrorError.kind == FfmpegInstallErrorKind.fileSystem) {
+        rethrow;
+      }
+      if (primaryError.kind == FfmpegInstallErrorKind.checksumMismatch) {
+        throw primaryError;
+      }
+      if (mirrorError.kind == FfmpegInstallErrorKind.rateLimited ||
+          mirrorError.kind == FfmpegInstallErrorKind.checksumMissing) {
+        throw primaryError;
+      }
+      rethrow;
+    }
+  }
+
+  static bool _shouldFallbackToMirror(FfmpegInstallErrorKind kind) =>
+      switch (kind) {
+        FfmpegInstallErrorKind.network ||
+        FfmpegInstallErrorKind.timeout ||
+        FfmpegInstallErrorKind.rateLimited ||
+        FfmpegInstallErrorKind.checksumMissing ||
+        FfmpegInstallErrorKind.checksumMismatch => true,
+        _ => false,
+      };
+
+  Future<void> _downloadFromPrimaryGyan({
+    required String zipPath,
+    CancelToken? cancelToken,
+    void Function(FfmpegInstallStage stage)? onStage,
+    void Function(int receivedBytes, int totalBytes)? onProgress,
+  }) async {
+    onStage?.call(FfmpegInstallStage.fetchingChecksum);
+    final checksumUri =
+        _checksumUriOverride ?? Uri.parse(AppConstants.ffmpegWindowsSha256Url);
+    final downloadUri =
+        _downloadUriOverride ??
+        Uri.parse(AppConstants.ffmpegWindowsDownloadUrl);
+
+    final checksumResult = await HttpSourceSupport.fetchBoundedHttps(
+      _client,
+      checksumUri,
+      maxBytes: AppConstants.ffmpegChecksumMaxBytes,
+      timeout: AppConstants.ffmpegChecksumTimeout,
+      clock: _clock,
+      maxRedirects: AppConstants.httpMaxRedirects,
+      headers: const {'User-Agent': AppConstants.appUserAgent},
+      validateUri: (target, _, _) => isTrustedDownloadUri(target),
+      swallowSendErrors: true,
+      swallowStreamErrors: true,
+      isCancelled: () => cancelToken?.isCancelled ?? false,
+      cancelFuture: cancelToken?.cancelled,
+    );
+
+    final String expectedSha256;
+    switch (checksumResult) {
+      case BoundedFetchHttpError(
+        :final statusCode,
+        :final retryAfterHeader,
+        :final rateLimitRemainingHeader,
+      ):
+        throw _downloadErrorToInstallException(
+          HttpDownloadSupport.httpErrorToException(
+            statusCode,
+            retryAfterHeader: retryAfterHeader,
+            rateLimitRemainingHeader: rateLimitRemainingHeader,
+          ),
+        );
+      case BoundedFetchRejected(:final reason):
+        throw _downloadErrorToInstallException(
+          HttpDownloadSupport.rejectedFailureToException(reason),
+        );
+      case BoundedFetchSuccess(:final bytes):
+        final parsed = HttpDownloadSupport.parseSha256Text(
+          utf8.decode(bytes, allowMalformed: true),
+        );
+        if (parsed == null) {
+          throw const FfmpegInstallException(
+            FfmpegInstallErrorKind.checksumMissing,
+          );
+        }
+        expectedSha256 = parsed;
+    }
+
+    if (cancelToken?.isCancelled == true) {
+      throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
+    }
+
+    onStage?.call(FfmpegInstallStage.downloading);
+    try {
+      await HttpDownloadSupport.downloadToFile(
+        client: _client,
+        uri: downloadUri,
+        targetPath: zipPath,
+        maxBytes: AppConstants.ffmpegDownloadMaxBytes,
+        timeout: AppConstants.ffmpegDownloadTimeout,
+        isTrustedUri: isTrustedDownloadUri,
+        headers: const {'User-Agent': AppConstants.appUserAgent},
+        maxRedirects: AppConstants.httpMaxRedirects,
+        expectedSha256: expectedSha256,
+        idleTimeout:
+            _downloadIdleTimeoutOverride ??
+            AppConstants.httpDownloadIdleTimeout,
+        maxRetries:
+            _downloadMaxRetriesOverride ?? AppConstants.httpDownloadMaxRetries,
+        clock: _clock,
+        cancelToken: cancelToken,
+        onProgress: onProgress,
+        onVerifying: () => onStage?.call(FfmpegInstallStage.verifyingChecksum),
+        delay: _retryDelayOverride,
+      );
+    } on DownloadException catch (e) {
+      throw _downloadErrorToInstallException(e);
+    }
+  }
+
+  Future<void> _downloadFromGitHubMirror({
+    required String zipPath,
+    CancelToken? cancelToken,
+    void Function(FfmpegInstallStage stage)? onStage,
+    void Function(int receivedBytes, int totalBytes)? onProgress,
+  }) async {
+    onStage?.call(FfmpegInstallStage.fetchingChecksum);
+    onProgress?.call(0, 0);
+    final apiUri =
+        _githubReleaseApiUriOverride ??
+        Uri.parse(AppConstants.ffmpegWindowsGithubReleaseApiUrl);
+
+    final GitHubRelease? release;
+    try {
+      release = await GitHubReleaseSupport.fetchLatestRelease(
+        client: _client,
+        apiUri: apiUri,
+        fallbackHtmlUrl: Uri.parse(
+          AppConstants.ffmpegWindowsGithubReleasesPageUrl,
+        ),
+        isTrustedUri: isTrustedDownloadUri,
+        timeout: AppConstants.ffmpegReleaseApiTimeout,
+        maxBytes: AppConstants.ffmpegReleaseApiMaxBytes,
+        maxRedirects: AppConstants.httpMaxRedirects,
+        clock: _clock,
+        cancelToken: cancelToken,
+      );
+    } on DownloadException catch (e) {
+      throw _downloadErrorToInstallException(e);
+    }
+
+    if (release == null) {
+      throw const FfmpegInstallException(
+        FfmpegInstallErrorKind.checksumMissing,
+      );
+    }
+    final asset = resolveWindowsEssentialsAsset(release);
+    if (asset == null) {
+      throw const FfmpegInstallException(
+        FfmpegInstallErrorKind.checksumMissing,
+      );
+    }
+
+    if (cancelToken?.isCancelled == true) {
+      throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
+    }
+
+    onStage?.call(FfmpegInstallStage.downloading);
+    try {
+      await HttpDownloadSupport.downloadToFile(
+        client: _client,
+        uri: asset.downloadUrl,
+        targetPath: zipPath,
+        maxBytes: AppConstants.ffmpegDownloadMaxBytes,
+        timeout: AppConstants.ffmpegDownloadTimeout,
+        isTrustedUri: isTrustedDownloadUri,
+        headers: const {'User-Agent': AppConstants.appUserAgent},
+        maxRedirects: AppConstants.httpMaxRedirects,
+        expectedSize: asset.size,
+        expectedSha256: asset.sha256,
+        idleTimeout:
+            _downloadIdleTimeoutOverride ??
+            AppConstants.httpDownloadIdleTimeout,
+        maxRetries:
+            _downloadMaxRetriesOverride ?? AppConstants.httpDownloadMaxRetries,
+        clock: _clock,
+        cancelToken: cancelToken,
+        onProgress: onProgress,
+        onVerifying: () => onStage?.call(FfmpegInstallStage.verifyingChecksum),
+        delay: _retryDelayOverride,
+      );
+    } on DownloadException catch (e) {
+      throw _downloadErrorToInstallException(e);
     }
   }
 

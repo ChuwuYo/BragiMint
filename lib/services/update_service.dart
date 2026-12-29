@@ -9,8 +9,8 @@ import 'package:path/path.dart' as p;
 
 import '../constants.dart';
 import '../models/app_update_info.dart';
+import 'github_release_support.dart';
 import 'http_download_support.dart';
-import 'http_source_support.dart';
 import 'platform_launcher.dart';
 import 'platform_paths.dart';
 import 'system_proxy_resolver.dart';
@@ -144,10 +144,6 @@ class UpdateService {
   final bool? _isLinuxOverride;
   InstallChannel? _cachedInstallChannel;
 
-  static final RegExp _sha256DigestPattern = RegExp(
-    r'^sha256:([0-9a-fA-F]{64})$',
-  );
-
   static String appImageStagingFileName(String assetName) =>
       '$assetName${AppConstants.updateAppImageStagingSuffix}';
 
@@ -251,14 +247,8 @@ class UpdateService {
       );
 
   /// Validates a release asset filename to prevent path traversal.
-  static String? sanitizeAssetFileName(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty || trimmed == '.' || trimmed == '..') return null;
-    if (trimmed.contains('/') || trimmed.contains(r'\')) return null;
-    if (p.basename(trimmed) != trimmed) return null;
-    if (AppConstants.invalidFilenameChars.hasMatch(trimmed)) return null;
-    return trimmed;
-  }
+  static String? sanitizeAssetFileName(String raw) =>
+      GitHubReleaseSupport.sanitizeAssetFileName(raw);
 
   /// Escapes [filePath] with POSIX single quotes for `sudo apt install`.
   static String buildDebInstallCommand(String filePath) {
@@ -300,62 +290,31 @@ class UpdateService {
 
   /// Parses GitHub's `/releases/latest` JSON payload into [AppUpdateRelease].
   static AppUpdateRelease? parseReleaseJson(Map<String, dynamic> json) {
-    if (json['draft'] == true) return null;
-    final tagName = json['tag_name'];
-    if (tagName is! String) return null;
-    final version = AppVersion.tryParse(tagName);
+    final release = GitHubReleaseSupport.parseReleaseJson(
+      json,
+      fallbackHtmlUrl: Uri.parse(AppConstants.githubReleasesLatestPageUrl),
+      isTrustedUri: isTrustedUpdateUri,
+    );
+    if (release == null) return null;
+    return _toAppUpdateRelease(release);
+  }
+
+  static AppUpdateRelease? _toAppUpdateRelease(GitHubRelease release) {
+    final version = AppVersion.tryParse(release.tagName);
     if (version == null) return null;
-
-    final rawHtmlUrl = json['html_url'];
-    final parsedHtmlUrl = rawHtmlUrl is String
-        ? Uri.tryParse(rawHtmlUrl)
-        : null;
-    final htmlUrl = parsedHtmlUrl != null && isTrustedUpdateUri(parsedHtmlUrl)
-        ? parsedHtmlUrl
-        : Uri.parse(AppConstants.githubReleasesLatestPageUrl);
-
-    final rawAssets = json['assets'];
-    final assets = <UpdateAsset>[];
-    if (rawAssets is List) {
-      for (final item in rawAssets) {
-        if (item is! Map<String, dynamic>) continue;
-        final state = item['state'];
-        if (state is String && state != 'uploaded') continue;
-        final rawName = item['name'];
-        final rawUrl = item['browser_download_url'];
-        final rawSize = item['size'];
-        if (rawName is! String || rawUrl is! String || rawSize is! int) {
-          continue;
-        }
-        if (rawSize <= 0) continue;
-        final safeName = sanitizeAssetFileName(rawName);
-        if (safeName == null) continue;
-        final uri = Uri.tryParse(rawUrl);
-        if (uri == null || !isTrustedUpdateUri(uri)) continue;
-
-        String? sha256Hex;
-        final digest = item['digest'];
-        if (digest is String) {
-          final match = _sha256DigestPattern.firstMatch(digest.trim());
-          sha256Hex = match?.group(1)?.toLowerCase();
-        }
-        assets.add(
-          UpdateAsset(
-            name: safeName,
-            downloadUrl: uri,
-            size: rawSize,
-            sha256: sha256Hex,
-          ),
-        );
-      }
-    }
-
-    final rawBody = json['body'];
     return AppUpdateRelease(
       version: version,
-      body: rawBody is String ? rawBody : '',
-      htmlUrl: htmlUrl,
-      assets: List.unmodifiable(assets),
+      body: release.body,
+      htmlUrl: release.htmlUrl,
+      assets: List.unmodifiable([
+        for (final asset in release.assets)
+          UpdateAsset(
+            name: asset.name,
+            downloadUrl: asset.downloadUrl,
+            size: asset.size,
+            sha256: asset.sha256,
+          ),
+      ]),
     );
   }
 
@@ -399,47 +358,27 @@ class UpdateService {
   /// Fetches metadata for the latest published GitHub Release.
   Future<AppUpdateRelease> fetchLatestRelease() async {
     await _proxyResolver?.refresh();
-    final uri = Uri.parse(AppConstants.githubLatestReleaseApiUrl);
-    final result = await HttpSourceSupport.fetchBoundedHttps(
-      _client,
-      uri,
-      maxBytes: AppConstants.updateApiMaxBytes,
-      timeout: AppConstants.updateApiTimeout,
-      clock: _clock,
-      maxRedirects: AppConstants.updateMaxRedirects,
-      headers: const {
-        'Accept': AppConstants.githubApiAcceptHeader,
-        'X-GitHub-Api-Version': AppConstants.githubApiVersionHeader,
-        'User-Agent': AppConstants.appUserAgent,
-      },
-      validateUri: (target, _, _) => isTrustedUpdateUri(target),
-      swallowStreamErrors: true,
-      swallowSendErrors: true,
-    );
-
-    switch (result) {
-      case BoundedFetchHttpError(
-        :final statusCode,
-        :final retryAfterHeader,
-        :final rateLimitRemainingHeader,
-      ):
-        throw _httpErrorToException(
-          statusCode,
-          retryAfterHeader: retryAfterHeader,
-          rateLimitRemainingHeader: rateLimitRemainingHeader,
-        );
-      case BoundedFetchRejected(:final reason):
-        throw _rejectedFailureToException(reason);
-      case BoundedFetchSuccess(:final bytes):
-        final json = HttpSourceSupport.tryDecodeJsonObject(bytes);
-        if (json == null) {
-          throw const UpdateException(UpdateErrorKind.invalidResponse);
-        }
-        final release = parseReleaseJson(json);
-        if (release == null) {
-          throw const UpdateException(UpdateErrorKind.invalidResponse);
-        }
-        return release;
+    try {
+      final release = await GitHubReleaseSupport.fetchLatestRelease(
+        client: _client,
+        apiUri: Uri.parse(AppConstants.githubLatestReleaseApiUrl),
+        fallbackHtmlUrl: Uri.parse(AppConstants.githubReleasesLatestPageUrl),
+        isTrustedUri: isTrustedUpdateUri,
+        timeout: AppConstants.updateApiTimeout,
+        maxBytes: AppConstants.updateApiMaxBytes,
+        maxRedirects: AppConstants.updateMaxRedirects,
+        clock: _clock,
+      );
+      if (release == null) {
+        throw const UpdateException(UpdateErrorKind.invalidResponse);
+      }
+      final parsed = _toAppUpdateRelease(release);
+      if (parsed == null) {
+        throw const UpdateException(UpdateErrorKind.invalidResponse);
+      }
+      return parsed;
+    } on DownloadException catch (e) {
+      throw _downloadErrorToUpdateException(e);
     }
   }
 
@@ -672,24 +611,6 @@ class UpdateService {
         DownloadErrorKind.fileSystem => UpdateErrorKind.fileSystem,
         DownloadErrorKind.cancelled => UpdateErrorKind.cancelled,
       }, e.detail);
-
-  static UpdateException _httpErrorToException(
-    int statusCode, {
-    String? retryAfterHeader,
-    String? rateLimitRemainingHeader,
-  }) => _downloadErrorToUpdateException(
-    HttpDownloadSupport.httpErrorToException(
-      statusCode,
-      retryAfterHeader: retryAfterHeader,
-      rateLimitRemainingHeader: rateLimitRemainingHeader,
-    ),
-  );
-
-  static UpdateException _rejectedFailureToException(
-    BoundedFetchFailure reason,
-  ) => _downloadErrorToUpdateException(
-    HttpDownloadSupport.rejectedFailureToException(reason),
-  );
 
   static Future<void> _tryDelete(File file) async {
     try {

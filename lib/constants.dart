@@ -570,6 +570,8 @@ class AppConstants {
   static const int ffmpegChecksumMaxBytes = 4096;
   static const Duration ffmpegDownloadTimeout = Duration(minutes: 10);
   static const int ffmpegDownloadMaxBytes = 256 * 1024 * 1024;
+  static const Duration httpDownloadIdleTimeout = Duration(seconds: 30);
+  static const int httpDownloadMaxRetries = 3;
   static const Duration ffmpegExtractTimeout = Duration(seconds: 60);
   static const int ffmpegProbeCacheMaxEntries = 32;
   static const String ffmpegCapabilityShowSpectrumPic = 'showspectrumpic';
@@ -589,6 +591,14 @@ class AppConstants {
       'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256';
   static const String ffmpegWindowsDownloadPageUrl =
       'https://www.gyan.dev/ffmpeg/builds/';
+  static const String ffmpegWindowsGithubReleaseApiUrl =
+      'https://api.github.com/repos/GyanD/codexffmpeg/releases/latest';
+  static const String ffmpegWindowsGithubReleasesPageUrl =
+      'https://github.com/GyanD/codexffmpeg/releases/latest';
+  static const String ffmpegWindowsEssentialsAssetSuffix =
+      '-essentials_build.zip';
+  static const Duration ffmpegReleaseApiTimeout = Duration(seconds: 15);
+  static const int ffmpegReleaseApiMaxBytes = 2 * 1024 * 1024;
   static const List<String> trustedFfmpegDownloadHostSuffixes = [
     'gyan.dev',
     'github.com',

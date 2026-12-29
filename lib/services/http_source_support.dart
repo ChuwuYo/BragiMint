@@ -150,6 +150,7 @@ abstract final class HttpSourceSupport {
     Map<String, String> headers = const {},
     int maxRedirects = AppConstants.httpMaxRedirects,
     Set<int> redirectStatusCodes = defaultRedirectStatusCodes,
+    Set<int> acceptedStatusCodes = const {200},
     bool returnRedirectWithoutLocationAsHttpError = false,
     bool swallowSendErrors = false,
     bool Function()? isCancelled,
@@ -257,7 +258,7 @@ abstract final class HttpSourceSupport {
       }
       final retryAfter = response.headers['retry-after'];
       final rateLimitRemaining = response.headers['x-ratelimit-remaining'];
-      if (response.statusCode != 200) {
+      if (!acceptedStatusCodes.contains(response.statusCode)) {
         await cancelStream(response.stream);
         return BoundedStreamHttpError(
           statusCode: response.statusCode,
