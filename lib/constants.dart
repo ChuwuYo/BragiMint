@@ -713,7 +713,7 @@ class AppConstants {
     '/tmp/.mount_',
   ];
   static const String appName = 'BragiMint';
-  static const String appVersion = '0.3.5';
+  static const String appVersion = '0.4.0';
 
   /// 应用更新相关常量
   static const String githubRepositoryOwner = 'ChuwuYo';

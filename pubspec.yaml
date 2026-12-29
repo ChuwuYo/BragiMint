@@ -2,7 +2,7 @@ name: bragimint
 description: "A desktop audio management tool for batch renaming, tag & cover management, online metadata/lyrics workflows, and audio transcoding"
 publish_to: 'none'
 
-version: 0.3.5+77
+version: 0.4.0+78
 environment:
   sdk: ^3.10.8
   flutter: ">=3.38.6"
