@@ -19,6 +19,22 @@ class FileService {
         : normalized;
   }
 
+  static List<String> filterByExtensions(
+    Iterable<String> paths,
+    Iterable<String> allowedExtensions,
+  ) {
+    final whitelist = allowedExtensions
+        .map((ext) => ext.trim().toLowerCase().replaceAll('.', ''))
+        .where((ext) => ext.isNotEmpty)
+        .toSet();
+    return paths
+        .where((path) {
+          final ext = p.extension(path).toLowerCase().replaceAll('.', '');
+          return whitelist.contains(ext);
+        })
+        .toList(growable: false);
+  }
+
   static Future<List<String>> pickFiles({
     List<String>? allowedExtensions,
   }) async {

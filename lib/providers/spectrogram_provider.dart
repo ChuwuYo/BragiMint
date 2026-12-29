@@ -69,6 +69,9 @@ class SpectrogramProvider extends ChangeNotifier {
     _coordinatorListener = FileTaskListener(
       onFileRenamed: _handleCoordinatorFileRenamed,
       onFileReplaced: _handleCoordinatorFileReplaced,
+      onSharedListCleared: _handleCoordinatorSharedListCleared,
+      isBusy: () => isBusy,
+      currentFilePaths: () => _items.map((item) => item.filePath),
     );
     _coordinator.addListener(_coordinatorListener);
     unawaited(refreshBinaryStatus());
@@ -140,6 +143,10 @@ class SpectrogramProvider extends ChangeNotifier {
   bool _isRendering = false;
   int _activeImportCount = 0;
   bool _isPickingDialog = false;
+  late final SharedFileListCursor _sharedCursor = SharedFileListCursor(
+    _coordinator,
+    allowedExtensions: AppConstants.supportedSpectrogramExtensions,
+  );
   SpectrogramErrorKind? _renderErrorKind;
   String? _renderErrorDetail;
   SpectrogramCancelToken? _activeCancelToken;
@@ -287,7 +294,14 @@ class SpectrogramProvider extends ChangeNotifier {
 
   /// Adds [paths] to the track list immediately without triggering spectrogram
   /// rendering. Returns the number of newly added tracks.
-  int addFiles(List<String> paths, {bool replace = false}) {
+  int addFiles(List<String> paths, {bool replace = false}) =>
+      _addFilesInternal(paths, replace: replace, syncToCoordinator: true);
+
+  int _addFilesInternal(
+    List<String> paths, {
+    bool replace = false,
+    bool syncToCoordinator = true,
+  }) {
     if (_disposed || paths.isEmpty) return 0;
 
     if (replace) {
@@ -304,21 +318,25 @@ class SpectrogramProvider extends ChangeNotifier {
     }
 
     final existingKeys = _items.map((item) => _pathKey(item.filePath)).toSet();
-    var added = 0;
+    final addedPaths = <String>[];
     for (final rawPath in paths) {
       if (rawPath.trim().isEmpty) continue;
       final key = _pathKey(rawPath);
       if (existingKeys.add(key)) {
         _items.add(_buildTrackItem(rawPath));
-        added++;
+        addedPaths.add(rawPath);
       }
     }
 
-    if (added > 0 || replace) {
+    if (syncToCoordinator && (addedPaths.isNotEmpty || replace)) {
+      _sharedCursor.recordAdded(addedPaths, replace: replace);
+    }
+
+    if (addedPaths.isNotEmpty || replace) {
       _safeNotifyListeners();
       _pumpProbeQueue();
     }
-    return added;
+    return addedPaths.length;
   }
 
   /// Expands dropped files and directories asynchronously, then appends any
@@ -336,6 +354,7 @@ class SpectrogramProvider extends ChangeNotifier {
       return addFiles(expanded);
     } finally {
       _activeImportCount = (_activeImportCount - 1).clamp(0, 1000);
+      _flushPendingSharedListSync();
       _safeNotifyListeners();
     }
   }
@@ -385,6 +404,7 @@ class SpectrogramProvider extends ChangeNotifier {
     } finally {
       _isPickingDialog = false;
       _activeImportCount = (_activeImportCount - 1).clamp(0, 1000);
+      _flushPendingSharedListSync();
       _safeNotifyListeners();
     }
   }
@@ -420,6 +440,7 @@ class SpectrogramProvider extends ChangeNotifier {
       _activeProbes++;
       unawaited(_runProbe(key));
     }
+    _flushPendingSharedListSync();
   }
 
   Future<void> _runProbe(String key) async {
@@ -590,6 +611,7 @@ class SpectrogramProvider extends ChangeNotifier {
     final index = _indexOfKey(key);
     if (index < 0) return;
     _items.removeAt(index);
+    _sharedCursor.recordRemoved(filePath);
     _evictAllForPathKey(key);
     _queuedProbeKeys.remove(key);
     _probeQueue.remove(key);
@@ -610,6 +632,14 @@ class SpectrogramProvider extends ChangeNotifier {
 
   void clearItems() {
     if (_disposed) return;
+    if (_coordinator.shareFileList) {
+      _coordinator.clearSharedList();
+      return;
+    }
+    _clearItemsLocally();
+  }
+
+  void _clearItemsLocally() {
     _cancelActiveRender();
     _items.clear();
     _cache.clear();

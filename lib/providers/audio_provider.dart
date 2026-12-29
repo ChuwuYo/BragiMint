@@ -48,6 +48,9 @@ class AudioProvider extends ChangeNotifier {
       onFileReplaced: _handleCoordinatorFileReplaced,
       onArtistSplitDelimitersChanged:
           _handleCoordinatorArtistSplitDelimitersChanged,
+      onSharedListCleared: _handleCoordinatorSharedListCleared,
+      isBusy: () => isBusy,
+      currentFilePaths: () => _files.map((f) => f.path),
     );
     _coordinator.addListener(_coordinatorListener);
   }
@@ -65,6 +68,10 @@ class AudioProvider extends ChangeNotifier {
   })
   _expandDroppedPaths;
   final List<(String oldPath, String newPath)> _pendingReplacedFiles = [];
+  late final SharedFileListCursor _sharedCursor = SharedFileListCursor(
+    _coordinator,
+    allowedExtensions: AppConstants.supportedAudioExtensions,
+  );
   bool _disposed = false;
   bool _isApplyingOnlineMetadata = false;
   bool _isMutatingMetadata = false;
@@ -110,11 +117,16 @@ class AudioProvider extends ChangeNotifier {
   }
 
   void _flushPendingCoordinatorEvents() {
-    if (_disposed || isBusy || _pendingReplacedFiles.isEmpty) return;
-    final pending = List<(String, String)>.of(_pendingReplacedFiles);
-    _pendingReplacedFiles.clear();
-    for (final (oldPath, newPath) in pending) {
-      _applyFileReplaced(oldPath, newPath);
+    if (_disposed || isBusy) return;
+    if (_pendingReplacedFiles.isNotEmpty) {
+      final pending = List<(String, String)>.of(_pendingReplacedFiles);
+      _pendingReplacedFiles.clear();
+      for (final (oldPath, newPath) in pending) {
+        _applyFileReplaced(oldPath, newPath);
+      }
+    }
+    if (_sharedCursor.consumePendingSync()) {
+      unawaited(syncFromSharedList());
     }
   }
 
@@ -134,11 +146,13 @@ class AudioProvider extends ChangeNotifier {
 
   Future<T> _runMetadataMutation<T>(Future<T> Function() action) async {
     _isMutatingMetadata = true;
+    _safeNotifyListeners();
     try {
       return await action();
     } finally {
       _isMutatingMetadata = false;
       _flushPendingCoordinatorEvents();
+      _safeNotifyListeners();
     }
   }
 
@@ -258,6 +272,12 @@ class AudioProvider extends ChangeNotifier {
 
   FileAddMode get singleFileAddMode => _coordinator.singleFileAddMode;
   FileAddMode get directoryAddMode => _coordinator.directoryAddMode;
+  bool get shareFileList => _coordinator.shareFileList;
+  bool get hasSharedFiles => _coordinator.hasSharedFiles;
+  bool get isAnyWorkbenchBusy => _coordinator.isAnyWorkbenchBusy;
+  bool get canClearSharedList => _coordinator.canClearSharedList;
+  bool get isSharedClearBlockedByBusy =>
+      _coordinator.isSharedClearBlockedByBusy;
 
   void _applyArtistSplitDelimitersLocally(List<String> delimiters) {
     for (final file in _files) {
@@ -531,6 +551,15 @@ class AudioProvider extends ChangeNotifier {
     _coordinator.directoryAddMode = mode;
     _safeNotifyListeners();
   }
+
+  void setShareFileList(bool enabled) {
+    if (_coordinator.shareFileList == enabled) return;
+    _coordinator.setShareFileList(enabled);
+    _sharedCursor.reset();
+    _safeNotifyListeners();
+  }
+
+  bool clearSharedFiles() => _coordinator.clearSharedList();
 
   static int compareOnlineMatchResults(
     MetadataMatchResult a,
@@ -855,6 +884,7 @@ class AudioProvider extends ChangeNotifier {
       return false;
     }
     _isApplyingOnlineMetadata = true;
+    _safeNotifyListeners();
     try {
       final lockPaths = <String>[file.path];
       if (writeSidecarCover) {
@@ -956,6 +986,7 @@ class AudioProvider extends ChangeNotifier {
     } finally {
       _isApplyingOnlineMetadata = false;
       _flushPendingCoordinatorEvents();
+      _safeNotifyListeners();
     }
   }
 

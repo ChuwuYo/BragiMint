@@ -101,12 +101,16 @@ class _FileAddModeSelector extends StatelessWidget {
     final directoryAddMode = context.select<AudioProvider, FileAddMode>(
       (provider) => provider.directoryAddMode,
     );
+    final shareFileList = context.select<AudioProvider, bool>(
+      (provider) => provider.shareFileList,
+    );
     final setSingleFileAddMode = context
         .read<AudioProvider>()
         .setSingleFileAddMode;
     final setDirectoryAddMode = context
         .read<AudioProvider>()
         .setDirectoryAddMode;
+    final setShareFileList = context.read<AudioProvider>().setShareFileList;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -152,6 +156,25 @@ class _FileAddModeSelector extends StatelessWidget {
               ],
             );
           },
+        ),
+        const SizedBox(height: AppConstants.spacingMedium),
+        Row(
+          children: [
+            Expanded(
+              child: SettingItemHeader(
+                title: l10n.shareFileListLabel,
+                titleStyle: Theme.of(
+                  context,
+                ).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
+                helpText: l10n.shareFileListHelp,
+              ),
+            ),
+            const SizedBox(width: AppConstants.spacingSmall),
+            Semantics(
+              label: l10n.shareFileListLabel,
+              child: Switch(value: shareFileList, onChanged: setShareFileList),
+            ),
+          ],
         ),
       ],
     );

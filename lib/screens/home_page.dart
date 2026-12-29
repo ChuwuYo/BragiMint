@@ -1,10 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../constants.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/audio_provider.dart';
+import '../providers/lyrics_provider.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/spectrogram_provider.dart';
+import '../providers/transcode_provider.dart';
 import '../widgets/common/bragimint_snack_bar.dart';
 import '../widgets/common/file_drop_target.dart';
 import '../widgets/common/left_sidebar.dart';
@@ -18,8 +23,68 @@ import 'settings_page.dart';
 import 'spectrogram_page.dart';
 import 'transcode_page.dart';
 
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  NavigationController? _navigation;
+  AppPage? _lastSyncedPage;
+  bool _initialSyncScheduled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextNav = context.read<NavigationController>();
+    if (!identical(_navigation, nextNav)) {
+      _navigation?.removeListener(_handleNavigationChanged);
+      _navigation = nextNav;
+      _navigation!.addListener(_handleNavigationChanged);
+    }
+    if (!_initialSyncScheduled) {
+      _initialSyncScheduled = true;
+      final page = _navigation!.currentPage;
+      _lastSyncedPage = page;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _syncActiveWorkbench(page);
+      });
+    }
+  }
+
+  void _handleNavigationChanged() {
+    final nextPage = _navigation?.currentPage;
+    if (nextPage == null || nextPage == _lastSyncedPage) return;
+    _lastSyncedPage = nextPage;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _syncActiveWorkbench(nextPage);
+    });
+  }
+
+  void _syncActiveWorkbench(AppPage page) {
+    switch (page) {
+      case AppPage.home:
+        unawaited(context.read<AudioProvider>().syncFromSharedList());
+      case AppPage.transcode:
+        unawaited(context.read<TranscodeProvider>().syncFromSharedList());
+      case AppPage.lyrics:
+        unawaited(context.read<LyricsProvider>().syncFromSharedList());
+      case AppPage.spectrogram:
+        context.read<SpectrogramProvider>().syncFromSharedList();
+      case AppPage.settings:
+        break;
+    }
+  }
+
+  @override
+  void dispose() {
+    _navigation?.removeListener(_handleNavigationChanged);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -22,6 +22,7 @@ void main() {
         'filter': 'unknown_filter',
         'singleFileAddMode': 'merge',
         'directoryAddMode': 42,
+        'shareFileList': 'not_bool',
         'sidebarExpanded': 'not_bool',
         'transcodeOutputFormat': 'invalid',
         'transcodeLosslessPreset': 'invalid',
@@ -98,6 +99,7 @@ void main() {
         'metadataEnabledSources': ['deezer', 'itunes', 'deezer', 'invalid'],
         'singleFileAddMode': 'replace',
         'directoryAddMode': 'append',
+        'shareFileList': true,
         'sidebarExpanded': false,
         'transcodeOutputFormat': 'mp3',
         'transcodeLosslessPreset': 'studio24',
@@ -135,6 +137,7 @@ void main() {
       expect(config.ffmpegPath, 'C:/tools/ffmpeg.exe');
       expect(config.ffprobePath, isNull);
       expect(config.artistSeparator, ';');
+      expect(config.shareFileList, isTrue);
       expect(config.metadataEnabledSources, [
         MetadataSourceId.deezer,
         MetadataSourceId.itunes,
@@ -184,6 +187,10 @@ void main() {
       expect(
         config,
         isNot(AppConfigs.fromJson({...json, 'fontFamily': 'Arial'})),
+      );
+      expect(
+        config,
+        isNot(AppConfigs.fromJson({...json, 'shareFileList': false})),
       );
       expect(
         config,

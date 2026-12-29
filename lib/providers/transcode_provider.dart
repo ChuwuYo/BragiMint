@@ -87,6 +87,10 @@ class TranscodeProvider extends ChangeNotifier {
 
   final List<TranscodeItem> _items = [];
   bool _isBusy = false;
+  late final SharedFileListCursor _sharedCursor = SharedFileListCursor(
+    _coordinator,
+    allowedExtensions: AppConstants.supportedTranscodeInputExtensions,
+  );
   double _progress = 0.0;
   String? _outputDirectory;
   TranscodeItemFilter _filter = AppConstants.defaultTranscodeItemFilter;
@@ -152,6 +156,9 @@ class TranscodeProvider extends ChangeNotifier {
            expandDroppedPaths ?? FileService.expandDroppedAudioPaths {
     _coordinatorListener = FileTaskListener(
       onFileRenamed: _handleCoordinatorFileRenamed,
+      onSharedListCleared: _handleCoordinatorSharedListCleared,
+      isBusy: () => _isBusy,
+      currentFilePaths: () => _items.map((item) => item.inputPath),
     );
     _coordinator.addListener(_coordinatorListener);
     unawaited(refreshBinaryStatus());
@@ -603,8 +610,77 @@ class TranscodeProvider extends ChangeNotifier {
     return true;
   }
 
+  void _finishBusy() {
+    _isBusy = false;
+    if (_sharedCursor.consumePendingSync() && !_disposed) {
+      unawaited(syncFromSharedList());
+    }
+  }
+
+  Future<void> syncFromSharedList() async {
+    if (_disposed || !_coordinator.shareFileList) return;
+    if (_isBusy) {
+      _sharedCursor.markPendingSync();
+      return;
+    }
+    final diff = _sharedCursor.computeDiff(
+      _items.map((item) => item.inputPath),
+    );
+    if (diff == null) return;
+
+    final before = _items.length;
+    _items.removeWhere(
+      (item) => !diff.desiredKeys.contains(_pathKey(item.inputPath)),
+    );
+    final removedAny = _items.length != before;
+
+    if (diff.missingPaths.isEmpty) {
+      _sharedCursor.markSynced(diff.revision);
+      if (removedAny) {
+        _refreshDecisions();
+      }
+      return;
+    }
+
+    _isBusy = true;
+    _progress = 0.0;
+    _safeNotifyListeners();
+    var synced = false;
+    try {
+      await refreshBinaryStatus();
+      if (_disposed) return;
+      if (_probeService == null) {
+        if (removedAny) {
+          _refreshDecisions();
+        }
+        return;
+      }
+      await _ingestPaths(
+        diff.missingPaths,
+        replace: false,
+        syncToCoordinator: false,
+      );
+      if (!_disposed) {
+        _sharedCursor.markSynced(diff.revision);
+        synced = true;
+      }
+    } finally {
+      _finishBusy();
+      _progress = 0.0;
+      _safeNotifyListeners();
+    }
+    if (!synced || _disposed || _isBusy) return;
+    if (_sharedCursor.needsSync) {
+      unawaited(syncFromSharedList());
+    }
+  }
+
   Future<void> clearItems() async {
-    if (_isBusy) return;
+    if (_isBusy || _disposed) return;
+    if (_coordinator.shareFileList) {
+      _coordinator.clearSharedList();
+      return;
+    }
     _items.clear();
     _progress = 0.0;
     _safeNotifyListeners();
@@ -617,6 +693,7 @@ class TranscodeProvider extends ChangeNotifier {
       (item) => _pathKey(item.inputPath) == _pathKey(inputPath),
     );
     if (_items.length != before) {
+      _sharedCursor.recordRemoved(inputPath);
       _refreshDecisions();
     }
   }
@@ -641,7 +718,7 @@ class TranscodeProvider extends ChangeNotifier {
       await _ingestPaths(expanded, replace: false);
       return expanded.length;
     } finally {
-      _isBusy = false;
+      _finishBusy();
       _progress = 0.0;
       _safeNotifyListeners();
     }
@@ -660,13 +737,17 @@ class TranscodeProvider extends ChangeNotifier {
       }
       await _ingestPaths(paths, replace: replace);
     } finally {
-      _isBusy = false;
+      _finishBusy();
       _progress = 0.0;
       _safeNotifyListeners();
     }
   }
 
-  Future<void> _ingestPaths(List<String> paths, {required bool replace}) async {
+  Future<void> _ingestPaths(
+    List<String> paths, {
+    required bool replace,
+    bool syncToCoordinator = true,
+  }) async {
     final existingPaths = replace
         ? <String>{}
         : _items.map((item) => _pathKey(item.inputPath)).toSet();
@@ -678,7 +759,19 @@ class TranscodeProvider extends ChangeNotifier {
         );
       }
     }
-    if (newItems.isEmpty) return;
+    if (syncToCoordinator && (newItems.isNotEmpty || replace)) {
+      _sharedCursor.recordAdded(
+        newItems.map((item) => item.inputPath),
+        replace: replace,
+      );
+    }
+    if (newItems.isEmpty) {
+      if (replace) {
+        _items.clear();
+        _safeNotifyListeners();
+      }
+      return;
+    }
 
     ProbeService.resetProbeErrorLog();
 
@@ -750,7 +843,7 @@ class TranscodeProvider extends ChangeNotifier {
       );
       return (cancelled: false, foundCount: files.length);
     } finally {
-      _isBusy = false;
+      _finishBusy();
       _progress = 0.0;
       _safeNotifyListeners();
     }
@@ -772,6 +865,14 @@ class TranscodeProvider extends ChangeNotifier {
     if (!_disposed) {
       notifyListeners();
     }
+  }
+
+  void _handleCoordinatorSharedListCleared() {
+    if (_disposed || _isBusy) return;
+    _items.clear();
+    _progress = 0.0;
+    _sharedCursor.markCleared();
+    _safeNotifyListeners();
   }
 
   void _handleCoordinatorFileRenamed(String oldPath, String newPath) {

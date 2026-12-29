@@ -3,10 +3,7 @@ part of 'audio_provider.dart';
 extension AudioProviderFileOps on AudioProvider {
   Future<void> addFilesWithMode(List<String> paths, FileAddMode mode) async {
     if (isBusy || paths.isEmpty) return;
-    if (mode == FileAddMode.replace) {
-      await clearFiles();
-    }
-    await addFiles(paths);
+    await addFiles(paths, replace: mode == FileAddMode.replace);
   }
 
   Future<void> addSingleFiles(List<String> paths) async {
@@ -33,9 +30,10 @@ extension AudioProviderFileOps on AudioProvider {
         return (cancelled: false, foundCount: 0);
       }
       if (directoryAddMode == FileAddMode.replace) {
-        _files = [];
+        await _ingestPaths(files, replace: true);
+      } else {
+        await _ingestPaths(files);
       }
-      await _ingestPaths(files);
       return (cancelled: false, foundCount: files.length);
     });
   }
@@ -83,13 +81,63 @@ extension AudioProviderFileOps on AudioProvider {
     });
   }
 
-  Future<void> addFiles(List<String> paths) async {
+  Future<void> addFiles(List<String> paths, {bool replace = false}) async {
     if (isBusy || paths.isEmpty) return;
-    await _runProcessing(() => _ingestPaths(paths));
+    await _runProcessing(() => _ingestPaths(paths, replace: replace));
   }
 
-  Future<void> _ingestPaths(List<String> paths) async {
-    final existingKeys = _files.map((f) => _pathKey(f.path)).toSet();
+  Future<void> syncFromSharedList() async {
+    if (_disposed || !_coordinator.shareFileList) return;
+    if (isBusy) {
+      _sharedCursor.markPendingSync();
+      return;
+    }
+    final diff = _sharedCursor.computeDiff(_files.map((file) => file.path));
+    if (diff == null) return;
+
+    final before = _files.length;
+    _files.removeWhere(
+      (file) => !diff.desiredKeys.contains(_pathKey(file.path)),
+    );
+    final removedAny = _files.length != before;
+
+    if (diff.missingPaths.isEmpty) {
+      _sharedCursor.markSynced(diff.revision);
+      if (removedAny) {
+        _updateNewFileNames();
+        _safeNotifyListeners();
+      }
+      return;
+    }
+
+    await _runProcessing(() async {
+      await _ingestPaths(
+        diff.missingPaths,
+        replace: false,
+        syncToCoordinator: false,
+      );
+      if (!_disposed) {
+        final syncedKeys = _files.map((f) => _pathKey(f.path)).toSet();
+        if (syncedKeys.containsAll(diff.desiredKeys)) {
+          _sharedCursor.markSynced(diff.revision);
+        }
+      }
+    });
+    if (_disposed || isBusy) return;
+    if (_coordinator.sharedListRevision != diff.revision &&
+        _sharedCursor.needsSync) {
+      unawaited(syncFromSharedList());
+    }
+  }
+
+  Future<void> _ingestPaths(
+    List<String> paths, {
+    bool replace = false,
+    bool syncToCoordinator = true,
+  }) async {
+    final existingKeys = replace
+        ? <String>{}
+        : _files.map((f) => _pathKey(f.path)).toSet();
     final newFiles = <AudioFile>[];
     for (final path in paths) {
       final key = _pathKey(path);
@@ -110,6 +158,12 @@ extension AudioProviderFileOps on AudioProvider {
     }
 
     if (_disposed || newFiles.isEmpty) return;
+    if (replace) {
+      _files = [];
+    }
+    if (syncToCoordinator) {
+      _sharedCursor.recordAdded(newFiles.map((f) => f.path), replace: replace);
+    }
 
     _files.addAll(newFiles);
     _sortFiles(_sortCriteria);
@@ -165,6 +219,7 @@ extension AudioProviderFileOps on AudioProvider {
       (f) => identical(f, file) || _pathKey(f.path) == targetKey,
     );
     if (_files.length != before) {
+      _sharedCursor.recordRemoved(file.path);
       _updateNewFileNames();
       _safeNotifyListeners();
     }
@@ -172,6 +227,10 @@ extension AudioProviderFileOps on AudioProvider {
 
   Future<void> clearFiles() async {
     if (isBusy) return;
+    if (_coordinator.shareFileList) {
+      _coordinator.clearSharedList();
+      return;
+    }
     _files = [];
     _safeNotifyListeners();
   }
@@ -179,10 +238,14 @@ extension AudioProviderFileOps on AudioProvider {
   Future<({int renamed, int failed})> renameAll() async {
     if (isBusy) return (renamed: 0, failed: 0);
     return _runProcessing(() async {
+      final wasInSync = _sharedCursor.isInSync;
+      var expectedRevision = _coordinator.sharedListRevision;
       final filesToRename = _files.where(_isRenameCandidate).toList();
 
       if (filesToRename.isEmpty) {
-        _files.removeWhere((f) => f.status == ProcessingStatus.success);
+        if (!_coordinator.shareFileList) {
+          _files.removeWhere((f) => f.status == ProcessingStatus.success);
+        }
         return (renamed: 0, failed: 0);
       }
 
@@ -215,7 +278,23 @@ extension AudioProviderFileOps on AudioProvider {
           renamed.add(file);
           file.status = ProcessingStatus.success;
           file.errorMessage = null;
+          final revBeforeNotify = _coordinator.sharedListRevision;
           _coordinator.notifyFileRenamed(file.path, targetPath);
+          expectedRevision += _coordinator.sharedListRevision - revBeforeNotify;
+          if (_coordinator.shareFileList) {
+            final idx = _files.indexWhere(
+              (f) =>
+                  identical(f, file) || _pathKey(f.path) == _pathKey(file.path),
+            );
+            if (idx >= 0) {
+              _files[idx] = file.withPath(
+                targetPath,
+                newFileName: p.basename(targetPath),
+                status: ProcessingStatus.success,
+                clearErrorMessage: true,
+              );
+            }
+          }
         } else {
           file.status = ProcessingStatus.error;
           file.errorMessage = 'renameFailed';
@@ -236,11 +315,23 @@ extension AudioProviderFileOps on AudioProvider {
         }
       }
 
-      _files.removeWhere(
-        (f) => renamed.contains(f) || f.status == ProcessingStatus.success,
-      );
-      if (_files.isNotEmpty) {
+      if (_coordinator.shareFileList) {
+        _sortFiles(_sortCriteria);
         _updateNewFileNames();
+        if (wasInSync) {
+          if (_coordinator.sharedListRevision == expectedRevision) {
+            _sharedCursor.markSynced(expectedRevision);
+          } else {
+            _sharedCursor.markPendingSync();
+          }
+        }
+      } else {
+        _files.removeWhere(
+          (f) => renamed.contains(f) || f.status == ProcessingStatus.success,
+        );
+        if (_files.isNotEmpty) {
+          _updateNewFileNames();
+        }
       }
       return (
         renamed: successCount,
@@ -260,6 +351,13 @@ extension AudioProviderFileOps on AudioProvider {
       };
       return _sortAscending ? cmp : -cmp;
     });
+  }
+
+  void _handleCoordinatorSharedListCleared() {
+    if (_disposed || isBusy) return;
+    _files = [];
+    _sharedCursor.markCleared();
+    _safeNotifyListeners();
   }
 
   void _handleCoordinatorArtistSplitDelimitersChanged(List<String> delimiters) {

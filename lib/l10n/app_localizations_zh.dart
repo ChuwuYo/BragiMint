@@ -1170,7 +1170,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fileAddModeSection => '文件导入方式';
 
   @override
-  String get fileAddModeScopeHelp => '同时作用于主页重命名、音频转码与歌词获取三个页面的文件与文件夹导入。';
+  String get fileAddModeScopeHelp => '同时作用于主页重命名、音频转码、歌词获取与频谱分析的文件与文件夹导入。';
+
+  @override
+  String get shareFileListLabel => '跨工作台共享文件列表';
+
+  @override
+  String get shareFileListHelp =>
+      '开启后，主页、转码、歌词与频谱分析共享同一份文件列表；切换页面时仅按需同步当前页支持的音频格式，不会移除不支持格式的共享记录。';
+
+  @override
+  String get clearListBusyTooltip => '有工作台正在处理任务，暂不可清空共享列表';
 
   @override
   String get lyricsTrackOriginalLocked => '原文轨道为必选项，不可取消';

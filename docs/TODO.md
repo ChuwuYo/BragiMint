@@ -15,15 +15,7 @@
 ### 2. 专业歌词编辑器进阶（远期）
 - [ ] 从文本编辑演进为专属时间轴编辑界面：支持 LRC 毫秒级打点、逐字/逐句时间标签高亮，并与音频试听联动校轴。
 
-### 3. 跨工作台文件列表共享（设置项）
-> 现状：`AudioProvider`、`LyricsProvider`、`TranscodeProvider`、`SpectrogramProvider` 各自维护独立列表与清空逻辑；`FileTaskCoordinator` 仅负责按路径加锁及重命名/替换/标签/歌词/分隔符事件同步，侧边栏清空按钮（`lib/widgets/common/left_sidebar.dart`）目前只清空当前页。另三套音频扩展名白名单不一致（首页 `supportedAudioExtensions` 含 `wv/dsf/dff` 不含 `wav`，转码 `supportedTranscodeInputExtensions` 含 `wav` 不含 `wv/dsf/dff`，频谱 `supportedSpectrogramExtensions` 最宽）。
-
-- [ ] **新增设置项（如 `shareFileList`，默认关闭）**：按 `AppConfigs` 持久化流程（模型、安全解析、`main.dart` 加载与快照、测试）接入，并与现有 `singleFileAddMode` / `directoryAddMode` 协同。
-- [ ] **共享路径集合而非强同步重活**：由 `FileTaskCoordinator` 统一维护共享文件路径集合与增删/替换/清空操作；各工作台仅惰性消费自身支持的扩展名子集（避免导入一次文件夹就同时触发 4 个页面的标签读取、歌词扫描、ffprobe 探测），切换页面时再按需同步并明确不支持格式的处理策略。
-- [ ] **统一清空与忙状态保护**：开启共享时，侧边栏清空按钮一次性清空共享状态；若任一工作台正忙（重命名/转码/批量抓歌词/渲染频谱），需拦截或跳过忙中工作台，防止任务执行途中状态被清掉。
-- [ ] **对齐重命名后列表行为**：明确开启共享时 `AudioProvider.renameAll()` 完成后是原地更新共享路径（配合现有 `onFileRenamed`），避免切到其他工作台时曲目凭空消失。
-
-### 4. FFmpeg 工具链管理升级
+### 3. FFmpeg 工具链管理升级
 > 现状：频谱分析页已在本分支落地，当前已有 3 个 FFmpeg 消费者（`TranscodeProvider`、`SpectrogramProvider`、`CoverImageService`）。`FfmpegBinaryService` 本身无状态，已支持自定义路径 / 工具目录 / 系统 `PATH` 优先级、来源标签（`transcode_settings.dart` 已展示路径与来源）及 `-version` 校验（目前仅对自定义路径触发并丢弃版本号）；`PlatformPaths.isSystemLocation()` 与 `userWritableBinaryFolderPath()` 也已避开只读安装目录（Windows `%LOCALAPPDATA%\BragiMint\tools\ffmpeg\windows`、Linux `$XDG_DATA_HOME/BragiMint/tools/ffmpeg/linux`）。但状态与刷新逻辑仍分散在 `TranscodeProvider` 和 `SpectrogramProvider` 两边（靠 `main.dart` 监听同步），词条与设置入口仍挂在 `transcode*` 下；`CoverImageService` 仅拿 `customFfmpegPath` 字符串重新解析。下载常量 `ffmpegWindowsDownloadUrl` 目前指向 `ffmpeg-release-full.7z`，且 `pubspec.yaml` 无解压依赖。
 
 - [ ] **提升为全局共享能力（优先级最高）**：抽出全局 `FfmpegBinaryProvider`（及独立的「FFmpeg 工具链」设置区块），统一维护 `ffmpeg` / `ffprobe` 的解析结果、自定义路径、校验状态与刷新流程，整理迁移共用 l10n 词条；`TranscodeProvider`、`SpectrogramProvider`、`CoverImageService` 统一消费同一份已解析路径（`CoverImageService` 直接接收已解析路径，避免 Isolate 内重复查 `PATH`）。

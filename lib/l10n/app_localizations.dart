@@ -2261,8 +2261,26 @@ abstract class AppLocalizations {
   /// No description provided for @fileAddModeScopeHelp.
   ///
   /// In en, this message translates to:
-  /// **'Applies when adding files or scanning folders across Home, Transcode, and Lyrics pages.'**
+  /// **'Applies when adding files or scanning folders across Home, Transcode, Lyrics, and Spectrogram pages.'**
   String get fileAddModeScopeHelp;
+
+  /// No description provided for @shareFileListLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Share file list across workbenches'**
+  String get shareFileListLabel;
+
+  /// No description provided for @shareFileListHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Share one file list across Home, Transcode, Lyrics, and Spectrogram. Each page lazily syncs only formats it supports when opened without removing unsupported files from the shared list.'**
+  String get shareFileListHelp;
+
+  /// No description provided for @clearListBusyTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot clear shared list while a workbench is busy'**
+  String get clearListBusyTooltip;
 
   /// No description provided for @lyricsTrackOriginalLocked.
   ///

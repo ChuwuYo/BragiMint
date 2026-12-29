@@ -23,6 +23,8 @@ extension SpectrogramProviderRender on SpectrogramProvider {
     _safeNotifyListeners();
     if (pumpQueue) {
       _pumpProbeQueue();
+    } else {
+      _flushPendingSharedListSync();
     }
   }
 

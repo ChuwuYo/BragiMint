@@ -63,6 +63,9 @@ class LyricsProvider with ChangeNotifier {
       onMetadataChanged: _handleCoordinatorMetadataChanged,
       onArtistSplitDelimitersChanged:
           _handleCoordinatorArtistSplitDelimitersChanged,
+      onSharedListCleared: _handleCoordinatorSharedListCleared,
+      isBusy: () => _isBusy,
+      currentFilePaths: () => _items.map((item) => item.filePath),
     );
     _coordinator.addListener(_coordinatorListener);
   }
@@ -117,6 +120,10 @@ class LyricsProvider with ChangeNotifier {
   List<LyricTaskItem>? _cachedDisplayItems;
   bool _isBusy = false;
   bool _pendingLocalRescan = false;
+  late final SharedFileListCursor _sharedCursor = SharedFileListCursor(
+    _coordinator,
+    allowedExtensions: AppConstants.supportedAudioExtensions,
+  );
   bool _isCheckingSources = false;
   bool _isCancellableTask = false;
   bool _cancelRequested = false;
@@ -212,10 +219,16 @@ class LyricsProvider with ChangeNotifier {
 
   void _finishBusy() {
     _isBusy = false;
-    final shouldRescan = _pendingLocalRescan;
-    _pendingLocalRescan = false;
-    if (shouldRescan && !_disposed && _items.isNotEmpty) {
-      unawaited(refreshLocalLyricsStatus());
+    if (_disposed) return;
+    if (_sharedCursor.consumePendingSync()) {
+      unawaited(syncFromSharedList());
+      if (_isBusy) return;
+    }
+    if (_pendingLocalRescan) {
+      _pendingLocalRescan = false;
+      if (_items.isNotEmpty) {
+        unawaited(refreshLocalLyricsStatus());
+      }
     }
   }
 
@@ -393,10 +406,60 @@ class LyricsProvider with ChangeNotifier {
     }
   }
 
+  Future<void> syncFromSharedList() async {
+    if (_disposed || !_coordinator.shareFileList) return;
+    if (_isBusy) {
+      _sharedCursor.markPendingSync();
+      return;
+    }
+    final diff = _sharedCursor.computeDiff(_items.map((item) => item.filePath));
+    if (diff == null) return;
+
+    final before = _items.length;
+    _items.removeWhere(
+      (item) => !diff.desiredKeys.contains(_pathKey(item.filePath)),
+    );
+    final removedAny = _items.length != before;
+
+    if (diff.missingPaths.isEmpty) {
+      _sharedCursor.markSynced(diff.revision);
+      if (removedAny) {
+        _rescanGeneration++;
+        _safeNotifyListeners();
+      }
+      return;
+    }
+
+    _rescanGeneration++;
+    _isBusy = true;
+    _progress = 0.0;
+    _safeNotifyListeners();
+    try {
+      await _ingestPaths(
+        diff.missingPaths,
+        replace: false,
+        artistSplitDelimiters: _coordinator.artistSplitDelimiters,
+        syncToCoordinator: false,
+      );
+      if (!_disposed) {
+        _sharedCursor.markSynced(diff.revision);
+      }
+    } finally {
+      _finishBusy();
+      _progress = 0.0;
+      _safeNotifyListeners();
+    }
+    if (_disposed || _isBusy) return;
+    if (_sharedCursor.needsSync) {
+      unawaited(syncFromSharedList());
+    }
+  }
+
   Future<void> _ingestPaths(
     List<String> paths, {
     required bool replace,
     required List<String> artistSplitDelimiters,
+    bool syncToCoordinator = true,
   }) async {
     final existingKeys = replace
         ? <String>{}
@@ -409,6 +472,9 @@ class LyricsProvider with ChangeNotifier {
     }
     if (replace) {
       _items.clear();
+    }
+    if (syncToCoordinator && (uniqueNewPaths.isNotEmpty || replace)) {
+      _sharedCursor.recordAdded(uniqueNewPaths, replace: replace);
     }
     if (uniqueNewPaths.isEmpty) {
       _safeNotifyListeners();
@@ -581,13 +647,19 @@ class LyricsProvider with ChangeNotifier {
     final before = _items.length;
     _items.removeWhere((item) => _pathKey(item.filePath) == targetKey);
     if (_items.length != before) {
+      _sharedCursor.recordRemoved(filePath);
       _rescanGeneration++;
       _safeNotifyListeners();
     }
   }
 
   void clearItems() {
-    if (_isBusy || _disposed || _items.isEmpty) return;
+    if (_isBusy || _disposed) return;
+    if (_coordinator.shareFileList) {
+      _coordinator.clearSharedList();
+      return;
+    }
+    if (_items.isEmpty) return;
     _rescanGeneration++;
     _items.clear();
     _safeNotifyListeners();
@@ -831,6 +903,14 @@ class LyricsProvider with ChangeNotifier {
           ? hasDecodingWarning
           : currentInspection.hasDecodingWarning,
     );
+  }
+
+  void _handleCoordinatorSharedListCleared() {
+    if (_disposed || _isBusy) return;
+    _rescanGeneration++;
+    _items.clear();
+    _sharedCursor.markCleared();
+    _safeNotifyListeners();
   }
 
   void _handleCoordinatorPathMoved(String oldPath, String newPath) {

@@ -219,28 +219,48 @@ class _LeftSidebarState extends State<LeftSidebar> {
                           spectrogramProvider,
                           child,
                         ) {
-                          final canClear = switch (currentPage) {
-                            AppPage.transcode =>
-                              transcodeProvider.totalFilesCount > 0 &&
-                                  !transcodeProvider.isBusy,
-                            AppPage.lyrics =>
-                              lyricsProvider.totalFilesCount > 0 &&
-                                  !lyricsProvider.isBusy,
-                            AppPage.spectrogram =>
-                              spectrogramProvider.totalFilesCount > 0 &&
-                                  !spectrogramProvider.isBusy,
-                            AppPage.home =>
-                              audioProvider.totalFilesCount > 0 &&
-                                  !audioProvider.isProcessing,
-                            AppPage.settings => false,
-                          };
+                          final isShared = audioProvider.shareFileList;
+                          final bool canClear;
+                          final String? tooltipOverride;
+                          if (currentPage == AppPage.settings) {
+                            canClear = false;
+                            tooltipOverride = null;
+                          } else if (isShared) {
+                            canClear = audioProvider.canClearSharedList;
+                            tooltipOverride =
+                                audioProvider.isSharedClearBlockedByBusy
+                                ? l10n.clearListBusyTooltip
+                                : null;
+                          } else {
+                            canClear = switch (currentPage) {
+                              AppPage.transcode =>
+                                transcodeProvider.totalFilesCount > 0 &&
+                                    !transcodeProvider.isBusy,
+                              AppPage.lyrics =>
+                                lyricsProvider.totalFilesCount > 0 &&
+                                    !lyricsProvider.isBusy,
+                              AppPage.spectrogram =>
+                                spectrogramProvider.totalFilesCount > 0 &&
+                                    !spectrogramProvider.isBusy,
+                              AppPage.home =>
+                                audioProvider.totalFilesCount > 0 &&
+                                    !audioProvider.isBusy,
+                              AppPage.settings => false,
+                            };
+                            tooltipOverride = null;
+                          }
                           return _SidebarItem(
                             icon: Icons.delete_sweep_outlined,
                             label: l10n.clearList,
+                            tooltipOverride: tooltipOverride,
                             expanded: expanded,
                             onPressed: !canClear
                                 ? null
                                 : () async {
+                                    if (isShared) {
+                                      audioProvider.clearSharedFiles();
+                                      return;
+                                    }
                                     switch (currentPage) {
                                       case AppPage.transcode:
                                         await transcodeProvider.clearItems();
@@ -324,7 +344,7 @@ class _SidebarItem extends StatelessWidget {
       );
     }
 
-    return SizedBox(
+    final button = SizedBox(
       height: 48,
       width: double.infinity,
       child: TextButton(
@@ -345,6 +365,10 @@ class _SidebarItem extends StatelessWidget {
         ),
       ),
     );
+    if (tooltipOverride != null) {
+      return Tooltip(message: tooltipOverride!, child: button);
+    }
+    return button;
   }
 }
 
