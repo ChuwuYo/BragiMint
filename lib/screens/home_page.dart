@@ -52,11 +52,14 @@ class HomePage extends StatelessWidget {
                         ),
                         end: Offset.zero,
                       ).animate(curved);
-                      return FadeTransition(
-                        opacity: curved,
-                        child: SlideTransition(
-                          position: offsetAnimation,
-                          child: child,
+                      return FileDropScope(
+                        enabled: isIncoming,
+                        child: FadeTransition(
+                          opacity: curved,
+                          child: SlideTransition(
+                            position: offsetAnimation,
+                            child: child,
+                          ),
                         ),
                       );
                     },

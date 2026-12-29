@@ -436,5 +436,60 @@ void main() {
         expect(lyrics.items, hasLength(1));
       },
     );
+
+    testWidgets('FileDropScope disables drops while inactive and re-enables', (
+      WidgetTester tester,
+    ) async {
+      const channelName = '${AppConstants.fileDropChannelName}_scope_test';
+      const channel = MethodChannel(channelName);
+      final nativeCalls = <bool>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'setDropEnabled' && call.arguments is bool) {
+              nativeCalls.add(call.arguments as bool);
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      final service = FileDropService(channel: channel);
+      addTearDown(service.dispose);
+      final received = <List<String>>[];
+
+      Future<void> pumpWithScope(bool enabled) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FileDropScope(
+              enabled: enabled,
+              child: FileDropTarget(
+                dropService: service,
+                overlayLabel: 'Drop',
+                onPathsDropped: received.add,
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await pumpWithScope(false);
+      service.emitDroppedPaths(['/music/ignored.flac']);
+      await tester.pump();
+      expect(received, isEmpty);
+      expect(nativeCalls, isEmpty);
+
+      await pumpWithScope(true);
+      service.emitDroppedPaths(['/music/accepted.flac']);
+      await tester.pump();
+      expect(received, [
+        ['/music/accepted.flac'],
+      ]);
+      expect(nativeCalls, [true]);
+
+      await pumpWithScope(false);
+      expect(nativeCalls, [true, false]);
+    });
   });
 }

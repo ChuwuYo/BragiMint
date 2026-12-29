@@ -167,25 +167,22 @@ class _SpectrogramCanvasState extends State<SpectrogramCanvas> {
     _lastFocalPoint = details.localFocalPoint;
 
     var nextViewport = widget.viewport;
-    final scaleDelta = details.scale / _lastScale;
-    _lastScale = details.scale;
-
-    if ((scaleDelta - 1.0).abs() > 0.005) {
-      final anchorU =
-          ((details.localFocalPoint.dx - plotRect.left) / plotRect.width).clamp(
-            0.0,
-            1.0,
-          );
-      final anchorV =
-          ((details.localFocalPoint.dy - plotRect.top) / plotRect.height).clamp(
-            0.0,
-            1.0,
-          );
-      nextViewport = nextViewport.zoomAt(
-        targetZoom: nextViewport.zoom * scaleDelta,
-        anchorU: anchorU,
-        anchorV: anchorV,
-      );
+    if (details.scale > 0) {
+      final scaleDelta = details.scale / _lastScale;
+      if ((scaleDelta - 1.0).abs() > 0.005) {
+        _lastScale = details.scale;
+        final anchorU =
+            ((details.localFocalPoint.dx - plotRect.left) / plotRect.width)
+                .clamp(0.0, 1.0);
+        final anchorV =
+            ((details.localFocalPoint.dy - plotRect.top) / plotRect.height)
+                .clamp(0.0, 1.0);
+        nextViewport = nextViewport.zoomAt(
+          targetZoom: nextViewport.zoom * scaleDelta,
+          anchorU: anchorU,
+          anchorV: anchorV,
+        );
+      }
     }
 
     if (delta.dx != 0 || delta.dy != 0) {
@@ -260,7 +257,11 @@ class _SpectrogramCanvasState extends State<SpectrogramCanvas> {
                       localV,
                     ),
                   );
-            timeLabel = timeSec == null ? null : formatHoverTime(timeSec);
+            timeLabel = timeSec != null
+                ? formatHoverTime(timeSec)
+                : formatHoverRelativePercent(
+                    widget.viewport.relativeTimeFractionAtNormalizedX(localU),
+                  );
             alignLeft =
                 hover.dx > plotRect.right - 180 && hover.dy < plotRect.top + 64;
           }

@@ -9,31 +9,51 @@ extension SpectrogramProviderSync on SpectrogramProvider {
     if (index < 0) return;
 
     final wasSelected = _selectedPathKey == oldKey;
-    final wasRendering = wasSelected && _isRendering;
+    final destWasSelected = oldKey != newKey && _selectedPathKey == newKey;
+    final wasRendering = (wasSelected || destWasSelected) && _isRendering;
     if (wasRendering) {
       _cancelActiveRender();
       _isRendering = false;
     }
 
     final current = _items[index];
+    final newExt = p.extension(newPath).toLowerCase().replaceAll('.', '');
     if (oldKey != newKey && _indexOfKey(newKey) >= 0) {
       _items.removeAt(index);
+      _probeTokens.remove(oldKey);
+      _queuedProbeKeys.remove(oldKey);
+      _probeQueue.remove(oldKey);
+      _probeTokens.remove(newKey);
+      _queuedProbeKeys.remove(newKey);
+      _probeQueue.remove(newKey);
       _evictAllForPathKey(oldKey);
-      if (wasSelected) {
+      _evictAllForPathKey(newKey);
+      _updateItemByKey(
+        newKey,
+        (item) => item.copyWith(
+          filePath: newPath,
+          fileName: p.basename(newPath),
+          extension: newExt,
+          probeInfo: null,
+          probeFingerprint: null,
+          isProbing: false,
+          probeError: null,
+        ),
+      );
+      if (wasSelected || destWasSelected) {
         _selectedPathKey = newKey;
-        _activeResult = _cache[(newKey, viewOptions)];
+        _activeResult = null;
         _renderErrorKind = null;
         _renderErrorDetail = null;
       }
       _safeNotifyListeners();
-      if (wasSelected && _activeResult == null) {
-        unawaited(openTrack(newPath));
+      if (wasSelected || destWasSelected) {
+        unawaited(openTrack(newPath, forceRegenerate: true));
       }
       return;
     }
 
     final oldProbe = current.probeInfo;
-    final newExt = p.extension(newPath).toLowerCase().replaceAll('.', '');
     final updatedProbe = oldProbe == null
         ? null
         : AudioProbeInfo(
@@ -80,19 +100,36 @@ extension SpectrogramProviderSync on SpectrogramProvider {
       for (final (key, value) in migrated) {
         _putInCache(key, value);
       }
-      if (wasSelected) {
-        _selectedPathKey = newKey;
-        final currentResult = _activeResult;
-        if (currentResult != null) {
-          _activeResult = SpectrogramResult(
-            filePath: newPath,
-            options: currentResult.options,
-            fingerprint: currentResult.fingerprint,
-            pngBytes: currentResult.pngBytes,
-            probeInfo: updatedProbe ?? currentResult.probeInfo,
-            generatedAt: currentResult.generatedAt,
-          );
-        }
+    } else {
+      final matchingKeys = _cache.keys
+          .where((entryKey) => entryKey.$1 == oldKey)
+          .toList(growable: false);
+      for (final entryKey in matchingKeys) {
+        final existing = _cache[entryKey];
+        if (existing == null) continue;
+        _cache[entryKey] = SpectrogramResult(
+          filePath: newPath,
+          options: existing.options,
+          fingerprint: existing.fingerprint,
+          pngBytes: existing.pngBytes,
+          probeInfo: updatedProbe ?? existing.probeInfo,
+          generatedAt: existing.generatedAt,
+        );
+      }
+    }
+
+    if (wasSelected) {
+      _selectedPathKey = newKey;
+      final currentResult = _activeResult;
+      if (currentResult != null) {
+        _activeResult = SpectrogramResult(
+          filePath: newPath,
+          options: currentResult.options,
+          fingerprint: currentResult.fingerprint,
+          pngBytes: currentResult.pngBytes,
+          probeInfo: updatedProbe ?? currentResult.probeInfo,
+          generatedAt: currentResult.generatedAt,
+        );
       }
     }
     _safeNotifyListeners();
@@ -107,9 +144,13 @@ extension SpectrogramProviderSync on SpectrogramProvider {
     final newKey = _pathKey(newPath);
     _evictAllForPathKey(oldKey);
     _probeTokens.remove(oldKey);
+    _queuedProbeKeys.remove(oldKey);
+    _probeQueue.remove(oldKey);
     if (newKey != oldKey) {
       _evictAllForPathKey(newKey);
       _probeTokens.remove(newKey);
+      _queuedProbeKeys.remove(newKey);
+      _probeQueue.remove(newKey);
     }
 
     var changed = false;
@@ -119,7 +160,8 @@ extension SpectrogramProviderSync on SpectrogramProvider {
 
     if (oldIndex >= 0) {
       changed = true;
-      if (_selectedPathKey == oldKey) {
+      if (_selectedPathKey == oldKey ||
+          (oldKey != newKey && newIndex >= 0 && _selectedPathKey == newKey)) {
         activeAffected = true;
       }
       if (oldKey != newKey) {
@@ -172,6 +214,10 @@ extension SpectrogramProviderSync on SpectrogramProvider {
 
     if (!changed) return;
     if (activeAffected) {
+      if (_isRendering) {
+        _cancelActiveRender();
+        _isRendering = false;
+      }
       _activeResult = null;
       _renderErrorKind = null;
       _renderErrorDetail = null;

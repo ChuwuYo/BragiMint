@@ -6,6 +6,22 @@ import '../../constants.dart';
 import '../../services/file_drop_service.dart';
 import 'floating_panel_surface.dart';
 
+/// Controls whether descendant [FileDropTarget] widgets accept OS file drops.
+class FileDropScope extends InheritedWidget {
+  const FileDropScope({super.key, required this.enabled, required super.child});
+
+  final bool enabled;
+
+  static bool isEnabledOf(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<FileDropScope>();
+    return scope?.enabled ?? true;
+  }
+
+  @override
+  bool updateShouldNotify(covariant FileDropScope oldWidget) =>
+      oldWidget.enabled != enabled;
+}
+
 /// Listens for native OS file drops on the current route and renders a subtle
 /// drag highlight overlay while files hover over the window.
 class FileDropTarget extends StatefulWidget {
@@ -32,12 +48,21 @@ class _FileDropTargetState extends State<FileDropTarget> {
   StreamSubscription<List<String>>? _subscription;
   late FileDropService _service;
   bool _registered = false;
+  bool _scopeEnabled = true;
+
+  bool get _effectiveEnabled => widget.enabled && _scopeEnabled;
 
   @override
   void initState() {
     super.initState();
     _service = widget.dropService ?? FileDropService.instance;
     _subscribe();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _scopeEnabled = FileDropScope.isEnabledOf(context);
     _syncRegistration();
   }
 
@@ -58,10 +83,10 @@ class _FileDropTargetState extends State<FileDropTarget> {
   }
 
   void _syncRegistration() {
-    if (widget.enabled && !_registered) {
+    if (_effectiveEnabled && !_registered) {
       _registered = true;
       _service.registerTarget();
-    } else if (!widget.enabled && _registered) {
+    } else if (!_effectiveEnabled && _registered) {
       _registered = false;
       _service.unregisterTarget();
     }
@@ -69,7 +94,7 @@ class _FileDropTargetState extends State<FileDropTarget> {
 
   void _subscribe() {
     _subscription = _service.onFilesDropped.listen((paths) {
-      if (!mounted || !widget.enabled || paths.isEmpty) return;
+      if (!mounted || !_effectiveEnabled || paths.isEmpty) return;
       final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
       if (!isCurrent) return;
       widget.onPathsDropped(paths);
@@ -96,7 +121,7 @@ class _FileDropTargetState extends State<FileDropTarget> {
         ValueListenableBuilder<bool>(
           valueListenable: _service.isDragging,
           builder: (context, isDragging, _) {
-            if (!isDragging || !widget.enabled) {
+            if (!isDragging || !_effectiveEnabled) {
               return const SizedBox.shrink();
             }
             return Positioned.fill(

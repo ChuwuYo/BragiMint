@@ -133,69 +133,58 @@ extension SpectrogramProviderRender on SpectrogramProvider {
       _activeResult = null;
     }
     final options = viewOptions;
-    _safeNotifyListeners();
-
-    if (_binaryPaths == null) {
-      await refreshBinaryStatus();
-      if (_isRenderStale(generation)) return;
-      if (_binaryPaths == null) {
-        _failActiveRender(
-          generation,
-          SpectrogramErrorKind.binaryMissing,
-          pumpQueue: false,
-        );
-        return;
-      }
-    }
-
-    final idxAfterBinary = _indexOfKey(key);
-    if (idxAfterBinary < 0) {
-      _isRendering = false;
-      _safeNotifyListeners();
-      _pumpProbeQueue();
-      return;
-    }
-
-    final trackPath = _items[idxAfterBinary].filePath;
-    final fingerprint = await _fileStatResolver(trackPath);
-    if (_isRenderStale(generation)) return;
-    if (fingerprint == null) {
-      _evictAllForPathKey(key);
-      _failActiveRender(
-        generation,
-        SpectrogramErrorKind.fileNotFound,
-        pumpQueue: false,
-      );
-      return;
-    }
-
-    if (_indexOfKey(key) < 0) {
-      _isRendering = false;
-      _safeNotifyListeners();
-      _pumpProbeQueue();
-      return;
-    }
-
-    _invalidateStaleTrackData(key, fingerprint);
-
-    final cacheKey = (key, options);
-    if (!forceRegenerate &&
-        _tryServeCachedResult(cacheKey, fingerprint, trackPath)) {
-      return;
-    }
-
     _isRendering = true;
     final cancelToken = SpectrogramCancelToken();
     _activeCancelToken = cancelToken;
     _safeNotifyListeners();
 
     try {
-      if (_indexOfKey(key) < 0) {
-        if (generation == _activeRenderGeneration) {
-          _isRendering = false;
-          _safeNotifyListeners();
-          _pumpProbeQueue();
+      if (_binaryPaths == null) {
+        await refreshBinaryStatus();
+        if (_isRenderStale(generation, cancelToken)) return;
+        if (_binaryPaths == null) {
+          _failActiveRender(
+            generation,
+            SpectrogramErrorKind.binaryMissing,
+            pumpQueue: false,
+          );
+          return;
         }
+      }
+
+      final idxAfterBinary = _indexOfKey(key);
+      if (idxAfterBinary < 0) {
+        _isRendering = false;
+        _safeNotifyListeners();
+        _pumpProbeQueue();
+        return;
+      }
+
+      final trackPath = _items[idxAfterBinary].filePath;
+      final fingerprint = await _fileStatResolver(trackPath);
+      if (_isRenderStale(generation, cancelToken)) return;
+      if (fingerprint == null) {
+        _evictAllForPathKey(key);
+        _failActiveRender(
+          generation,
+          SpectrogramErrorKind.fileNotFound,
+          pumpQueue: false,
+        );
+        return;
+      }
+
+      if (_indexOfKey(key) < 0) {
+        _isRendering = false;
+        _safeNotifyListeners();
+        _pumpProbeQueue();
+        return;
+      }
+
+      _invalidateStaleTrackData(key, fingerprint);
+
+      final cacheKey = (key, options);
+      if (!forceRegenerate &&
+          _tryServeCachedResult(cacheKey, fingerprint, trackPath)) {
         return;
       }
 

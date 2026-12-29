@@ -65,7 +65,7 @@ void main() {
       probeRunner: (_, _) async =>
           'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=125.0\n',
     );
-    final nav = NavigationController();
+    final nav = NavigationController()..navigateTo(AppPage.spectrogram);
     addTearDown(provider.dispose);
     addTearDown(nav.dispose);
 
@@ -113,7 +113,7 @@ void main() {
       fileStatResolver: (_) async =>
           const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
     );
-    final nav = NavigationController();
+    final nav = NavigationController()..navigateTo(AppPage.spectrogram);
     addTearDown(provider.dispose);
     addTearDown(nav.dispose);
 
@@ -134,7 +134,7 @@ void main() {
       fileStatResolver: (_) async =>
           const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
     );
-    final nav = NavigationController();
+    final nav = NavigationController()..navigateTo(AppPage.spectrogram);
     addTearDown(provider.dispose);
     addTearDown(nav.dispose);
 
@@ -182,7 +182,7 @@ void main() {
       fileStatResolver: (_) async =>
           const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
     );
-    final nav = NavigationController();
+    final nav = NavigationController()..navigateTo(AppPage.spectrogram);
     addTearDown(provider.dispose);
     addTearDown(nav.dispose);
 
@@ -304,7 +304,7 @@ void main() {
       spectrogramService: _TestSpectrogramService(),
       expandDroppedPaths: (raw, {allowedExtensions}) async => raw,
     );
-    final nav = NavigationController();
+    final nav = NavigationController()..navigateTo(AppPage.spectrogram);
     addTearDown(provider.dispose);
     addTearDown(nav.dispose);
 
@@ -385,7 +385,7 @@ void main() {
       probeRunner: (_, _) async =>
           'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=180.0\n',
     );
-    final nav = NavigationController();
+    final nav = NavigationController()..navigateTo(AppPage.spectrogram);
     addTearDown(provider.dispose);
     addTearDown(nav.dispose);
 
@@ -421,7 +421,7 @@ void main() {
           probeRunner: (_, _) async =>
               'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=180.0\n',
         );
-        final nav = NavigationController();
+        final nav = NavigationController()..navigateTo(AppPage.spectrogram);
         addTearDown(provider.dispose);
         addTearDown(nav.dispose);
 
@@ -505,7 +505,7 @@ void main() {
             return '/exports/$fileName';
           },
     );
-    final nav = NavigationController();
+    final nav = NavigationController()..navigateTo(AppPage.spectrogram);
     addTearDown(provider.dispose);
     addTearDown(nav.dispose);
 
@@ -582,7 +582,7 @@ void main() {
             return '/exports/$fileName';
           },
     );
-    final nav = NavigationController();
+    final nav = NavigationController()..navigateTo(AppPage.spectrogram);
     addTearDown(provider.dispose);
     addTearDown(nav.dispose);
 
@@ -686,7 +686,7 @@ void main() {
       probeRunner: (_, _) async =>
           'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=120.0\n',
     );
-    final nav = NavigationController();
+    final nav = NavigationController()..navigateTo(AppPage.spectrogram);
     addTearDown(provider.dispose);
     addTearDown(nav.dispose);
 
@@ -747,14 +747,146 @@ void main() {
       final plotRect = SpectrogramCanvasPainter.computePlotRect(
         const Size(500, 300),
       );
+      final hoverPoint = Offset(
+        plotRect.left + plotRect.width * 0.25,
+        plotRect.top + plotRect.height * 0.5,
+      );
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
       addTearDown(gesture.removePointer);
-      await gesture.addPointer(location: plotRect.center);
-      await gesture.moveTo(plotRect.center);
+      await gesture.addPointer(location: hoverPoint);
+      await gesture.moveTo(hoverPoint);
       await tester.pump();
 
       expect(find.text('50%'), findsOneWidget);
+      expect(find.text('25%'), findsOneWidget);
       expect(find.textContaining('kHz'), findsNothing);
+    },
+  );
+
+  testWidgets('SpectrogramCanvas accumulates small pinch scale deltas', (
+    WidgetTester tester,
+  ) async {
+    var viewport = const SpectrogramViewport.full();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 500,
+            height: 300,
+            child: StatefulBuilder(
+              builder: (context, setState) => SpectrogramCanvas(
+                pngBytes: samplePngBytes,
+                viewport: viewport,
+                onViewportChanged: (next) => setState(() => viewport = next),
+                palette: SpectrogramColorPalette.magma,
+                maxFreqHz: 22050,
+                durationSeconds: 120,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final canvas = tester.widget<GestureDetector>(
+      find.descendant(
+        of: find.byType(SpectrogramCanvas),
+        matching: find.byType(GestureDetector),
+      ),
+    );
+    const focal = Offset(250, 150);
+    canvas.onScaleStart?.call(
+      ScaleStartDetails(focalPoint: focal, localFocalPoint: focal),
+    );
+    var scale = 1.0;
+    for (var i = 0; i < 20; i++) {
+      scale *= 1.004;
+      canvas.onScaleUpdate?.call(
+        ScaleUpdateDetails(
+          focalPoint: focal,
+          localFocalPoint: focal,
+          scale: scale,
+        ),
+      );
+      await tester.pump();
+    }
+    canvas.onScaleEnd?.call(ScaleEndDetails());
+    await tester.pump();
+
+    expect(viewport.zoom, greaterThan(1.05));
+  });
+
+  testWidgets(
+    'returning to SpectrogramPage mid-exit does not cancel the new render',
+    (WidgetTester tester) async {
+      final gate = Completer<Uint8List>();
+      SpectrogramCancelToken? activeToken;
+      final provider = SpectrogramProvider(
+        binaryService: const FakeBinaryService.found(),
+        spectrogramService: _CompleterSpectrogramService(
+          onStart: (token) {
+            activeToken = token;
+            return gate.future;
+          },
+        ),
+        fileStatResolver: (_) async =>
+            const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+        probeRunner: (_, _) async =>
+            'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=125.0\n',
+      );
+      final nav = NavigationController()..navigateTo(AppPage.spectrogram);
+      addTearDown(provider.dispose);
+      addTearDown(nav.dispose);
+
+      provider.addFiles(['/music/slow.flac']);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: provider),
+            ChangeNotifierProvider.value(value: nav),
+          ],
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Consumer<NavigationController>(
+                builder: (_, n, _) => AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: n.currentPage == AppPage.spectrogram
+                      ? const SpectrogramPage(key: ValueKey('spec'))
+                      : const SizedBox.expand(key: ValueKey('other')),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Leave Spectrogram, then return while the outgoing page is still exiting.
+      nav.navigateTo(AppPage.home);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      nav.navigateTo(AppPage.spectrogram);
+      await tester.pump();
+      unawaited(provider.openTrack('/music/slow.flac'));
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(activeToken, isNotNull);
+      expect(activeToken!.isCancelled, isFalse);
+
+      // Let the old exit transition finish and dispose the outgoing page.
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(activeToken!.isCancelled, isFalse);
+      expect(provider.isRendering, isTrue);
+
+      gate.complete(samplePngBytes);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(provider.isRendering, isFalse);
+      expect(provider.activeResult, isNotNull);
     },
   );
 }

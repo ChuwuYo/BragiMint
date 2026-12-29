@@ -565,7 +565,11 @@ class SpectrogramCanvasPainter extends CustomPainter {
         : formatHoverRelativePercent(
             viewport.relativeFrequencyFractionAtNormalizedY(localV),
           );
-    final timeLabel = timeSec == null ? null : formatHoverTime(timeSec);
+    final timeLabel = timeSec != null
+        ? formatHoverTime(timeSec)
+        : formatHoverRelativePercent(
+            viewport.relativeTimeFractionAtNormalizedX(localU),
+          );
 
     // Highlighted Y-axis badge
     _paintAxisBadge(
@@ -576,16 +580,14 @@ class SpectrogramCanvasPainter extends CustomPainter {
     );
 
     // Highlighted X-axis badge
-    if (timeLabel != null) {
-      _paintAxisBadge(
-        canvas,
-        text: timeLabel,
-        centerRight: Offset(hover.dx, plotRect.bottom + 17),
-        alignRight: false,
-        clampMinX: plotRect.left,
-        clampMaxX: plotRect.right,
-      );
-    }
+    _paintAxisBadge(
+      canvas,
+      text: timeLabel,
+      centerRight: Offset(hover.dx, plotRect.bottom + 17),
+      alignRight: false,
+      clampMinX: plotRect.left,
+      clampMaxX: plotRect.right,
+    );
   }
 
   void _paintAxisBadge(

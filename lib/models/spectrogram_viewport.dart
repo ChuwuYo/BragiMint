@@ -97,6 +97,13 @@ class SpectrogramViewport {
     return (globalU * durationSeconds).clamp(0.0, durationSeconds);
   }
 
+  /// Resolves the relative horizontal fraction (`0` left, `1` right) at
+  /// normalized plot X position (`0` left, `1` right).
+  double relativeTimeFractionAtNormalizedX(double localXFraction) {
+    final globalU = uStart + localXFraction.clamp(0.0, 1.0) * span;
+    return globalU.clamp(0.0, 1.0);
+  }
+
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
@@ -126,15 +133,16 @@ double? resolveSpectrogramMaxFrequencyHz({
 String formatFrequencyKhz(double hz, {required double stepHz}) {
   if (hz <= 0.001) return '0 kHz';
   final khz = hz / 1000.0;
-  if (stepHz >= 1000 && (khz - khz.roundToDouble()).abs() < 0.001) {
-    return '${khz.round()} kHz';
-  }
-  if (stepHz >= 100) {
+  final needsTwoDecimals = stepHz < 100 || (stepHz % 100).abs() > 0.001;
+  if (!needsTwoDecimals) {
+    if (stepHz >= 1000 && (khz - khz.roundToDouble()).abs() < 0.001) {
+      return '${khz.round()} kHz';
+    }
     final oneDecimal = khz.toStringAsFixed(1);
     return oneDecimal.endsWith('.0') ? '${khz.round()} kHz' : '$oneDecimal kHz';
   }
   final twoDecimals = khz.toStringAsFixed(2);
-  if (twoDecimals.endsWith('00')) return '${khz.round()} kHz';
+  if (twoDecimals.endsWith('.00')) return '${khz.round()} kHz';
   if (twoDecimals.endsWith('0')) return '${khz.toStringAsFixed(1)} kHz';
   return '$twoDecimals kHz';
 }
@@ -150,10 +158,26 @@ String formatHoverRelativePercent(double fraction) {
   return '${(fraction.clamp(0.0, 1.0) * 100).round()}%';
 }
 
-/// Formats a time axis tick as `m:ss`, `m:ss.d`, or `h:mm:ss`.
+/// Formats a time axis tick as `m:ss`, `m:ss.d`, `m:ss.dd`, `m:ss.ddd`, or `h:mm:ss`.
 String formatTimeAxis(double seconds, {required double stepSeconds}) {
   final clamped = math.max(0.0, seconds);
   String pad2(int value) => value.toString().padLeft(2, '0');
+  if (stepSeconds < 0.01) {
+    final millis = (clamped * 1000).round();
+    final totalSecs = millis ~/ 1000;
+    final remMillis = (millis % 1000).toString().padLeft(3, '0');
+    final mins = totalSecs ~/ 60;
+    final secs = totalSecs % 60;
+    return '$mins:${pad2(secs)}.$remMillis';
+  }
+  if (stepSeconds < 0.1) {
+    final centis = (clamped * 100).round();
+    final totalSecs = centis ~/ 100;
+    final remCentis = pad2(centis % 100);
+    final mins = totalSecs ~/ 60;
+    final secs = totalSecs % 60;
+    return '$mins:${pad2(secs)}.$remCentis';
+  }
   if (stepSeconds < 1.0) {
     final tenths = (clamped * 10).round();
     final totalSecs = tenths ~/ 10;
@@ -192,9 +216,42 @@ double _pickCleanStep(double range, int targetTickCount, List<double> steps) {
   if (range <= 0) return steps.last;
   final rough = range / math.max(1, targetTickCount);
   for (final step in steps) {
-    if (step >= rough) return step;
+    if (step >= rough - 1e-9) return step;
   }
   return steps.last;
+}
+
+List<SpectrogramAxisTick> _buildRelativePercentTicks({
+  required double startFraction,
+  required double endFraction,
+  required bool invertAxis,
+}) {
+  final minPct = invertAxis
+      ? (1.0 - endFraction) * 100.0
+      : startFraction * 100.0;
+  final maxPct = invertAxis
+      ? (1.0 - startFraction) * 100.0
+      : endFraction * 100.0;
+  final visibleRange = maxPct - minPct;
+  if (visibleRange <= 0) return const [];
+
+  const candidateSteps = <double>[0.5, 1, 2, 2.5, 5, 10, 25];
+  final step = _pickCleanStep(visibleRange, 4, candidateSteps);
+  final epsilon = step * 1e-4;
+  final firstTick = (minPct / step).ceil() * step;
+  final ticks = <SpectrogramAxisTick>[];
+  for (var pct = firstTick; pct <= maxPct + epsilon; pct += step) {
+    if (pct < minPct - epsilon) continue;
+    final fraction = invertAxis
+        ? ((maxPct - pct) / visibleRange).clamp(0.0, 1.0)
+        : ((pct - minPct) / visibleRange).clamp(0.0, 1.0);
+    final isWhole = (pct - pct.roundToDouble()).abs() < 0.001;
+    final label = isWhole
+        ? '${pct.round()}%'
+        : '${pct.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '')}%';
+    ticks.add(SpectrogramAxisTick(fraction: fraction, label: label));
+  }
+  return ticks;
 }
 
 /// Builds clean kHz-labeled frequency axis ticks for the visible [viewport],
@@ -205,19 +262,11 @@ List<SpectrogramAxisTick> buildFrequencyTicks({
   int targetTickCount = 9,
 }) {
   if (maxFreqHz == null || !maxFreqHz.isFinite || maxFreqHz <= 0) {
-    const fallbackRatios = <double>[0.0, 0.25, 0.5, 0.75, 1.0];
-    return [
-      for (final ratio in fallbackRatios)
-        if ((1.0 - ratio) >= viewport.vStart - 0.001 &&
-            (1.0 - ratio) <= viewport.vEnd + 0.001)
-          SpectrogramAxisTick(
-            fraction: (((1.0 - ratio) - viewport.vStart) / viewport.span).clamp(
-              0.0,
-              1.0,
-            ),
-            label: '${(ratio * 100).round()}%',
-          ),
-    ];
+    return _buildRelativePercentTicks(
+      startFraction: viewport.vStart,
+      endFraction: viewport.vEnd,
+      invertAxis: true,
+    );
   }
   final maxHz = (1.0 - viewport.vStart) * maxFreqHz;
   final minHz = (1.0 - viewport.vEnd) * maxFreqHz;
@@ -237,10 +286,11 @@ List<SpectrogramAxisTick> buildFrequencyTicks({
     10000,
   ];
   final step = _pickCleanStep(visibleRange, targetTickCount, candidateSteps);
+  final epsilon = math.min(0.01, step * 1e-4);
   final firstTick = (minHz / step).ceil() * step;
   final ticks = <SpectrogramAxisTick>[];
-  for (var hz = firstTick; hz <= maxHz + 0.01; hz += step) {
-    if (hz < minHz - 0.01) continue;
+  for (var hz = firstTick; hz <= maxHz + epsilon; hz += step) {
+    if (hz < minHz - epsilon) continue;
     final fraction = ((maxHz - hz) / visibleRange).clamp(0.0, 1.0);
     ticks.add(
       SpectrogramAxisTick(
@@ -261,15 +311,11 @@ List<SpectrogramAxisTick> buildTimeTicks({
   if (durationSeconds == null ||
       !durationSeconds.isFinite ||
       durationSeconds <= 0) {
-    const fallbackSteps = <double>[0.0, 0.25, 0.5, 0.75, 1.0];
-    return [
-      for (final u in fallbackSteps)
-        if (u >= viewport.uStart - 0.001 && u <= viewport.uEnd + 0.001)
-          SpectrogramAxisTick(
-            fraction: ((u - viewport.uStart) / viewport.span).clamp(0.0, 1.0),
-            label: '${(u * 100).round()}%',
-          ),
-    ];
+    return _buildRelativePercentTicks(
+      startFraction: viewport.uStart,
+      endFraction: viewport.uEnd,
+      invertAxis: false,
+    );
   }
 
   final minSec = viewport.uStart * durationSeconds;
@@ -278,6 +324,11 @@ List<SpectrogramAxisTick> buildTimeTicks({
   if (visibleRange <= 0) return const [];
 
   const candidateSteps = <double>[
+    0.005,
+    0.01,
+    0.02,
+    0.05,
+    0.1,
     0.2,
     0.5,
     1,
@@ -292,10 +343,11 @@ List<SpectrogramAxisTick> buildTimeTicks({
     600,
   ];
   final step = _pickCleanStep(visibleRange, targetTickCount, candidateSteps);
+  final epsilon = step * 1e-4;
   final firstTick = (minSec / step).ceil() * step;
   final ticks = <SpectrogramAxisTick>[];
-  for (var sec = firstTick; sec <= maxSec + 0.01; sec += step) {
-    if (sec < minSec - 0.01) continue;
+  for (var sec = firstTick; sec <= maxSec + epsilon; sec += step) {
+    if (sec < minSec - epsilon) continue;
     final fraction = ((sec - minSec) / visibleRange).clamp(0.0, 1.0);
     ticks.add(
       SpectrogramAxisTick(

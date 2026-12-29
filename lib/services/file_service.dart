@@ -187,8 +187,8 @@ class FileService {
     }
 
     for (final raw in rawPaths) {
-      final path = raw.trim();
-      if (path.isEmpty) continue;
+      if (raw.trim().isEmpty) continue;
+      final path = raw;
       FileSystemEntityType type;
       try {
         type = await FileSystemEntity.type(path);

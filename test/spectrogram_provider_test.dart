@@ -695,6 +695,8 @@ void main() {
         ),
         fileStatResolver: (_) async =>
             const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+        probeRunner: (_, _) async =>
+            'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=60.0\n',
       );
       addTearDown(provider.dispose);
       await provider.refreshBinaryStatus();
@@ -903,6 +905,210 @@ void main() {
         provider.cacheTotalBytes,
         beforeOverwrite - bytes2.length + bytesOverwrite.length,
       );
+    },
+  );
+
+  test(
+    'rename during async preflight marks active render and re-opens new path',
+    () async {
+      final statGate = Completer<SpectrogramFileFingerprint?>();
+      final coordinator = FileTaskCoordinator();
+      final requestedPaths = <String>[];
+      final provider = SpectrogramProvider(
+        coordinator: coordinator,
+        binaryService: const FakeBinaryService.found(),
+        spectrogramService: _FakeSpectrogramService(
+          onGenerate: (path, _, _) async {
+            requestedPaths.add(path);
+            return samplePngBytes;
+          },
+        ),
+        fileStatResolver: (path) async {
+          if (path == '/music/old.flac') {
+            return statGate.future;
+          }
+          return const SpectrogramFileFingerprint(
+            sizeBytes: 100,
+            modifiedMicros: 1,
+          );
+        },
+        probeRunner: (_, _) async =>
+            'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=60.0\n',
+      );
+      addTearDown(provider.dispose);
+      await provider.refreshBinaryStatus();
+
+      provider.addFiles(['/music/old.flac']);
+      final openFuture = provider.openTrack('/music/old.flac');
+      await Future<void>.delayed(Duration.zero);
+      expect(provider.isRendering, isTrue);
+
+      coordinator.notifyFileRenamed('/music/old.flac', '/music/new.flac');
+      statGate.complete(
+        const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+      );
+      await openFuture;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(provider.selectedTrack?.filePath, '/music/new.flac');
+      expect(requestedPaths, ['/music/new.flac']);
+    },
+  );
+
+  test(
+    'rename collision invalidates destination cache and forces regeneration',
+    () async {
+      final coordinator = FileTaskCoordinator();
+      final oldBytes = Uint8List.fromList([...samplePngBytes, 1]);
+      final newBytes = Uint8List.fromList([...samplePngBytes, 2]);
+      var useNewBytes = false;
+      final provider = SpectrogramProvider(
+        coordinator: coordinator,
+        binaryService: const FakeBinaryService.found(),
+        spectrogramService: _FakeSpectrogramService(
+          onGenerate: (_, _, _) async => useNewBytes ? newBytes : oldBytes,
+        ),
+        fileStatResolver: (_) async =>
+            const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+        probeRunner: (_, _) async =>
+            'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=60.0\n',
+      );
+      addTearDown(provider.dispose);
+      await provider.refreshBinaryStatus();
+
+      provider.addFiles(['/music/a.flac', '/music/b.flac']);
+      await provider.openTrack('/music/b.flac');
+      expect(provider.activeResult?.pngBytes, oldBytes);
+
+      // Rename A over selected B -> B cache must be invalidated and regenerated.
+      useNewBytes = true;
+      coordinator.notifyFileRenamed('/music/a.flac', '/music/b.flac');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(provider.items.single.filePath, '/music/b.flac');
+      expect(provider.activeResult?.pngBytes, newBytes);
+    },
+  );
+
+  test('case-only rename updates activeResult and cached filePath', () async {
+    final coordinator = FileTaskCoordinator();
+    final provider = SpectrogramProvider(
+      coordinator: coordinator,
+      binaryService: const FakeBinaryService.found(),
+      spectrogramService: _FakeSpectrogramService(),
+      fileStatResolver: (_) async =>
+          const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+    );
+    addTearDown(provider.dispose);
+    await provider.refreshBinaryStatus();
+
+    provider.addFiles(['/music/track.flac']);
+    await provider.openTrack('/music/track.flac');
+    coordinator.notifyFileRenamed('/music/track.flac', '/music/Track.flac');
+    expect(provider.items.single.filePath, '/music/Track.flac');
+    expect(provider.activeResult?.filePath, '/music/Track.flac');
+    expect(provider.hasCachedSpectrogram('/music/Track.flac'), isTrue);
+  });
+
+  test(
+    'notifyFileReplaced refreshes when both paths are listed and destination selected',
+    () async {
+      final coordinator = FileTaskCoordinator();
+      final service = _FakeSpectrogramService();
+      final provider = SpectrogramProvider(
+        coordinator: coordinator,
+        binaryService: const FakeBinaryService.found(),
+        spectrogramService: service,
+        fileStatResolver: (_) async =>
+            const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+        probeRunner: (_, _) async =>
+            'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=60.0\n',
+      );
+      addTearDown(provider.dispose);
+      await provider.refreshBinaryStatus();
+
+      provider.addFiles(['/music/src.flac', '/music/dst.flac']);
+      await provider.openTrack('/music/dst.flac');
+      final beforeCalls = service.callCount;
+
+      coordinator.notifyFileReplaced('/music/src.flac', '/music/dst.flac');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(provider.items.single.filePath, '/music/dst.flac');
+      expect(provider.selectedTrack?.filePath, '/music/dst.flac');
+      expect(service.callCount, greaterThan(beforeCalls));
+    },
+  );
+
+  test(
+    'cancelActiveAnalysis clears activeResult when options no longer match',
+    () async {
+      final secondGate = Completer<Uint8List>();
+      final provider = SpectrogramProvider(
+        binaryService: const FakeBinaryService.found(),
+        spectrogramService: _FakeSpectrogramService(
+          onGenerate: (_, options, _) async {
+            if (options.palette == SpectrogramColorPalette.viridis) {
+              return secondGate.future;
+            }
+            return samplePngBytes;
+          },
+        ),
+        fileStatResolver: (_) async =>
+            const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+      );
+      addTearDown(provider.dispose);
+      await provider.refreshBinaryStatus();
+
+      provider.addFiles(['/music/a.flac']);
+      await provider.openTrack('/music/a.flac');
+      expect(provider.activeResult, isNotNull);
+
+      provider.setColorPalette(SpectrogramColorPalette.viridis);
+      await Future<void>.delayed(Duration.zero);
+      provider.cancelActiveAnalysis();
+
+      expect(provider.activeResult, isNull);
+    },
+  );
+
+  test(
+    'ensureTrackProbed queues items while binaries missing and probes after refresh',
+    () async {
+      var found = false;
+      final probedPaths = <String>[];
+      final provider = SpectrogramProvider(
+        binaryService: FakeBinaryService(
+          resolveCallback: (_, _) => found
+              ? const FfmpegBinaryResolution.found(
+                  FfmpegBinaryPaths(
+                    ffmpegPath: 'ffmpeg',
+                    ffprobePath: 'ffprobe',
+                  ),
+                )
+              : const FfmpegBinaryResolution.error(
+                  FfmpegBinaryErrorKind.missing,
+                ),
+        ),
+        spectrogramService: _FakeSpectrogramService(),
+        fileStatResolver: (_) async =>
+            const SpectrogramFileFingerprint(sizeBytes: 100, modifiedMicros: 1),
+        probeRunner: (_, args) async {
+          probedPaths.add(args.last);
+          return 'codec_name=flac\nsample_rate=44100\nbits_per_raw_sample=16\nchannels=2\nduration=60.0\n';
+        },
+      );
+      addTearDown(provider.dispose);
+
+      provider.addFiles(['/music/queued.flac']);
+      provider.ensureTrackProbed('/music/queued.flac');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(probedPaths, isEmpty);
+
+      found = true;
+      await provider.refreshBinaryStatus();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(probedPaths, ['/music/queued.flac']);
+      expect(provider.items.single.probeInfo?.sampleRate, 44100);
     },
   );
 }

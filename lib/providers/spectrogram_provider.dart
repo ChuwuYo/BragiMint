@@ -306,11 +306,10 @@ class SpectrogramProvider extends ChangeNotifier {
     final existingKeys = _items.map((item) => _pathKey(item.filePath)).toSet();
     var added = 0;
     for (final rawPath in paths) {
-      final path = rawPath.trim();
-      if (path.isEmpty) continue;
-      final key = _pathKey(path);
+      if (rawPath.trim().isEmpty) continue;
+      final key = _pathKey(rawPath);
       if (existingKeys.add(key)) {
-        _items.add(_buildTrackItem(path));
+        _items.add(_buildTrackItem(rawPath));
         added++;
       }
     }
@@ -392,7 +391,7 @@ class SpectrogramProvider extends ChangeNotifier {
 
   /// Schedules a low-priority metadata probe for a visible list item.
   void ensureTrackProbed(String filePath) {
-    if (_disposed || _probeService == null) return;
+    if (_disposed) return;
     final key = _pathKey(filePath);
     final index = _indexOfKey(key);
     if (index < 0) return;
@@ -504,6 +503,10 @@ class SpectrogramProvider extends ChangeNotifier {
     var changed = false;
     if (_isRendering) {
       _isRendering = false;
+      changed = true;
+    }
+    if (_activeResult != null && _activeResult!.options != viewOptions) {
+      _activeResult = null;
       changed = true;
     }
     if (_selectedPathKey != null &&

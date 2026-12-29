@@ -51,12 +51,15 @@ class _SpectrogramPageState extends State<SpectrogramPage> {
   @override
   void dispose() {
     _navigation?.removeListener(_handleNavigationChanged);
-    _provider?.cancelActiveAnalysis(notify: false);
+    if (_navigation?.currentPage != AppPage.spectrogram) {
+      _provider?.cancelActiveAnalysis(notify: false);
+    }
     _listScrollController.dispose();
     super.dispose();
   }
 
   Future<void> _handleDroppedPaths(List<String> paths) async {
+    if (_navigation?.currentPage != AppPage.spectrogram) return;
     final l10n = AppLocalizations.of(context)!;
     final provider = context.read<SpectrogramProvider>();
     final added = await provider.addDroppedPaths(paths);

@@ -320,4 +320,71 @@ void main() {
       });
     });
   });
+
+  group('zoomed precision and uncalibrated percentage ticks', () {
+    test(
+      'formatFrequencyKhz preserves quarter-kHz labels for 250 Hz steps',
+      () {
+        expect(formatFrequencyKhz(5750, stepHz: 250), '5.75 kHz');
+        expect(formatFrequencyKhz(5500, stepHz: 250), '5.5 kHz');
+        expect(formatFrequencyKhz(5000, stepHz: 250), '5 kHz');
+
+        final zoomed = const SpectrogramViewport.full().zoomAt(
+          targetZoom: 12,
+          anchorU: 0.5,
+          anchorV: 0.5,
+        );
+        final ticks = buildFrequencyTicks(
+          maxFreqHz: 12000,
+          viewport: zoomed,
+          targetTickCount: 4,
+        );
+        expect(ticks, isNotEmpty);
+        expect(
+          ticks.any(
+            (t) => t.label.endsWith('.75 kHz') || t.label.endsWith('.25 kHz'),
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test('percentage fallback ticks remain visible at high zoom', () {
+      final zoomed = const SpectrogramViewport.full().zoomAt(
+        targetZoom: 12,
+        anchorU: 0.4,
+        anchorV: 0.4,
+      );
+      final freqTicks = buildFrequencyTicks(maxFreqHz: null, viewport: zoomed);
+      final timeTicks = buildTimeTicks(durationSeconds: null, viewport: zoomed);
+      expect(freqTicks, isNotEmpty);
+      expect(timeTicks, isNotEmpty);
+      expect(freqTicks.every((t) => t.label.endsWith('%')), isTrue);
+      expect(timeTicks.every((t) => t.label.endsWith('%')), isTrue);
+    });
+
+    test('buildTimeTicks supports sub-second clips at high zoom', () {
+      final zoomed = const SpectrogramViewport.full().zoomAt(
+        targetZoom: 12,
+        anchorU: 0.5,
+        anchorV: 0.5,
+      );
+      final ticks = buildTimeTicks(durationSeconds: 0.5, viewport: zoomed);
+      expect(ticks, isNotEmpty);
+      final labels = ticks.map((t) => t.label).toSet();
+      expect(labels.length, ticks.length);
+    });
+
+    test('relativeTimeFractionAtNormalizedX maps full and zoomed views', () {
+      const full = SpectrogramViewport.full();
+      expect(full.relativeTimeFractionAtNormalizedX(0.25), closeTo(0.25, 1e-6));
+
+      const zoomed = SpectrogramViewport(zoom: 2.0, uStart: 0.25, vStart: 0.0);
+      expect(zoomed.relativeTimeFractionAtNormalizedX(0.5), closeTo(0.5, 1e-6));
+      expect(
+        zoomed.relativeTimeFractionAtNormalizedX(0.0),
+        closeTo(0.25, 1e-6),
+      );
+    });
+  });
 }

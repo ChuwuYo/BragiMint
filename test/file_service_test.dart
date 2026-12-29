@@ -145,4 +145,37 @@ void main() {
       }
     },
   );
+
+  test(
+    'expandDroppedAudioPaths preserves leading and trailing spaces in paths',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('bragimint_space_');
+      try {
+        final leadingDir = await Directory(p.join(dir.path, ' album')).create();
+        final plainDir = await Directory(p.join(dir.path, 'album')).create();
+        await File(p.join(leadingDir.path, 'leading.flac')).writeAsString('a');
+        await File(p.join(plainDir.path, 'plain.flac')).writeAsString('b');
+
+        final leadingResult = await FileService.expandDroppedAudioPaths([
+          leadingDir.path,
+        ]);
+        expect(leadingResult.map(p.basename).toList(), ['leading.flac']);
+
+        if (!Platform.isWindows) {
+          final trailingDir = await Directory(
+            p.join(dir.path, 'album '),
+          ).create();
+          await File(
+            p.join(trailingDir.path, 'trailing.flac'),
+          ).writeAsString('c');
+          final trailingResult = await FileService.expandDroppedAudioPaths([
+            trailingDir.path,
+          ]);
+          expect(trailingResult.map(p.basename).toList(), ['trailing.flac']);
+        }
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    },
+  );
 }
