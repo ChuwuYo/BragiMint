@@ -496,4 +496,112 @@ void main() {
       expect(attempts, 1);
     }
   });
+
+  test(
+    'downloadToFile fails fast on connectTimeout before overall timeout',
+    () async {
+      var attempts = 0;
+      final sw = Stopwatch()..start();
+      final client = _FakeHttpClient((_) async {
+        attempts++;
+        return Completer<http.StreamedResponse>().future;
+      });
+
+      await expectLater(
+        HttpDownloadSupport.downloadToFile(
+          client: client,
+          uri: Uri.parse('https://github.com/hung.zip'),
+          targetPath: p.join(tempDir.path, 'hung.zip'),
+          maxBytes: 1024,
+          timeout: const Duration(seconds: 5),
+          connectTimeout: const Duration(milliseconds: 40),
+          retryInitialConnection: false,
+          isTrustedUri: (_) => true,
+          delay: (_) async {},
+        ),
+        throwsA(
+          isA<DownloadException>().having(
+            (e) => e.kind,
+            'kind',
+            DownloadErrorKind.timeout,
+          ),
+        ),
+      );
+      sw.stop();
+      expect(attempts, 1);
+      expect(sw.elapsedMilliseconds, lessThan(500));
+    },
+  );
+
+  test(
+    'downloadToFile skips initial retries when retryInitialConnection is false but still resumes after receiving bytes',
+    () async {
+      var initialAttempts = 0;
+      final failClient = _FakeHttpClient((_) async {
+        initialAttempts++;
+        return http.StreamedResponse(const Stream.empty(), 503);
+      });
+
+      await expectLater(
+        HttpDownloadSupport.downloadToFile(
+          client: failClient,
+          uri: Uri.parse('https://github.com/fail503.zip'),
+          targetPath: p.join(tempDir.path, 'fail503.zip'),
+          maxBytes: 1024,
+          timeout: const Duration(seconds: 5),
+          retryInitialConnection: false,
+          isTrustedUri: (_) => true,
+          delay: (_) async {},
+        ),
+        throwsA(
+          isA<DownloadException>().having(
+            (e) => e.kind,
+            'kind',
+            DownloadErrorKind.network,
+          ),
+        ),
+      );
+      expect(initialAttempts, 1);
+
+      final payload = utf8.encode('0123456789abcdef');
+      var resumeAttempts = 0;
+      final resumeClient = _FakeHttpClient((req) async {
+        resumeAttempts++;
+        if (resumeAttempts == 1) {
+          final stream = Stream<List<int>>.multi((controller) {
+            controller.add(payload.sublist(0, 8));
+            controller.addError(const SocketException('dropped'));
+          });
+          return http.StreamedResponse(
+            stream,
+            200,
+            contentLength: payload.length,
+            headers: {'etag': '"v-resume"'},
+          );
+        }
+        return http.StreamedResponse(
+          Stream.value(payload.sublist(8)),
+          206,
+          contentLength: payload.length - 8,
+          headers: {
+            'content-range': 'bytes 8-${payload.length - 1}/${payload.length}',
+          },
+        );
+      });
+
+      final target = p.join(tempDir.path, 'resume_after_bytes.zip');
+      await HttpDownloadSupport.downloadToFile(
+        client: resumeClient,
+        uri: Uri.parse('https://github.com/resume.zip'),
+        targetPath: target,
+        maxBytes: 1024,
+        timeout: const Duration(seconds: 5),
+        retryInitialConnection: false,
+        isTrustedUri: (_) => true,
+        delay: (_) async {},
+      );
+      expect(resumeAttempts, 2);
+      expect(File(target).readAsBytesSync(), payload);
+    },
+  );
 }

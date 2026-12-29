@@ -566,11 +566,12 @@ class AppConstants {
       isWindows ? '$baseName.exe' : baseName;
   static const Duration ffmpegValidationTimeout = Duration(seconds: 5);
   static const Duration ffmpegPathLookupTimeout = Duration(seconds: 5);
-  static const Duration ffmpegChecksumTimeout = Duration(seconds: 15);
+  static const Duration ffmpegChecksumTimeout = Duration(seconds: 10);
   static const int ffmpegChecksumMaxBytes = 4096;
   static const Duration ffmpegDownloadTimeout = Duration(minutes: 10);
   static const int ffmpegDownloadMaxBytes = 256 * 1024 * 1024;
-  static const Duration httpDownloadIdleTimeout = Duration(seconds: 30);
+  static const Duration httpDownloadConnectTimeout = Duration(seconds: 8);
+  static const Duration httpDownloadIdleTimeout = Duration(seconds: 15);
   static const int httpDownloadMaxRetries = 3;
   static const Duration ffmpegExtractTimeout = Duration(seconds: 60);
   static const int ffmpegProbeCacheMaxEntries = 32;
@@ -597,7 +598,7 @@ class AppConstants {
       'https://github.com/GyanD/codexffmpeg/releases/latest';
   static const String ffmpegWindowsEssentialsAssetSuffix =
       '-essentials_build.zip';
-  static const Duration ffmpegReleaseApiTimeout = Duration(seconds: 15);
+  static const Duration ffmpegReleaseApiTimeout = Duration(seconds: 8);
   static const int ffmpegReleaseApiMaxBytes = 2 * 1024 * 1024;
   static const List<String> trustedFfmpegDownloadHostSuffixes = [
     'gyan.dev',

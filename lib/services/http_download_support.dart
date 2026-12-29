@@ -152,8 +152,10 @@ abstract final class HttpDownloadSupport {
     int expectedSize = 0,
     String? expectedSha256,
     String partFileSuffix = AppConstants.updatePartFileSuffix,
+    Duration connectTimeout = AppConstants.httpDownloadConnectTimeout,
     Duration idleTimeout = AppConstants.httpDownloadIdleTimeout,
     int maxRetries = AppConstants.httpDownloadMaxRetries,
+    bool retryInitialConnection = true,
     Duration retryBaseDelay = AppConstants.httpBaseRetryDelay,
     Duration retryMaxDelay = AppConstants.httpMaxRetryDelay,
     DateTime Function()? clock,
@@ -252,11 +254,18 @@ abstract final class HttpDownloadSupport {
           }
         }
 
+        final canRetryHere =
+            (received > 0 || retryInitialConnection) &&
+            attempt < effectiveMaxRetries;
+        final openDeadline = connectTimeout > Duration.zero
+            ? _earlierDeadline(overallDeadline, now().add(connectTimeout))
+            : overallDeadline;
+
         final opened = await HttpSourceSupport.openBoundedHttpsStream(
           client,
           uri,
           timeout: timeout,
-          deadline: overallDeadline,
+          deadline: openDeadline,
           clock: now,
           maxRedirects: maxRedirects,
           acceptedStatusCodes: wantResume ? const {200, 206} : const {200},
@@ -301,16 +310,20 @@ abstract final class HttpDownloadSupport {
               retryAfterHeader: retryAfterHeader,
               rateLimitRemainingHeader: rateLimitRemainingHeader,
             );
-            if ((statusCode == 408 || statusCode >= 500) &&
-                attempt < effectiveMaxRetries) {
+            if ((statusCode == 408 || statusCode >= 500) && canRetryHere) {
               await waitForRetryOrThrow(attempt, onExhausted: () => err);
               continue;
             }
             throw err;
           case BoundedStreamRejected(:final reason):
             final err = rejectedFailureToException(reason);
-            if (reason == BoundedFetchFailure.streamError &&
-                attempt < effectiveMaxRetries) {
+            if (reason == BoundedFetchFailure.streamError && canRetryHere) {
+              await waitForRetryOrThrow(attempt, onExhausted: () => err);
+              continue;
+            }
+            if (reason == BoundedFetchFailure.timeout &&
+                overallDeadline.difference(now()) > Duration.zero &&
+                canRetryHere) {
               await waitForRetryOrThrow(attempt, onExhausted: () => err);
               continue;
             }
@@ -519,7 +532,8 @@ abstract final class HttpDownloadSupport {
               'Incomplete download ($received / $expected)',
             );
             received = await _safeFileLength(partFile);
-            if (attempt < effectiveMaxRetries) {
+            if ((received > 0 || retryInitialConnection) &&
+                attempt < effectiveMaxRetries) {
               shouldRetry = true;
               exhaustedError = incomplete;
             } else {
@@ -551,10 +565,17 @@ abstract final class HttpDownloadSupport {
             return targetPath;
           }
         } on _IdleStallException {
-          shouldRetry = true;
-          exhaustedError = const DownloadException(DownloadErrorKind.timeout);
+          if ((received > 0 || retryInitialConnection) &&
+              attempt < effectiveMaxRetries &&
+              cancelToken?.isCancelled != true) {
+            shouldRetry = true;
+            exhaustedError = const DownloadException(DownloadErrorKind.timeout);
+          } else {
+            throw const DownloadException(DownloadErrorKind.timeout);
+          }
         } on DownloadException catch (e) {
           if (e.kind == DownloadErrorKind.network &&
+              (received > 0 || retryInitialConnection) &&
               attempt < effectiveMaxRetries &&
               cancelToken?.isCancelled != true) {
             shouldRetry = true;
@@ -569,7 +590,8 @@ abstract final class HttpDownloadSupport {
             DownloadErrorKind.network,
             e.toString(),
           );
-          if (attempt < effectiveMaxRetries &&
+          if ((received > 0 || retryInitialConnection) &&
+              attempt < effectiveMaxRetries &&
               cancelToken?.isCancelled != true) {
             shouldRetry = true;
             exhaustedError = wrapped;
@@ -616,6 +638,9 @@ abstract final class HttpDownloadSupport {
       }
     }
   }
+
+  static DateTime _earlierDeadline(DateTime a, DateTime b) =>
+      a.isBefore(b) ? a : b;
 
   static Duration _computeBackoff({
     required int attempt,

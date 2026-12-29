@@ -85,16 +85,71 @@ void main() {
   });
 
   group('installWindowsBuild', () {
+    String releaseJsonFor(String sha, int size) => jsonEncode({
+      'tag_name': '9.1',
+      'html_url': 'https://github.com/GyanD/codexffmpeg/releases/tag/9.1',
+      'assets': [
+        {
+          'name': 'ffmpeg-9.1-essentials_build.zip',
+          'state': 'uploaded',
+          'size': size,
+          'digest': 'sha256:$sha',
+          'browser_download_url':
+              'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip',
+        },
+      ],
+    });
+
+    Future<FakeProcess> fakeTarAndValidate(
+      String exe,
+      List<String> args, {
+      bool validBinary = true,
+    }) async {
+      if (exe == 'tar.exe' && args.first == '-tf') {
+        return FakeProcess(
+          exitCode: 0,
+          stdoutBytes: utf8.encode(
+            'ffmpeg-9.1/bin/ffmpeg.exe\nffmpeg-9.1/bin/ffprobe.exe\n',
+          ),
+        );
+      }
+      if (exe == 'tar.exe' && args.first == '-xf') {
+        final extractIdx = args.indexOf('-C');
+        final extractRoot = args[extractIdx + 1];
+        final binDir = Directory(p.join(extractRoot, 'ffmpeg-9.1', 'bin'))
+          ..createSync(recursive: true);
+        File(p.join(binDir.path, 'ffmpeg.exe')).writeAsStringSync('ff');
+        File(p.join(binDir.path, 'ffprobe.exe')).writeAsStringSync('fp');
+        return FakeProcess(exitCode: 0);
+      }
+      if (!validBinary) return FakeProcess(exitCode: 1);
+      if (exe.endsWith('ffmpeg.exe')) {
+        return FakeProcess(
+          exitCode: 0,
+          stdoutBytes: utf8.encode('ffmpeg version 9.1.0'),
+        );
+      }
+      return FakeProcess(
+        exitCode: 0,
+        stdoutBytes: utf8.encode('ffprobe version 9.1.0'),
+      );
+    }
+
     test(
-      'downloads, verifies, extracts, validates, and installs binaries',
+      'prefers GitHub Releases CDN primary, verifies, extracts, validates, and installs binaries',
       () async {
         final zipBytes = utf8.encode('fake-zip-archive');
         final sha = sha256.convert(zipBytes).toString();
         final stages = <FfmpegInstallStage>[];
+        final requestedHosts = <String>[];
 
         final client = _FakeHttpClient((req) async {
-          if (req.url.path.endsWith('.sha256')) {
-            return http.StreamedResponse(Stream.value(utf8.encode(sha)), 200);
+          requestedHosts.add(req.url.host);
+          if (req.url.host == 'api.github.com') {
+            return http.StreamedResponse(
+              Stream.value(utf8.encode(releaseJsonFor(sha, zipBytes.length))),
+              200,
+            );
           }
           return http.StreamedResponse(
             Stream.value(zipBytes),
@@ -108,35 +163,7 @@ void main() {
           isWindowsOverride: true,
           targetDirectoryOverride: tempDir.path,
           tarExecutableOverride: 'tar.exe',
-          startProcess: (exe, args) async {
-            if (exe == 'tar.exe' && args.first == '-tf') {
-              return FakeProcess(
-                exitCode: 0,
-                stdoutBytes: utf8.encode(
-                  'ffmpeg-7.1/bin/ffmpeg.exe\nffmpeg-7.1/bin/ffprobe.exe\n',
-                ),
-              );
-            }
-            if (exe == 'tar.exe' && args.first == '-xf') {
-              final extractIdx = args.indexOf('-C');
-              final extractRoot = args[extractIdx + 1];
-              final binDir = Directory(p.join(extractRoot, 'ffmpeg-7.1', 'bin'))
-                ..createSync(recursive: true);
-              File(p.join(binDir.path, 'ffmpeg.exe')).writeAsStringSync('ff');
-              File(p.join(binDir.path, 'ffprobe.exe')).writeAsStringSync('fp');
-              return FakeProcess(exitCode: 0);
-            }
-            if (exe.endsWith('ffmpeg.exe')) {
-              return FakeProcess(
-                exitCode: 0,
-                stdoutBytes: utf8.encode('ffmpeg version 7.1.0'),
-              );
-            }
-            return FakeProcess(
-              exitCode: 0,
-              stdoutBytes: utf8.encode('ffprobe version 7.1.0'),
-            );
-          },
+          startProcess: fakeTarAndValidate,
         );
         addTearDown(service.dispose);
 
@@ -144,6 +171,8 @@ void main() {
           onStage: stages.add,
         );
 
+        expect(requestedHosts, ['api.github.com', 'github.com']);
+        expect(requestedHosts, isNot(contains('www.gyan.dev')));
         expect(installed.ffmpegPath, p.join(tempDir.path, 'ffmpeg.exe'));
         expect(installed.ffprobePath, p.join(tempDir.path, 'ffprobe.exe'));
         expect(File(installed.ffmpegPath).existsSync(), isTrue);
@@ -163,6 +192,14 @@ void main() {
       final expectedSha = sha256.convert(utf8.encode('original')).toString();
 
       final client = _FakeHttpClient((req) async {
+        if (req.url.host == 'api.github.com') {
+          return http.StreamedResponse(
+            Stream.value(
+              utf8.encode(releaseJsonFor(expectedSha, zipBytes.length)),
+            ),
+            200,
+          );
+        }
         if (req.url.path.endsWith('.sha256')) {
           return http.StreamedResponse(
             Stream.value(utf8.encode(expectedSha)),
@@ -180,6 +217,7 @@ void main() {
         client: client,
         isWindowsOverride: true,
         targetDirectoryOverride: tempDir.path,
+        retryDelayOverride: (_) async {},
       );
       addTearDown(service.dispose);
 
@@ -202,8 +240,11 @@ void main() {
         final zipBytes = utf8.encode('fake-zip-archive');
         final sha = sha256.convert(zipBytes).toString();
         final client = _FakeHttpClient((req) async {
-          if (req.url.path.endsWith('.sha256')) {
-            return http.StreamedResponse(Stream.value(utf8.encode(sha)), 200);
+          if (req.url.host == 'api.github.com') {
+            return http.StreamedResponse(
+              Stream.value(utf8.encode(releaseJsonFor(sha, zipBytes.length))),
+              200,
+            );
           }
           return http.StreamedResponse(
             Stream.value(zipBytes),
@@ -217,25 +258,8 @@ void main() {
           isWindowsOverride: true,
           targetDirectoryOverride: tempDir.path,
           tarExecutableOverride: 'tar.exe',
-          startProcess: (exe, args) async {
-            if (exe == 'tar.exe' && args.first == '-tf') {
-              return FakeProcess(
-                exitCode: 0,
-                stdoutBytes: utf8.encode(
-                  'ffmpeg-7.1/bin/ffmpeg.exe\nffmpeg-7.1/bin/ffprobe.exe\n',
-                ),
-              );
-            }
-            if (exe == 'tar.exe' && args.first == '-xf') {
-              final extractRoot = args[args.indexOf('-C') + 1];
-              final binDir = Directory(p.join(extractRoot, 'ffmpeg-7.1', 'bin'))
-                ..createSync(recursive: true);
-              File(p.join(binDir.path, 'ffmpeg.exe')).writeAsStringSync('bad');
-              File(p.join(binDir.path, 'ffprobe.exe')).writeAsStringSync('bad');
-              return FakeProcess(exitCode: 0);
-            }
-            return FakeProcess(exitCode: 1);
-          },
+          startProcess: (exe, args) =>
+              fakeTarAndValidate(exe, args, validBinary: false),
         );
         addTearDown(service.dispose);
 
@@ -315,40 +339,27 @@ void main() {
     });
 
     test(
-      'falls back to GyanD/codexffmpeg GitHub Release mirror on primary failure',
+      'falls back to gyan.dev immediately when primary GitHub CDN fails',
       () async {
-        final zipBytes = utf8.encode('mirror-zip-archive');
+        final zipBytes = utf8.encode('gyan-fallback-archive');
         final sha = sha256.convert(zipBytes).toString();
         final requestedHosts = <String>[];
+        var githubZipAttempts = 0;
 
         final client = _FakeHttpClient((req) async {
           requestedHosts.add(req.url.host);
-          if (req.url.host.endsWith('gyan.dev')) {
-            return http.StreamedResponse(const Stream.empty(), 503);
-          }
           if (req.url.host == 'api.github.com') {
             return http.StreamedResponse(
-              Stream.value(
-                utf8.encode(
-                  jsonEncode({
-                    'tag_name': '9.1',
-                    'html_url':
-                        'https://github.com/GyanD/codexffmpeg/releases/tag/9.1',
-                    'assets': [
-                      {
-                        'name': 'ffmpeg-9.1-essentials_build.zip',
-                        'state': 'uploaded',
-                        'size': zipBytes.length,
-                        'digest': 'sha256:$sha',
-                        'browser_download_url':
-                            'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip',
-                      },
-                    ],
-                  }),
-                ),
-              ),
+              Stream.value(utf8.encode(releaseJsonFor(sha, zipBytes.length))),
               200,
             );
+          }
+          if (req.url.host == 'github.com') {
+            githubZipAttempts++;
+            return http.StreamedResponse(const Stream.empty(), 503);
+          }
+          if (req.url.path.endsWith('.sha256')) {
+            return http.StreamedResponse(Stream.value(utf8.encode(sha)), 200);
           }
           return http.StreamedResponse(
             Stream.value(zipBytes),
@@ -363,58 +374,76 @@ void main() {
           targetDirectoryOverride: tempDir.path,
           tarExecutableOverride: 'tar.exe',
           retryDelayOverride: (_) async {},
-          startProcess: (exe, args) async {
-            if (exe == 'tar.exe' && args.first == '-tf') {
-              return FakeProcess(
-                exitCode: 0,
-                stdoutBytes: utf8.encode(
-                  'ffmpeg-9.1/bin/ffmpeg.exe\nffmpeg-9.1/bin/ffprobe.exe\n',
-                ),
-              );
-            }
-            if (exe == 'tar.exe' && args.first == '-xf') {
-              final extractRoot = args[args.indexOf('-C') + 1];
-              final binDir = Directory(p.join(extractRoot, 'ffmpeg-9.1', 'bin'))
-                ..createSync(recursive: true);
-              File(p.join(binDir.path, 'ffmpeg.exe')).writeAsStringSync('ff');
-              File(p.join(binDir.path, 'ffprobe.exe')).writeAsStringSync('fp');
-              return FakeProcess(exitCode: 0);
-            }
-            if (exe.endsWith('ffmpeg.exe')) {
-              return FakeProcess(
-                exitCode: 0,
-                stdoutBytes: utf8.encode('ffmpeg version 9.1.0'),
-              );
-            }
-            return FakeProcess(
-              exitCode: 0,
-              stdoutBytes: utf8.encode('ffprobe version 9.1.0'),
-            );
-          },
+          startProcess: fakeTarAndValidate,
         );
         addTearDown(service.dispose);
 
         final installed = await service.installWindowsBuild();
-        expect(requestedHosts.first, 'www.gyan.dev');
-        expect(requestedHosts, contains('api.github.com'));
-        expect(requestedHosts, contains('github.com'));
+        expect(githubZipAttempts, 1);
+        expect(requestedHosts.first, 'api.github.com');
+        expect(requestedHosts, contains('www.gyan.dev'));
         expect(File(installed.ffmpegPath).existsSync(), isTrue);
         expect(File(installed.ffprobePath).existsSync(), isTrue);
       },
     );
 
+    test('falls back to gyan.dev fast on primary connectTimeout', () async {
+      final zipBytes = utf8.encode('gyan-after-connect-timeout');
+      final sha = sha256.convert(zipBytes).toString();
+      var githubZipAttempts = 0;
+      final sw = Stopwatch()..start();
+
+      final client = _FakeHttpClient((req) async {
+        if (req.url.host == 'api.github.com') {
+          return http.StreamedResponse(
+            Stream.value(utf8.encode(releaseJsonFor(sha, zipBytes.length))),
+            200,
+          );
+        }
+        if (req.url.host == 'github.com') {
+          githubZipAttempts++;
+          return Completer<http.StreamedResponse>().future;
+        }
+        if (req.url.path.endsWith('.sha256')) {
+          return http.StreamedResponse(Stream.value(utf8.encode(sha)), 200);
+        }
+        return http.StreamedResponse(
+          Stream.value(zipBytes),
+          200,
+          contentLength: zipBytes.length,
+        );
+      });
+
+      final service = FfmpegInstallerService(
+        client: client,
+        isWindowsOverride: true,
+        targetDirectoryOverride: tempDir.path,
+        tarExecutableOverride: 'tar.exe',
+        downloadConnectTimeoutOverride: const Duration(milliseconds: 40),
+        retryDelayOverride: (_) async {},
+        startProcess: fakeTarAndValidate,
+      );
+      addTearDown(service.dispose);
+
+      final installed = await service.installWindowsBuild();
+      sw.stop();
+      expect(githubZipAttempts, 1);
+      expect(sw.elapsedMilliseconds, lessThan(500));
+      expect(File(installed.ffmpegPath).existsSync(), isTrue);
+    });
+
     test(
-      'preserves primary network error when mirror API is rate-limited',
+      'surfaces fallback network error when primary GitHub API is rate-limited',
       () async {
         final client = _FakeHttpClient((req) async {
-          if (req.url.host.endsWith('gyan.dev')) {
-            return http.StreamedResponse(const Stream.empty(), 502);
+          if (req.url.host == 'api.github.com') {
+            return http.StreamedResponse(
+              const Stream.empty(),
+              403,
+              headers: {'x-ratelimit-remaining': '0'},
+            );
           }
-          return http.StreamedResponse(
-            const Stream.empty(),
-            403,
-            headers: {'x-ratelimit-remaining': '0'},
-          );
+          return http.StreamedResponse(const Stream.empty(), 502);
         });
 
         final service = FfmpegInstallerService(
@@ -439,15 +468,15 @@ void main() {
     );
 
     test(
-      'surfaces cancelled when token cancels during mirror fallback',
+      'surfaces cancelled when token cancels during primary failure without calling gyan.dev',
       () async {
         final token = CancelToken();
         final client = _FakeHttpClient((req) async {
-          if (req.url.host.endsWith('gyan.dev')) {
+          if (req.url.host == 'api.github.com') {
             token.cancel();
             return http.StreamedResponse(const Stream.empty(), 502);
           }
-          throw StateError('mirror should not be called after cancel');
+          throw StateError('fallback should not be called after cancel');
         });
 
         final service = FfmpegInstallerService(

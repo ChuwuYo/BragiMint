@@ -69,7 +69,8 @@ class FfmpegInstallerService {
     @visibleForTesting Uri? downloadUriOverride,
     @visibleForTesting Uri? checksumUriOverride,
     @visibleForTesting Uri? githubReleaseApiUriOverride,
-    @visibleForTesting bool? enableGitHubMirrorFallbackOverride,
+    @visibleForTesting bool? enableFallbackOverride,
+    @visibleForTesting Duration? downloadConnectTimeoutOverride,
     @visibleForTesting Duration? downloadIdleTimeoutOverride,
     @visibleForTesting int? downloadMaxRetriesOverride,
     @visibleForTesting
@@ -90,7 +91,8 @@ class FfmpegInstallerService {
        _downloadUriOverride = downloadUriOverride,
        _checksumUriOverride = checksumUriOverride,
        _githubReleaseApiUriOverride = githubReleaseApiUriOverride,
-       _enableGitHubMirrorFallbackOverride = enableGitHubMirrorFallbackOverride,
+       _enableFallbackOverride = enableFallbackOverride,
+       _downloadConnectTimeoutOverride = downloadConnectTimeoutOverride,
        _downloadIdleTimeoutOverride = downloadIdleTimeoutOverride,
        _downloadMaxRetriesOverride = downloadMaxRetriesOverride,
        _retryDelayOverride = retryDelayOverride {
@@ -112,7 +114,8 @@ class FfmpegInstallerService {
   final Uri? _downloadUriOverride;
   final Uri? _checksumUriOverride;
   final Uri? _githubReleaseApiUriOverride;
-  final bool? _enableGitHubMirrorFallbackOverride;
+  final bool? _enableFallbackOverride;
+  final Duration? _downloadConnectTimeoutOverride;
   final Duration? _downloadIdleTimeoutOverride;
   final int? _downloadMaxRetriesOverride;
   final Future<void> Function(Duration duration)? _retryDelayOverride;
@@ -473,71 +476,115 @@ class FfmpegInstallerService {
     void Function(FfmpegInstallStage stage)? onStage,
     void Function(int receivedBytes, int totalBytes)? onProgress,
   }) async {
-    final allowMirrorFallback =
-        _enableGitHubMirrorFallbackOverride ??
-        ((_downloadUriOverride == null && _checksumUriOverride == null) ||
-            _githubReleaseApiUriOverride != null);
+    final preferDirectGyanOnly =
+        (_downloadUriOverride != null || _checksumUriOverride != null) &&
+        _githubReleaseApiUriOverride == null;
+    if (preferDirectGyanOnly) {
+      final allowFallback = _enableFallbackOverride ?? false;
+      FfmpegInstallException? primaryError;
+      try {
+        await _downloadFromGyan(
+          zipPath: zipPath,
+          cancelToken: cancelToken,
+          onStage: onStage,
+          onProgress: onProgress,
+          retryInitialConnection: !allowFallback,
+        );
+        return;
+      } on FfmpegInstallException catch (e) {
+        primaryError = e;
+        if (!allowFallback || !_shouldFallback(e.kind)) rethrow;
+      }
+      await _runFallback(
+        primaryError: primaryError,
+        cancelToken: cancelToken,
+        action: () => _downloadFromGitHubRelease(
+          zipPath: zipPath,
+          cancelToken: cancelToken,
+          onStage: onStage,
+          onProgress: onProgress,
+          retryInitialConnection: true,
+        ),
+      );
+      return;
+    }
 
+    final allowFallback = _enableFallbackOverride ?? true;
     FfmpegInstallException? primaryError;
     try {
-      await _downloadFromPrimaryGyan(
+      await _downloadFromGitHubRelease(
         zipPath: zipPath,
         cancelToken: cancelToken,
         onStage: onStage,
         onProgress: onProgress,
+        retryInitialConnection: !allowFallback,
       );
       return;
     } on FfmpegInstallException catch (e) {
       primaryError = e;
-      if (!allowMirrorFallback || !_shouldFallbackToMirror(e.kind)) {
-        rethrow;
-      }
+      if (!allowFallback || !_shouldFallback(e.kind)) rethrow;
     }
 
-    if (cancelToken?.isCancelled == true) {
-      throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
-    }
-
-    try {
-      await _downloadFromGitHubMirror(
+    await _runFallback(
+      primaryError: primaryError,
+      cancelToken: cancelToken,
+      action: () => _downloadFromGyan(
         zipPath: zipPath,
         cancelToken: cancelToken,
         onStage: onStage,
         onProgress: onProgress,
-      );
-    } on FfmpegInstallException catch (mirrorError) {
-      if (mirrorError.kind == FfmpegInstallErrorKind.cancelled ||
-          mirrorError.kind == FfmpegInstallErrorKind.fileSystem) {
+        retryInitialConnection: true,
+      ),
+    );
+  }
+
+  Future<void> _runFallback({
+    required FfmpegInstallException primaryError,
+    required CancelToken? cancelToken,
+    required Future<void> Function() action,
+  }) async {
+    if (cancelToken?.isCancelled == true) {
+      throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
+    }
+    try {
+      await action();
+    } on FfmpegInstallException catch (fallbackError) {
+      if (fallbackError.kind == FfmpegInstallErrorKind.cancelled ||
+          fallbackError.kind == FfmpegInstallErrorKind.fileSystem) {
         rethrow;
       }
       if (primaryError.kind == FfmpegInstallErrorKind.checksumMismatch) {
         throw primaryError;
       }
-      if (mirrorError.kind == FfmpegInstallErrorKind.rateLimited ||
-          mirrorError.kind == FfmpegInstallErrorKind.checksumMissing) {
-        throw primaryError;
+      if (fallbackError.kind == FfmpegInstallErrorKind.checksumMismatch) {
+        rethrow;
+      }
+      if (primaryError.kind == FfmpegInstallErrorKind.rateLimited ||
+          primaryError.kind == FfmpegInstallErrorKind.checksumMissing) {
+        rethrow;
       }
       rethrow;
     }
   }
 
-  static bool _shouldFallbackToMirror(FfmpegInstallErrorKind kind) =>
-      switch (kind) {
-        FfmpegInstallErrorKind.network ||
-        FfmpegInstallErrorKind.timeout ||
-        FfmpegInstallErrorKind.rateLimited ||
-        FfmpegInstallErrorKind.checksumMissing ||
-        FfmpegInstallErrorKind.checksumMismatch => true,
-        _ => false,
-      };
+  static bool _shouldFallback(FfmpegInstallErrorKind kind) => switch (kind) {
+    FfmpegInstallErrorKind.network ||
+    FfmpegInstallErrorKind.timeout ||
+    FfmpegInstallErrorKind.rateLimited ||
+    FfmpegInstallErrorKind.checksumMissing ||
+    FfmpegInstallErrorKind.checksumMismatch => true,
+    _ => false,
+  };
 
-  Future<void> _downloadFromPrimaryGyan({
+  Future<void> _downloadFromGyan({
     required String zipPath,
     CancelToken? cancelToken,
     void Function(FfmpegInstallStage stage)? onStage,
     void Function(int receivedBytes, int totalBytes)? onProgress,
+    required bool retryInitialConnection,
   }) async {
     onStage?.call(FfmpegInstallStage.fetchingChecksum);
+    onProgress?.call(0, 0);
     final checksumUri =
         _checksumUriOverride ?? Uri.parse(AppConstants.ffmpegWindowsSha256Url);
     final downloadUri =
@@ -605,11 +652,15 @@ class FfmpegInstallerService {
         headers: const {'User-Agent': AppConstants.appUserAgent},
         maxRedirects: AppConstants.httpMaxRedirects,
         expectedSha256: expectedSha256,
+        connectTimeout:
+            _downloadConnectTimeoutOverride ??
+            AppConstants.httpDownloadConnectTimeout,
         idleTimeout:
             _downloadIdleTimeoutOverride ??
             AppConstants.httpDownloadIdleTimeout,
         maxRetries:
             _downloadMaxRetriesOverride ?? AppConstants.httpDownloadMaxRetries,
+        retryInitialConnection: retryInitialConnection,
         clock: _clock,
         cancelToken: cancelToken,
         onProgress: onProgress,
@@ -621,11 +672,12 @@ class FfmpegInstallerService {
     }
   }
 
-  Future<void> _downloadFromGitHubMirror({
+  Future<void> _downloadFromGitHubRelease({
     required String zipPath,
     CancelToken? cancelToken,
     void Function(FfmpegInstallStage stage)? onStage,
     void Function(int receivedBytes, int totalBytes)? onProgress,
+    required bool retryInitialConnection,
   }) async {
     onStage?.call(FfmpegInstallStage.fetchingChecksum);
     onProgress?.call(0, 0);
@@ -681,11 +733,15 @@ class FfmpegInstallerService {
         maxRedirects: AppConstants.httpMaxRedirects,
         expectedSize: asset.size,
         expectedSha256: asset.sha256,
+        connectTimeout:
+            _downloadConnectTimeoutOverride ??
+            AppConstants.httpDownloadConnectTimeout,
         idleTimeout:
             _downloadIdleTimeoutOverride ??
             AppConstants.httpDownloadIdleTimeout,
         maxRetries:
             _downloadMaxRetriesOverride ?? AppConstants.httpDownloadMaxRetries,
+        retryInitialConnection: retryInitialConnection,
         clock: _clock,
         cancelToken: cancelToken,
         onProgress: onProgress,
