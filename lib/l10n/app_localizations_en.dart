@@ -1215,7 +1215,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get fileAddModeScopeHelp =>
-      'Applies when adding files or scanning folders across Home, Transcode, and Lyrics pages.';
+      'Applies when adding files or scanning folders across Home, Transcode, Lyrics, and Spectrogram pages.';
+
+  @override
+  String get shareFileListLabel => 'Share file list across workbenches';
+
+  @override
+  String get shareFileListHelp =>
+      'Share one file list across Home, Transcode, Lyrics, and Spectrogram. Each page lazily syncs only formats it supports when opened without removing unsupported files from the shared list.';
+
+  @override
+  String get clearListBusyTooltip =>
+      'Cannot clear shared list while a workbench is busy';
 
   @override
   String get lyricsTrackOriginalLocked => 'Original track is always included';

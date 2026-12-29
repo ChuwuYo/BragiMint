@@ -63,6 +63,9 @@ class LyricsProvider with ChangeNotifier {
       onMetadataChanged: _handleCoordinatorMetadataChanged,
       onArtistSplitDelimitersChanged:
           _handleCoordinatorArtistSplitDelimitersChanged,
+      onSharedListCleared: _handleCoordinatorSharedListCleared,
+      isBusy: () => _isBusy,
+      currentFilePaths: () => _items.map((item) => item.filePath),
     );
     _coordinator.addListener(_coordinatorListener);
   }
@@ -117,6 +120,8 @@ class LyricsProvider with ChangeNotifier {
   List<LyricTaskItem>? _cachedDisplayItems;
   bool _isBusy = false;
   bool _pendingLocalRescan = false;
+  int _syncedSharedRevision = -1;
+  bool _pendingSharedListSync = false;
   bool _isCheckingSources = false;
   bool _isCancellableTask = false;
   bool _cancelRequested = false;
@@ -212,8 +217,13 @@ class LyricsProvider with ChangeNotifier {
 
   void _finishBusy() {
     _isBusy = false;
+    final shouldSyncShared = _pendingSharedListSync;
+    _pendingSharedListSync = false;
     final shouldRescan = _pendingLocalRescan;
     _pendingLocalRescan = false;
+    if (shouldSyncShared && !_disposed) {
+      unawaited(syncFromSharedList());
+    }
     if (shouldRescan && !_disposed && _items.isNotEmpty) {
       unawaited(refreshLocalLyricsStatus());
     }
@@ -393,10 +403,94 @@ class LyricsProvider with ChangeNotifier {
     }
   }
 
+  void _recordSharedPathsAdded(Iterable<String> paths, {bool replace = false}) {
+    final prevRevision = _coordinator.sharedListRevision;
+    final wasInSync = _syncedSharedRevision == prevRevision;
+    final changed = _coordinator.recordSharedPathsAdded(
+      paths,
+      replace: replace,
+    );
+    if (replace || (wasInSync && changed)) {
+      _syncedSharedRevision = _coordinator.sharedListRevision;
+    }
+  }
+
+  void _recordSharedPathRemoved(String path) {
+    final prevRevision = _coordinator.sharedListRevision;
+    final wasInSync = _syncedSharedRevision == prevRevision;
+    final changed = _coordinator.removeSharedPath(path);
+    if (wasInSync && changed) {
+      _syncedSharedRevision = _coordinator.sharedListRevision;
+    }
+  }
+
+  Future<void> syncFromSharedList() async {
+    if (_disposed || !_coordinator.shareFileList) return;
+    if (_isBusy) {
+      _pendingSharedListSync = true;
+      return;
+    }
+    final targetRevision = _coordinator.sharedListRevision;
+    if (_syncedSharedRevision == targetRevision) return;
+
+    final desiredPaths = FileService.filterByExtensions(
+      _coordinator.sharedPaths,
+      AppConstants.supportedAudioExtensions,
+    );
+    final desiredKeys = desiredPaths.map(_pathKey).toSet();
+    final before = _items.length;
+    _items.removeWhere(
+      (item) => !desiredKeys.contains(_pathKey(item.filePath)),
+    );
+    final removedAny = _items.length != before;
+
+    final existingKeys = _items.map((item) => _pathKey(item.filePath)).toSet();
+    final missingPaths = <String>[];
+    for (final path in desiredPaths) {
+      final key = _pathKey(path);
+      if (existingKeys.add(key)) {
+        missingPaths.add(path);
+      }
+    }
+
+    if (missingPaths.isEmpty) {
+      _syncedSharedRevision = targetRevision;
+      if (removedAny) {
+        _rescanGeneration++;
+        _safeNotifyListeners();
+      }
+      return;
+    }
+
+    _rescanGeneration++;
+    _isBusy = true;
+    _progress = 0.0;
+    _safeNotifyListeners();
+    try {
+      await _ingestPaths(
+        missingPaths,
+        replace: false,
+        artistSplitDelimiters: _coordinator.artistSplitDelimiters,
+        syncToCoordinator: false,
+      );
+    } finally {
+      _finishBusy();
+      _progress = 0.0;
+      _safeNotifyListeners();
+    }
+    if (_disposed) return;
+    _syncedSharedRevision = targetRevision;
+    if (_coordinator.shareFileList &&
+        _coordinator.sharedListRevision != targetRevision) {
+      unawaited(syncFromSharedList());
+    }
+  }
+
   Future<void> _ingestPaths(
     List<String> paths, {
     required bool replace,
     required List<String> artistSplitDelimiters,
+    bool syncToCoordinator = true,
   }) async {
     final existingKeys = replace
         ? <String>{}
@@ -409,6 +503,9 @@ class LyricsProvider with ChangeNotifier {
     }
     if (replace) {
       _items.clear();
+    }
+    if (syncToCoordinator && (uniqueNewPaths.isNotEmpty || replace)) {
+      _recordSharedPathsAdded(uniqueNewPaths, replace: replace);
     }
     if (uniqueNewPaths.isEmpty) {
       _safeNotifyListeners();
@@ -581,13 +678,19 @@ class LyricsProvider with ChangeNotifier {
     final before = _items.length;
     _items.removeWhere((item) => _pathKey(item.filePath) == targetKey);
     if (_items.length != before) {
+      _recordSharedPathRemoved(filePath);
       _rescanGeneration++;
       _safeNotifyListeners();
     }
   }
 
   void clearItems() {
-    if (_isBusy || _disposed || _items.isEmpty) return;
+    if (_isBusy || _disposed) return;
+    if (_coordinator.shareFileList) {
+      _coordinator.clearSharedList();
+      return;
+    }
+    if (_items.isEmpty) return;
     _rescanGeneration++;
     _items.clear();
     _safeNotifyListeners();
@@ -831,6 +934,15 @@ class LyricsProvider with ChangeNotifier {
           ? hasDecodingWarning
           : currentInspection.hasDecodingWarning,
     );
+  }
+
+  void _handleCoordinatorSharedListCleared() {
+    if (_disposed || _isBusy) return;
+    _rescanGeneration++;
+    _items.clear();
+    _syncedSharedRevision = _coordinator.sharedListRevision;
+    _pendingSharedListSync = false;
+    _safeNotifyListeners();
   }
 
   void _handleCoordinatorPathMoved(String oldPath, String newPath) {

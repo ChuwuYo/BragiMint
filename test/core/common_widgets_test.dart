@@ -20,6 +20,7 @@ import 'package:bragimint/providers/theme_provider.dart';
 import 'package:bragimint/providers/transcode_provider.dart';
 import 'package:bragimint/providers/update_provider.dart';
 import 'package:bragimint/services/error_message_mapper.dart';
+import 'package:bragimint/services/file_task_coordinator.dart';
 import 'package:bragimint/widgets/common/app_dropdown_menu.dart';
 import 'package:bragimint/widgets/common/bragimint_snack_bar.dart';
 import 'package:bragimint/widgets/common/left_sidebar.dart';
@@ -179,6 +180,83 @@ void main() {
     await tester.pumpAndSettle();
     expect(audio.totalFilesCount, 1);
   });
+
+  testWidgets(
+    'LeftSidebar clears shared list across workbenches when idle and blocks when busy',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final coordinator = FileTaskCoordinator();
+      final nav = NavigationController();
+      final audio = AudioProvider(coordinator: coordinator);
+      final transcode = TranscodeProvider(
+        coordinator: coordinator,
+        binaryService: const FakeBinaryService.found(),
+      );
+      final lyrics = LyricsProvider(coordinator: coordinator);
+      final spectrogram = SpectrogramProvider(
+        coordinator: coordinator,
+        binaryService: const FakeBinaryService.found(),
+        probeRunner: (_, _) async =>
+            '{"format":{"format_name":"flac","duration":"10.0"},'
+            '"streams":[{"codec_type":"audio","codec_name":"flac",'
+            '"sample_rate":"44100","bits_per_raw_sample":"16"}]}',
+      );
+      final locale = LocaleController();
+      final theme = ThemeController();
+      final update = UpdateProvider();
+      addTearDown(() {
+        nav.dispose();
+        audio.dispose();
+        transcode.dispose();
+        lyrics.dispose();
+        spectrogram.dispose();
+        locale.dispose();
+        theme.dispose();
+        update.dispose();
+      });
+
+      audio.setShareFileList(true);
+      spectrogram.addFiles(['/music/shared.flac']);
+      nav.navigateTo(AppPage.home);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: nav),
+            ChangeNotifierProvider.value(value: audio),
+            ChangeNotifierProvider.value(value: transcode),
+            ChangeNotifierProvider.value(value: lyrics),
+            ChangeNotifierProvider.value(value: spectrogram),
+            ChangeNotifierProvider.value(value: locale),
+            ChangeNotifierProvider.value(value: theme),
+            ChangeNotifierProvider.value(value: update),
+          ],
+          child: const MaterialApp(
+            locale: Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(body: LeftSidebar()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
+      await tester.pumpAndSettle();
+      expect(coordinator.sharedPaths, isEmpty);
+      expect(spectrogram.totalFilesCount, 0);
+
+      // On Settings page, shared clear stays disabled even when shared paths exist.
+      spectrogram.addFiles(['/music/shared2.flac']);
+      nav.navigateTo(AppPage.settings);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
+      await tester.pumpAndSettle();
+      expect(coordinator.sharedPaths, ['/music/shared2.flac']);
+    },
+  );
 
   testWidgets(
     'NumberSettingField commits edited value on focus loss and syncs external value',

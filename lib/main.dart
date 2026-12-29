@@ -100,6 +100,7 @@ void main() async {
     audioProvider.setMetadataEnabledSources(settings.metadataEnabledSources);
     audioProvider.setSingleFileAddMode(settings.singleFileAddMode);
     audioProvider.setDirectoryAddMode(settings.directoryAddMode);
+    audioProvider.setShareFileList(settings.shareFileList);
     navigationController.setSidebarExpanded(settings.sidebarExpanded);
     transcodeProvider.setOutputFormat(settings.transcodeOutputFormat);
     transcodeProvider.setLosslessPreset(settings.transcodeLosslessPreset);
@@ -168,6 +169,7 @@ void main() async {
       metadataEnabledSources: audioProvider.metadataEnabledSources,
       singleFileAddMode: audioProvider.singleFileAddMode,
       directoryAddMode: audioProvider.directoryAddMode,
+      shareFileList: audioProvider.shareFileList,
       sidebarExpanded: navigationController.sidebarExpanded,
       transcodeOutputFormat: transcodeProvider.outputFormat,
       transcodeLosslessPreset: transcodeProvider.losslessPreset,

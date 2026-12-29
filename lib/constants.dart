@@ -535,6 +535,7 @@ class AppConstants {
   /// 默认文件添加模式
   static const FileAddMode defaultSingleFileAddMode = FileAddMode.append;
   static const FileAddMode defaultDirectoryAddMode = FileAddMode.append;
+  static const bool defaultShareFileList = false;
 
   /// 默认转码设置
   static const TranscodeOutputFormat defaultTranscodeOutputFormat =

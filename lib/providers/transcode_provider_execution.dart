@@ -85,7 +85,7 @@ extension TranscodeProviderExecution on TranscodeProvider {
     } finally {
       _activeQueue = null;
       _cancelRequested = false;
-      _isBusy = false;
+      _finishBusy();
       _safeNotifyListeners();
     }
   }

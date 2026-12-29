@@ -8,7 +8,9 @@ import 'package:bragimint/models/lyric_document.dart';
 import 'package:bragimint/models/lyric_task_item.dart';
 import 'package:bragimint/providers/audio_provider.dart';
 import 'package:bragimint/providers/lyrics_provider.dart';
+import 'package:bragimint/providers/spectrogram_provider.dart';
 import 'package:bragimint/providers/transcode_provider.dart';
+import 'package:bragimint/services/file_service.dart';
 import 'package:bragimint/services/file_task_coordinator.dart';
 import 'package:bragimint/services/lyrics/lyrics_io_service.dart';
 import 'package:bragimint/services/lyrics/lyrics_repository.dart';
@@ -456,6 +458,288 @@ void main() {
         expect(summary.cancelled, isTrue);
         expect(summary.transferred, 0);
         expect(io.writeLog, isEmpty);
+      },
+    );
+  });
+
+  group('Shared file list', () {
+    test(
+      'toggling shareFileList seeds from existing workbenches and stops syncing when disabled',
+      () async {
+        final coordinator = FileTaskCoordinator();
+        final audio = AudioProvider(coordinator: coordinator);
+        final spectrogram = SpectrogramProvider(
+          coordinator: coordinator,
+          binaryService: const FakeBinaryService.found(),
+          probeRunner: (_, _) async =>
+              '{"format":{"format_name":"flac","duration":"10.0"},'
+              '"streams":[{"codec_type":"audio","codec_name":"flac",'
+              '"sample_rate":"44100","bits_per_raw_sample":"16"}]}',
+        );
+        addTearDown(() {
+          audio.dispose();
+          spectrogram.dispose();
+        });
+
+        spectrogram.addFiles(['/music/seed.flac']);
+        expect(coordinator.sharedPaths, isEmpty);
+
+        audio.setShareFileList(true);
+        expect(coordinator.sharedPaths, ['/music/seed.flac']);
+
+        audio.setShareFileList(false);
+        expect(coordinator.sharedPaths, isEmpty);
+        spectrogram.addFiles(['/music/local_only.wav']);
+        expect(coordinator.sharedPaths, isEmpty);
+        expect(spectrogram.items.map((e) => e.filePath), [
+          '/music/seed.flac',
+          '/music/local_only.wav',
+        ]);
+      },
+    );
+
+    test(
+      'lazily syncs extension subsets without dropping unsupported shared paths',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp(
+          'bragimint_shared_sync_',
+        );
+        addTearDown(() => tempDir.delete(recursive: true));
+        final flacPath = p.join(tempDir.path, 'a.flac');
+        final wavPath = p.join(tempDir.path, 'b.wav');
+        final dsfPath = p.join(tempDir.path, 'c.dsf');
+        await File(flacPath).writeAsBytes(const [1, 2, 3]);
+        await File(wavPath).writeAsBytes(const [4, 5, 6]);
+        await File(dsfPath).writeAsBytes(const [7, 8, 9]);
+
+        final coordinator = FileTaskCoordinator();
+        var lyricsLoads = 0;
+        var transcodeProbes = 0;
+        final io = FakeLyricsIoService({
+          flacPath: LyricTaskItem(
+            filePath: flacPath,
+            fileName: 'a.flac',
+            title: 'A',
+          ),
+          dsfPath: LyricTaskItem(
+            filePath: dsfPath,
+            fileName: 'c.dsf',
+            title: 'C',
+          ),
+        });
+        io.onInspect = (_, _) async {
+          lyricsLoads++;
+          return const LocalLyricInspection(
+            syncType: LyricSyncType.none,
+            hasEmbeddedLyric: false,
+          );
+        };
+
+        final audio = AudioProvider(coordinator: coordinator);
+        final lyrics = LyricsProvider(
+          coordinator: coordinator,
+          repository: LyricsRepository(sources: const []),
+          ioService: io,
+        );
+        final transcode = TranscodeProvider(
+          coordinator: coordinator,
+          binaryService: const FakeBinaryService.found(),
+          probeRunner: (_, _) async {
+            transcodeProbes++;
+            return '{"format":{"format_name":"flac","duration":"10.0"},'
+                '"streams":[{"codec_type":"audio","codec_name":"flac",'
+                '"sample_rate":"44100","bits_per_raw_sample":"16"}]}';
+          },
+        );
+        final spectrogram = SpectrogramProvider(
+          coordinator: coordinator,
+          binaryService: const FakeBinaryService.found(),
+          probeRunner: (_, _) async =>
+              '{"format":{"format_name":"flac","duration":"10.0"},'
+              '"streams":[{"codec_type":"audio","codec_name":"flac",'
+              '"sample_rate":"44100","bits_per_raw_sample":"16"}]}',
+        );
+        addTearDown(() {
+          audio.dispose();
+          lyrics.dispose();
+          transcode.dispose();
+          spectrogram.dispose();
+        });
+
+        audio.setShareFileList(true);
+        spectrogram.addFiles([flacPath, wavPath, dsfPath]);
+
+        // Inactive workbenches must not load or probe on import.
+        expect(audio.totalFilesCount, 0);
+        expect(lyrics.totalFilesCount, 0);
+        expect(transcode.totalFilesCount, 0);
+        expect(lyricsLoads, 0);
+        expect(transcodeProbes, 0);
+
+        await audio.syncFromSharedList();
+        await lyrics.syncFromSharedList();
+        await transcode.syncFromSharedList();
+
+        expect(audio.files.map((f) => f.path).toSet(), {flacPath, dsfPath});
+        expect(lyrics.items.map((f) => f.filePath).toSet(), {
+          flacPath,
+          dsfPath,
+        });
+        expect(transcode.items.map((f) => f.inputPath).toSet(), {
+          flacPath,
+          wavPath,
+        });
+        expect(transcodeProbes, 2);
+
+        // Removing a supported item on Home keeps unsupported wav in shared list.
+        final flacItem = audio.files.firstWhere((f) => f.path == flacPath);
+        audio.removeFile(flacItem);
+        expect(coordinator.sharedPaths.toSet(), {wavPath, dsfPath});
+        await transcode.syncFromSharedList();
+        expect(transcode.items.map((f) => f.inputPath), [wavPath]);
+      },
+    );
+
+    test(
+      'replace mode and notifyFileReplaced propagate through shared list',
+      () async {
+        final coordinator = FileTaskCoordinator();
+        final audio = AudioProvider(coordinator: coordinator);
+        final spectrogram = SpectrogramProvider(
+          coordinator: coordinator,
+          binaryService: const FakeBinaryService.found(),
+          probeRunner: (_, _) async =>
+              '{"format":{"format_name":"flac","duration":"10.0"},'
+              '"streams":[{"codec_type":"audio","codec_name":"flac",'
+              '"sample_rate":"44100","bits_per_raw_sample":"16"}]}',
+        );
+        final transcode = TranscodeProvider(
+          coordinator: coordinator,
+          binaryService: const FakeBinaryService.found(),
+          probeRunner: (_, _) async =>
+              '{"format":{"format_name":"flac","duration":"10.0"},'
+              '"streams":[{"codec_type":"audio","codec_name":"flac",'
+              '"sample_rate":"44100","bits_per_raw_sample":"16"}]}',
+        );
+        addTearDown(() {
+          audio.dispose();
+          spectrogram.dispose();
+          transcode.dispose();
+        });
+
+        audio.setShareFileList(true);
+        spectrogram.addFiles(['/music/old.flac', '/music/second.wav']);
+        await transcode.syncFromSharedList();
+        expect(transcode.items.length, 2);
+
+        spectrogram.addFiles(['/music/only.wav'], replace: true);
+        expect(coordinator.sharedPaths, ['/music/only.wav']);
+        await transcode.syncFromSharedList();
+        expect(transcode.items.map((e) => e.inputPath), ['/music/only.wav']);
+
+        coordinator.notifyFileReplaced('/music/only.wav', '/music/only.flac');
+        expect(coordinator.sharedPaths, ['/music/only.flac']);
+        spectrogram.syncFromSharedList();
+        expect(spectrogram.items.map((e) => e.filePath), ['/music/only.flac']);
+      },
+    );
+
+    test(
+      'clearSharedList clears all workbenches when idle and blocks when any is busy',
+      () async {
+        final coordinator = FileTaskCoordinator();
+        final gate = Completer<void>();
+        final io = FakeLyricsIoService({
+          '/music/a.flac': const LyricTaskItem(
+            filePath: '/music/a.flac',
+            fileName: 'a.flac',
+            title: 'A',
+          ),
+        });
+        final audio = AudioProvider(coordinator: coordinator);
+        final lyrics = LyricsProvider(
+          coordinator: coordinator,
+          repository: LyricsRepository(
+            sources: [
+              StubLyricsSource(
+                onSearch: (_, _) async {
+                  await gate.future;
+                  return const [];
+                },
+              ),
+            ],
+          ),
+          ioService: io,
+        );
+        final spectrogram = SpectrogramProvider(
+          coordinator: coordinator,
+          binaryService: const FakeBinaryService.found(),
+          probeRunner: (_, _) async =>
+              '{"format":{"format_name":"flac","duration":"10.0"},'
+              '"streams":[{"codec_type":"audio","codec_name":"flac",'
+              '"sample_rate":"44100","bits_per_raw_sample":"16"}]}',
+        );
+        addTearDown(() {
+          audio.dispose();
+          lyrics.dispose();
+          spectrogram.dispose();
+        });
+
+        audio.setShareFileList(true);
+        spectrogram.addFiles(['/music/a.flac']);
+        await lyrics.syncFromSharedList();
+        expect(spectrogram.totalFilesCount, 1);
+        expect(lyrics.totalFilesCount, 1);
+
+        final batch = lyrics.startBatchFetch();
+        await Future<void>.delayed(Duration.zero);
+        expect(coordinator.isAnyWorkbenchBusy, isTrue);
+        expect(coordinator.clearSharedList(), isFalse);
+        expect(coordinator.sharedPaths, ['/music/a.flac']);
+        expect(spectrogram.totalFilesCount, 1);
+
+        gate.complete();
+        await batch;
+        expect(coordinator.isAnyWorkbenchBusy, isFalse);
+        expect(coordinator.clearSharedList(), isTrue);
+        expect(coordinator.sharedPaths, isEmpty);
+        expect(spectrogram.totalFilesCount, 0);
+        expect(lyrics.totalFilesCount, 0);
+      },
+    );
+
+    test(
+      'AudioProvider.renameAll updates path in-place when shareFileList is enabled',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp(
+          'bragimint_shared_rename_',
+        );
+        addTearDown(() => tempDir.delete(recursive: true));
+        final oldPath = p.join(tempDir.path, 'old.flac');
+        final newPath = p.join(tempDir.path, 'renamed.flac');
+        await File(oldPath).writeAsBytes(const [1, 2, 3]);
+
+        final coordinator = FileTaskCoordinator();
+        final audio = AudioProvider(coordinator: coordinator);
+        addTearDown(audio.dispose);
+
+        audio.setShareFileList(true);
+        await audio.addFiles([oldPath]);
+        final file = audio.files.single;
+        file.status = ProcessingStatus.success;
+        file.newFileName = 'renamed.flac';
+
+        final summary = await audio.renameAll();
+        expect(summary.renamed, 1);
+        expect(summary.failed, 0);
+        expect(
+          FileService.canonicalPathKey(audio.files.single.path),
+          FileService.canonicalPathKey(newPath),
+        );
+        expect(
+          FileService.canonicalPathKey(coordinator.sharedPaths.single),
+          FileService.canonicalPathKey(newPath),
+        );
       },
     );
   });

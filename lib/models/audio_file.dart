@@ -161,4 +161,39 @@ class AudioFile {
   String get album => (metadata?.album ?? '').trim();
 
   String get track => (metadata?.trackNumber?.toString() ?? '').trim();
+
+  AudioFile withPath(
+    String newPath, {
+    String? newFileName,
+    ProcessingStatus? status,
+    String? errorMessage,
+    bool clearErrorMessage = false,
+  }) {
+    return AudioFile(
+      path: newPath,
+      extension: p.extension(newPath),
+      size: size,
+      modified: modified,
+      metadata: metadata,
+      tagTrackArtist: tagTrackArtist,
+      tagAlbumArtist: tagAlbumArtist,
+      rawTagTrackArtists: rawTagTrackArtists,
+      rawTagAlbumArtists: rawTagAlbumArtists,
+      artistSplitDelimiters: artistSplitDelimiters,
+      comment: comment,
+      discNumber: discNumber,
+      discTotal: discTotal,
+      bpm: bpm,
+      lyrics: lyrics,
+      composer: composer,
+      lyricist: lyricist,
+      publisher: publisher,
+      customTags: customTags,
+      newFileName: newFileName ?? this.newFileName,
+      status: status ?? this.status,
+      errorMessage: clearErrorMessage
+          ? null
+          : (errorMessage ?? this.errorMessage),
+    );
+  }
 }

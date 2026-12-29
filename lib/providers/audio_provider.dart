@@ -48,6 +48,9 @@ class AudioProvider extends ChangeNotifier {
       onFileReplaced: _handleCoordinatorFileReplaced,
       onArtistSplitDelimitersChanged:
           _handleCoordinatorArtistSplitDelimitersChanged,
+      onSharedListCleared: _handleCoordinatorSharedListCleared,
+      isBusy: () => isBusy,
+      currentFilePaths: () => _files.map((f) => f.path),
     );
     _coordinator.addListener(_coordinatorListener);
   }
@@ -65,6 +68,8 @@ class AudioProvider extends ChangeNotifier {
   })
   _expandDroppedPaths;
   final List<(String oldPath, String newPath)> _pendingReplacedFiles = [];
+  int _syncedSharedRevision = -1;
+  bool _pendingSharedListSync = false;
   bool _disposed = false;
   bool _isApplyingOnlineMetadata = false;
   bool _isMutatingMetadata = false;
@@ -110,11 +115,17 @@ class AudioProvider extends ChangeNotifier {
   }
 
   void _flushPendingCoordinatorEvents() {
-    if (_disposed || isBusy || _pendingReplacedFiles.isEmpty) return;
-    final pending = List<(String, String)>.of(_pendingReplacedFiles);
-    _pendingReplacedFiles.clear();
-    for (final (oldPath, newPath) in pending) {
-      _applyFileReplaced(oldPath, newPath);
+    if (_disposed || isBusy) return;
+    if (_pendingReplacedFiles.isNotEmpty) {
+      final pending = List<(String, String)>.of(_pendingReplacedFiles);
+      _pendingReplacedFiles.clear();
+      for (final (oldPath, newPath) in pending) {
+        _applyFileReplaced(oldPath, newPath);
+      }
+    }
+    if (_pendingSharedListSync) {
+      _pendingSharedListSync = false;
+      unawaited(syncFromSharedList());
     }
   }
 
@@ -258,6 +269,9 @@ class AudioProvider extends ChangeNotifier {
 
   FileAddMode get singleFileAddMode => _coordinator.singleFileAddMode;
   FileAddMode get directoryAddMode => _coordinator.directoryAddMode;
+  bool get shareFileList => _coordinator.shareFileList;
+  bool get hasSharedFiles => _coordinator.hasSharedFiles;
+  bool get isAnyWorkbenchBusy => _coordinator.isAnyWorkbenchBusy;
 
   void _applyArtistSplitDelimitersLocally(List<String> delimiters) {
     for (final file in _files) {
@@ -531,6 +545,16 @@ class AudioProvider extends ChangeNotifier {
     _coordinator.directoryAddMode = mode;
     _safeNotifyListeners();
   }
+
+  void setShareFileList(bool enabled) {
+    if (_coordinator.shareFileList == enabled) return;
+    _coordinator.setShareFileList(enabled);
+    _syncedSharedRevision = -1;
+    _pendingSharedListSync = false;
+    _safeNotifyListeners();
+  }
+
+  bool clearSharedFiles() => _coordinator.clearSharedList();
 
   static int compareOnlineMatchResults(
     MetadataMatchResult a,

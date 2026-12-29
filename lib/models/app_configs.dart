@@ -28,6 +28,7 @@ class AppConfigs {
   final List<MetadataSourceId> metadataEnabledSources;
   final FileAddMode singleFileAddMode;
   final FileAddMode directoryAddMode;
+  final bool shareFileList;
   final bool sidebarExpanded;
   final TranscodeOutputFormat transcodeOutputFormat;
   final TranscodeLosslessPreset transcodeLosslessPreset;
@@ -83,6 +84,7 @@ class AppConfigs {
     this.metadataEnabledSources = AppConstants.defaultMetadataEnabledSources,
     this.singleFileAddMode = AppConstants.defaultSingleFileAddMode,
     this.directoryAddMode = AppConstants.defaultDirectoryAddMode,
+    this.shareFileList = AppConstants.defaultShareFileList,
     this.sidebarExpanded = AppConstants.defaultSidebarExpanded,
     this.transcodeOutputFormat = AppConstants.defaultTranscodeOutputFormat,
     this.transcodeLosslessPreset = AppConstants.defaultTranscodeLosslessPreset,
@@ -235,6 +237,10 @@ class AppConfigs {
         json['directoryAddMode'],
         FileAddMode.values,
         AppConstants.defaultDirectoryAddMode,
+      ),
+      shareFileList: _parseBool(
+        json['shareFileList'],
+        AppConstants.defaultShareFileList,
       ),
       sidebarExpanded: _parseBool(
         json['sidebarExpanded'],
@@ -392,6 +398,7 @@ class AppConfigs {
         .toList(),
     'singleFileAddMode': singleFileAddMode.name,
     'directoryAddMode': directoryAddMode.name,
+    'shareFileList': shareFileList,
     'sidebarExpanded': sidebarExpanded,
     'transcodeOutputFormat': transcodeOutputFormat.name,
     'transcodeLosslessPreset': transcodeLosslessPreset.name,
@@ -562,6 +569,7 @@ class AppConfigs {
         listEquals(other.metadataEnabledSources, metadataEnabledSources) &&
         other.singleFileAddMode == singleFileAddMode &&
         other.directoryAddMode == directoryAddMode &&
+        other.shareFileList == shareFileList &&
         other.sidebarExpanded == sidebarExpanded &&
         other.transcodeOutputFormat == transcodeOutputFormat &&
         other.transcodeLosslessPreset == transcodeLosslessPreset &&
@@ -618,6 +626,7 @@ class AppConfigs {
     Object.hashAll(metadataEnabledSources),
     singleFileAddMode,
     directoryAddMode,
+    shareFileList,
     sidebarExpanded,
     transcodeOutputFormat,
     transcodeLosslessPreset,

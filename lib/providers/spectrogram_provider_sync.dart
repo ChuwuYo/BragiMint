@@ -1,6 +1,98 @@
 part of 'spectrogram_provider.dart';
 
 extension SpectrogramProviderSync on SpectrogramProvider {
+  void _recordSharedPathsAdded(Iterable<String> paths, {bool replace = false}) {
+    final prevRevision = _coordinator.sharedListRevision;
+    final wasInSync = _syncedSharedRevision == prevRevision;
+    final changed = _coordinator.recordSharedPathsAdded(
+      paths,
+      replace: replace,
+    );
+    if (replace || (wasInSync && changed)) {
+      _syncedSharedRevision = _coordinator.sharedListRevision;
+    }
+  }
+
+  void _recordSharedPathRemoved(String path) {
+    final prevRevision = _coordinator.sharedListRevision;
+    final wasInSync = _syncedSharedRevision == prevRevision;
+    final changed = _coordinator.removeSharedPath(path);
+    if (wasInSync && changed) {
+      _syncedSharedRevision = _coordinator.sharedListRevision;
+    }
+  }
+
+  void _flushPendingSharedListSync() {
+    if (_disposed || isBusy || !_pendingSharedListSync) return;
+    _pendingSharedListSync = false;
+    syncFromSharedList();
+  }
+
+  void syncFromSharedList() {
+    if (_disposed || !_coordinator.shareFileList) return;
+    if (isBusy) {
+      _pendingSharedListSync = true;
+      return;
+    }
+    final targetRevision = _coordinator.sharedListRevision;
+    if (_syncedSharedRevision == targetRevision) return;
+
+    final desiredPaths = FileService.filterByExtensions(
+      _coordinator.sharedPaths,
+      AppConstants.supportedSpectrogramExtensions,
+    );
+    final desiredKeys = desiredPaths.map(_pathKey).toSet();
+    final removedKeys = <String>[];
+    _items.removeWhere((item) {
+      final key = _pathKey(item.filePath);
+      final shouldRemove = !desiredKeys.contains(key);
+      if (shouldRemove) removedKeys.add(key);
+      return shouldRemove;
+    });
+
+    var removedSelected = false;
+    for (final key in removedKeys) {
+      _evictAllForPathKey(key);
+      _queuedProbeKeys.remove(key);
+      _probeQueue.remove(key);
+      _probeTokens.remove(key);
+      if (_selectedPathKey == key) {
+        removedSelected = true;
+      }
+    }
+    if (removedSelected) {
+      _cancelActiveRender();
+      _selectedPathKey = null;
+      _activeResult = null;
+      _renderErrorKind = null;
+      _renderErrorDetail = null;
+      _isRendering = false;
+    }
+
+    final existingKeys = _items.map((item) => _pathKey(item.filePath)).toSet();
+    var addedAny = false;
+    for (final path in desiredPaths) {
+      final key = _pathKey(path);
+      if (existingKeys.add(key)) {
+        _items.add(_buildTrackItem(path));
+        addedAny = true;
+      }
+    }
+
+    _syncedSharedRevision = targetRevision;
+    if (addedAny || removedKeys.isNotEmpty) {
+      _safeNotifyListeners();
+      _pumpProbeQueue();
+    }
+  }
+
+  void _handleCoordinatorSharedListCleared() {
+    if (_disposed || isBusy) return;
+    _clearItemsLocally();
+    _syncedSharedRevision = _coordinator.sharedListRevision;
+    _pendingSharedListSync = false;
+  }
+
   void _handleCoordinatorFileRenamed(String oldPath, String newPath) {
     if (_disposed) return;
     final oldKey = _pathKey(oldPath);

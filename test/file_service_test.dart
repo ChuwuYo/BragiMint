@@ -201,4 +201,26 @@ void main() {
       expect(missing, isEmpty);
     },
   );
+
+  test(
+    'FileService.filterByExtensions matches case-insensitively and preserves order',
+    () {
+      final paths = [
+        '/music/a.FLAC',
+        '/music/notes.txt',
+        '/music/no_ext',
+        '',
+        '/music/b.wav',
+        '/music/c.dsf',
+      ];
+      expect(FileService.filterByExtensions(paths, const ['flac', 'dsf']), [
+        '/music/a.FLAC',
+        '/music/c.dsf',
+      ]);
+      expect(FileService.filterByExtensions(paths, const ['wav', 'FLAC']), [
+        '/music/a.FLAC',
+        '/music/b.wav',
+      ]);
+    },
+  );
 }

@@ -101,6 +101,14 @@ void main() {
     expect(appendCard.isSelected, isTrue);
     expect(appendCard.isActive, isTrue);
 
+    // Cross-workbench shared file list switch defaults off and toggles state.
+    expect(find.text('跨工作台共享文件列表'), findsOneWidget);
+    expect(audioProvider.shareFileList, isFalse);
+    final shareSwitch = find.byType(Switch).first;
+    await tester.tap(shareSwitch);
+    await tester.pumpAndSettle();
+    expect(audioProvider.shareFileList, isTrue);
+
     // Switch to Appearance category and verify ThemeMode isActive + live hue slider sync while focused.
     await tester.tap(find.text('外观'));
     await tester.pumpAndSettle();
