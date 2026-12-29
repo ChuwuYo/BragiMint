@@ -115,11 +115,13 @@ class FfmpegBinaryResolution {
   final String? errorPath;
   final FfmpegToolStatus? ffmpegStatus;
   final FfmpegToolStatus? ffprobeStatus;
+  final bool hasBundledBinaries;
 
   const FfmpegBinaryResolution.found(
     FfmpegBinaryPaths this.paths, {
     this.ffmpegStatus,
     this.ffprobeStatus,
+    this.hasBundledBinaries = false,
   }) : errorKind = null,
        errorPath = null;
 
@@ -128,6 +130,7 @@ class FfmpegBinaryResolution {
     this.errorPath,
     this.ffmpegStatus,
     this.ffprobeStatus,
+    this.hasBundledBinaries = false,
   }) : paths = null;
 
   bool get isFound => paths != null;
@@ -250,6 +253,7 @@ class FfmpegBinaryService {
   Future<FfmpegBinaryResolution> resolveDetailed({
     String? customFfmpegPath,
     String? customFfprobePath,
+    FfmpegSourceMode sourceMode = AppConstants.defaultFfmpegSourceMode,
     bool validateExecutables = false,
     bool probeCapabilities = false,
     bool bypassValidationCache = false,
@@ -261,6 +265,7 @@ class FfmpegBinaryService {
       _resolveTool(
         baseName: AppConstants.ffmpegBaseName,
         customPath: customFfmpegPath,
+        sourceMode: sourceMode,
         validateExecutables: validateExecutables,
         probeCapabilities: probeCapabilities,
         bypassValidationCache: bypassValidationCache,
@@ -270,6 +275,7 @@ class FfmpegBinaryService {
       _resolveTool(
         baseName: AppConstants.ffprobeBaseName,
         customPath: customFfprobePath,
+        sourceMode: sourceMode,
         validateExecutables: validateExecutables,
         probeCapabilities: false,
         bypassValidationCache: bypassValidationCache,
@@ -279,6 +285,10 @@ class FfmpegBinaryService {
     ]);
     final ffmpeg = results[0];
     final ffprobe = results[1];
+    final hasBundled =
+        ffmpeg.source == FfmpegBinarySource.bundled ||
+        ffprobe.source == FfmpegBinarySource.bundled ||
+        await hasBundledBinaries();
 
     if (ffmpeg.isInvalid) {
       return FfmpegBinaryResolution.error(
@@ -288,6 +298,7 @@ class FfmpegBinaryService {
         errorPath: ffmpeg.path,
         ffmpegStatus: ffmpeg,
         ffprobeStatus: ffprobe,
+        hasBundledBinaries: hasBundled,
       );
     }
     if (ffprobe.isInvalid) {
@@ -298,6 +309,7 @@ class FfmpegBinaryService {
         errorPath: ffprobe.path,
         ffmpegStatus: ffmpeg,
         ffprobeStatus: ffprobe,
+        hasBundledBinaries: hasBundled,
       );
     }
     if (!ffmpeg.isFound || !ffprobe.isFound) {
@@ -305,6 +317,7 @@ class FfmpegBinaryService {
         FfmpegBinaryErrorKind.missing,
         ffmpegStatus: ffmpeg,
         ffprobeStatus: ffprobe,
+        hasBundledBinaries: hasBundled,
       );
     }
 
@@ -317,6 +330,7 @@ class FfmpegBinaryService {
       ),
       ffmpegStatus: ffmpeg,
       ffprobeStatus: ffprobe,
+      hasBundledBinaries: hasBundled,
     );
   }
 
@@ -638,9 +652,86 @@ class FfmpegBinaryService {
     }
   }
 
+  Future<bool> hasBundledBinaries() async {
+    final names = [
+      executableName(AppConstants.ffmpegBaseName),
+      executableName(AppConstants.ffprobeBaseName),
+    ];
+    for (final directory in _candidateDirectories()) {
+      if (await FileSystemEntity.type(directory, followLinks: false) !=
+          FileSystemEntityType.directory) {
+        continue;
+      }
+      for (final name in names) {
+        final targetPath = p.join(directory, name);
+        if (await FileSystemEntity.type(targetPath, followLinks: false) ==
+            FileSystemEntityType.file) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  Future<bool> removeBundledBinaries() async {
+    final seenKeys = <String>{};
+    var deletedAny = false;
+    var hadError = false;
+    final names = [
+      executableName(AppConstants.ffmpegBaseName),
+      executableName(AppConstants.ffprobeBaseName),
+    ];
+    for (final directory in _candidateDirectories()) {
+      if (await FileSystemEntity.type(directory, followLinks: false) !=
+          FileSystemEntityType.directory) {
+        continue;
+      }
+      for (final name in names) {
+        final targetPath = p.join(directory, name);
+        final key = FileService.canonicalPathKey(targetPath);
+        if (key.isEmpty || !seenKeys.add(key)) continue;
+        try {
+          if (await FileSystemEntity.type(targetPath, followLinks: false) !=
+              FileSystemEntityType.file) {
+            continue;
+          }
+          await File(targetPath).delete();
+          deletedAny = true;
+        } on FileSystemException {
+          hadError = true;
+        }
+      }
+    }
+    return deletedAny && !hadError;
+  }
+
+  Future<bool> openContainingFolder(
+    String binaryPath, {
+    @visibleForTesting
+    Future<bool> Function(String targetPath, {bool selectFile})?
+    openInFileManager,
+  }) async {
+    final normalized = normalizeOptionalPath(binaryPath);
+    if (normalized == null) return false;
+    final open = openInFileManager ?? PlatformLauncher.openInFileManager;
+    try {
+      if (await _isExistingFile(normalized)) {
+        return open(normalized, selectFile: true);
+      }
+      final parentDir = p.dirname(normalized);
+      if (await Directory(parentDir).exists()) {
+        return open(parentDir);
+      }
+      return false;
+    } on Exception {
+      return false;
+    }
+  }
+
   Future<FfmpegToolStatus> _resolveTool({
     required String baseName,
     String? customPath,
+    FfmpegSourceMode sourceMode = AppConstants.defaultFfmpegSourceMode,
     bool validateExecutables = false,
     bool probeCapabilities = false,
     bool bypassValidationCache = false,
@@ -711,12 +802,14 @@ class FfmpegBinaryService {
     }
 
     final name = executableName(baseName);
-    for (final directory in _candidateDirectories()) {
-      final status = await tryCandidate(
-        p.join(directory, name),
-        FfmpegBinarySource.bundled,
-      );
-      if (status != null) return status;
+    if (sourceMode == FfmpegSourceMode.auto) {
+      for (final directory in _candidateDirectories()) {
+        final status = await tryCandidate(
+          p.join(directory, name),
+          FfmpegBinarySource.bundled,
+        );
+        if (status != null) return status;
+      }
     }
 
     final fromPath = await _resolveFromSystemPath(

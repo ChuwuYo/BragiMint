@@ -524,11 +524,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ffmpegBinaryMissingHintWindows =>
-      '请将 ffmpeg.exe 与 ffprobe.exe 添加到系统 PATH，在 FFmpeg 设置中一键下载安装，或放入 FFmpeg 文件夹中。';
+      '请将 ffmpeg.exe 与 ffprobe.exe 添加到系统 PATH，在 FFmpeg 设置中一键下载内置版本，或放入应用工具目录中。';
 
   @override
   String get ffmpegBinaryMissingHintLinux =>
-      '请通过包管理器安装 FFmpeg（如 sudo apt install ffmpeg），或将 ffmpeg 与 ffprobe 放入 FFmpeg 文件夹中。';
+      '请通过包管理器安装 FFmpeg（如 sudo apt install ffmpeg），或将 ffmpeg 与 ffprobe 放入应用工具目录中。';
 
   @override
   String get ffmpegCustomFfmpegInvalid => '自定义的 FFmpeg 路径无效或文件不存在';
@@ -550,13 +550,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ffmpegToolchainHelp =>
-      '转码、频谱分析与封面转换共用同一套工具链。留空时将自动从工具目录或系统 PATH 查找；自定义路径无效会直接报错。';
+      '转码、频谱分析与封面转换共用同一套工具链。可切换自动检测（应用工具目录优先，其次系统 PATH）或仅使用系统 PATH；指定自定义路径时会覆盖当前来源，路径无效将直接报错。';
 
   @override
   String get ffmpegBinarySourceCustom => '自定义';
 
   @override
-  String get ffmpegBinarySourceBundled => '工具目录';
+  String get ffmpegBinarySourceBundled => '应用工具目录';
 
   @override
   String get ffmpegBinarySourceSystemPath => '系统 PATH';
@@ -613,13 +613,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ffmpegOpenDownloadPageFailed => '打开 FFmpeg 下载页面失败';
 
   @override
-  String get ffmpegOpenBinaryFolder => '打开 FFmpeg 文件夹';
+  String get ffmpegOpenBinaryFolder => '打开应用工具目录';
 
   @override
-  String get ffmpegOpenBinaryFolderSuccess => '已打开 FFmpeg 文件夹';
+  String get ffmpegOpenBinaryFolderSuccess => '已打开应用工具目录';
 
   @override
-  String get ffmpegOpenBinaryFolderFailed => '打开 FFmpeg 文件夹失败';
+  String get ffmpegOpenBinaryFolderFailed => '打开应用工具目录失败';
+
+  @override
+  String get ffmpegOpenContainingFolder => '打开所在文件夹';
+
+  @override
+  String get ffmpegOpenContainingFolderSuccess => '已打开所在文件夹';
+
+  @override
+  String get ffmpegOpenContainingFolderFailed => '打开所在文件夹失败';
 
   @override
   String get ffmpegRefreshBinary => '重新检测';
@@ -631,10 +640,28 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ffmpegRefreshBinaryStillMissing => '仍未找到 FFmpeg 二进制文件';
 
   @override
-  String get ffmpegInstallButton => '一键下载并安装 FFmpeg';
+  String get ffmpegInstallButton => '一键下载并安装内置 FFmpeg';
 
   @override
-  String get ffmpegReinstallButton => '重新下载 / 更新 FFmpeg';
+  String get ffmpegDownloadBundledButton => '下载内置 FFmpeg';
+
+  @override
+  String get ffmpegReinstallButton => '重新下载 / 更新内置 FFmpeg';
+
+  @override
+  String get ffmpegSourceModeAuto => '自动（内置优先）';
+
+  @override
+  String get ffmpegSourceModeSystemPath => '系统 PATH';
+
+  @override
+  String get ffmpegRemoveBundledButton => '移除内置 FFmpeg';
+
+  @override
+  String get ffmpegRemoveBundledSuccess => '已移除内置 FFmpeg';
+
+  @override
+  String get ffmpegRemoveBundledFailed => '移除内置 FFmpeg 失败';
 
   @override
   String get ffmpegInstallFetchingChecksum => '正在获取官方 SHA-256 校验值...';

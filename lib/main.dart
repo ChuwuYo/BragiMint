@@ -36,6 +36,7 @@ void main() async {
   final fileTaskCoordinator = FileTaskCoordinator();
   final ffmpegProvider = FfmpegBinaryProvider(
     hasActiveTasks: () => fileTaskCoordinator.isAnyWorkbenchBusy,
+    autoRefresh: false,
   );
   final transcodeProvider = TranscodeProvider(
     coordinator: fileTaskCoordinator,
@@ -115,14 +116,19 @@ void main() async {
     transcodeProvider.setEnableDither(settings.enableTranscodeDither);
     transcodeProvider.setOutputMode(settings.transcodeOutputMode);
     transcodeProvider.setOutputDirectory(settings.transcodeOutputDirectory);
-    if (settings.ffmpegPath != null || settings.ffprobePath != null) {
+    if (settings.ffmpegPath != null ||
+        settings.ffprobePath != null ||
+        settings.ffmpegSourceMode != AppConstants.defaultFfmpegSourceMode) {
       unawaited(
         ffmpegProvider.setCustomBinaryPaths(
           ffmpegPath: settings.ffmpegPath,
           ffprobePath: settings.ffprobePath,
+          sourceMode: settings.ffmpegSourceMode,
           validateExecutable: true,
         ),
       );
+    } else {
+      unawaited(ffmpegProvider.refreshBinaryStatus());
     }
     transcodeProvider.setConcurrency(settings.transcodeConcurrency);
     transcodeProvider.setSortCriteria(settings.transcodeSortCriteria);
@@ -147,6 +153,8 @@ void main() async {
     updateProvider.setSkippedUpdateVersion(settings.skippedUpdateVersion);
     spectrogramProvider.setColorPalette(settings.spectrogramColorPalette);
     spectrogramProvider.setFrequencyRange(settings.spectrogramFrequencyRange);
+  } else {
+    unawaited(ffmpegProvider.refreshBinaryStatus());
   }
 
   AppConfigs currentConfigsSnapshot() {
@@ -183,6 +191,7 @@ void main() async {
       transcodeOutputDirectory: transcodeProvider.outputDirectory,
       ffmpegPath: ffmpegProvider.customFfmpegPath,
       ffprobePath: ffmpegProvider.customFfprobePath,
+      ffmpegSourceMode: ffmpegProvider.sourceMode,
       transcodeConcurrency: transcodeProvider.concurrency,
       transcodeSortCriteria: transcodeProvider.sortCriteria,
       transcodeSortAscending: transcodeProvider.sortAscending,
@@ -251,11 +260,13 @@ void main() async {
   var lastBinaryPaths = (
     ffmpegProvider.customFfmpegPath,
     ffmpegProvider.customFfprobePath,
+    ffmpegProvider.sourceMode,
   );
   void handleFfmpegChanged() {
     final next = (
       ffmpegProvider.customFfmpegPath,
       ffmpegProvider.customFfprobePath,
+      ffmpegProvider.sourceMode,
     );
     if (next == lastBinaryPaths) return;
     lastBinaryPaths = next;

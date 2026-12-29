@@ -80,6 +80,7 @@ class _FakeInstallerService extends FfmpegInstallerService {
   @override
   Future<FfmpegBinaryPaths> installWindowsBuild({
     CancelToken? cancelToken,
+    bool preferChinaMirror = false,
     void Function(FfmpegInstallStage stage)? onStage,
     void Function(int receivedBytes, int totalBytes)? onProgress,
   }) => onInstall(cancelToken, onStage, onProgress);
@@ -94,6 +95,7 @@ class _SequencedBinaryService extends FfmpegBinaryService {
   Future<FfmpegBinaryResolution> resolveDetailed({
     String? customFfmpegPath,
     String? customFfprobePath,
+    FfmpegSourceMode sourceMode = AppConstants.defaultFfmpegSourceMode,
     Future<Process> Function(String executable, List<String> arguments)?
     startProcess,
     Duration pathLookupTimeout = AppConstants.ffmpegPathLookupTimeout,
@@ -570,6 +572,516 @@ void main() {
     expect(provider.installState, FfmpegInstallState.cancelled);
     expect(provider.installErrorKind, isNull);
   });
+
+  test(
+    'openContainingFolder selects existing file, falls back to parent dir, and rejects missing',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'bragimint_open_containing_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final existingFile = File('${tempDir.path}${Platform.pathSeparator}ff');
+      await existingFile.writeAsBytes(const [1, 2, 3]);
+      final missingInExistingDir =
+          '${tempDir.path}${Platform.pathSeparator}missing_tool';
+      final missingDirPath =
+          '${tempDir.path}${Platform.pathSeparator}no_such_dir${Platform.pathSeparator}tool';
+
+      final calls = <(String, bool)>[];
+      const service = FfmpegBinaryService();
+
+      expect(
+        await service.openContainingFolder(
+          existingFile.path,
+          openInFileManager: (target, {selectFile = false}) async {
+            calls.add((target, selectFile));
+            return true;
+          },
+        ),
+        isTrue,
+      );
+      expect(calls, [(existingFile.path, true)]);
+
+      calls.clear();
+      expect(
+        await service.openContainingFolder(
+          missingInExistingDir,
+          openInFileManager: (target, {selectFile = false}) async {
+            calls.add((target, selectFile));
+            return true;
+          },
+        ),
+        isTrue,
+      );
+      expect(calls, [(tempDir.path, false)]);
+
+      calls.clear();
+      expect(
+        await service.openContainingFolder(
+          '   ',
+          openInFileManager: (target, {selectFile = false}) async {
+            calls.add((target, selectFile));
+            return true;
+          },
+        ),
+        isFalse,
+      );
+      expect(
+        await service.openContainingFolder(
+          missingDirPath,
+          openInFileManager: (target, {selectFile = false}) async {
+            calls.add((target, selectFile));
+            return true;
+          },
+        ),
+        isFalse,
+      );
+      expect(calls, isEmpty);
+    },
+  );
+
+  test(
+    'openBinaryContainingFolder delegates normalized path and rejects blanks',
+    () async {
+      final openedPaths = <String>[];
+      final provider = FfmpegBinaryProvider(
+        binaryService: _RecordingOpenFolderBinaryService(
+          onOpenContainingFolder: (path) async {
+            openedPaths.add(path);
+            return true;
+          },
+        ),
+        autoRefresh: false,
+      );
+      addTearDown(provider.dispose);
+
+      expect(await provider.openBinaryContainingFolder(null), isFalse);
+      expect(await provider.openBinaryContainingFolder('   '), isFalse);
+      expect(openedPaths, isEmpty);
+
+      expect(
+        await provider.openBinaryContainingFolder(
+          r'  E:\ffmpeg\bin\ffmpeg.exe  ',
+        ),
+        isTrue,
+      );
+      expect(openedPaths, [r'E:\ffmpeg\bin\ffmpeg.exe']);
+    },
+  );
+
+  test(
+    'clearInstallFeedback resets terminal states, ignores active install, and custom path change clears stale feedback',
+    () async {
+      final gate = Completer<void>();
+      var failWithError = false;
+      final provider = FfmpegBinaryProvider(
+        binaryService: _validatingBinaryService(),
+        installerService: _FakeInstallerService(
+          onInstall: (cancelToken, onStage, onProgress) async {
+            onStage?.call(FfmpegInstallStage.downloading);
+            await gate.future;
+            if (cancelToken?.isCancelled ?? false) {
+              throw const FfmpegInstallException(
+                FfmpegInstallErrorKind.cancelled,
+              );
+            }
+            if (failWithError) {
+              throw const FfmpegInstallException(
+                FfmpegInstallErrorKind.network,
+              );
+            }
+            return const FfmpegBinaryPaths(
+              ffmpegPath: 'bundled_ffmpeg',
+              ffprobePath: 'bundled_ffprobe',
+              ffmpegSource: FfmpegBinarySource.bundled,
+              ffprobeSource: FfmpegBinarySource.bundled,
+            );
+          },
+        ),
+        autoRefresh: false,
+      );
+      addTearDown(provider.dispose);
+
+      // Ignored while installing, clears cancelled afterwards.
+      final cancelRun = provider.startOneClickInstall();
+      expect(provider.isInstalling, isTrue);
+      provider.clearInstallFeedback();
+      expect(provider.isInstalling, isTrue);
+      provider.cancelInstall();
+      gate.complete();
+      await cancelRun;
+      expect(provider.installState, FfmpegInstallState.cancelled);
+
+      provider.clearInstallFeedback();
+      expect(provider.installState, FfmpegInstallState.idle);
+      expect(provider.installErrorKind, isNull);
+
+      // Clears installed state on setCustomBinaryPaths.
+      failWithError = false;
+      await provider.startOneClickInstall();
+      expect(provider.installState, FfmpegInstallState.installed);
+
+      await provider.setCustomBinaryPaths(ffmpegPath: 'custom_ffmpeg');
+      expect(provider.installState, FfmpegInstallState.idle);
+
+      // Clears error state explicitly.
+      failWithError = true;
+      await provider.startOneClickInstall();
+      expect(provider.installState, FfmpegInstallState.error);
+      expect(provider.installErrorKind, FfmpegInstallErrorKind.network);
+
+      provider.clearInstallFeedback();
+      expect(provider.installState, FfmpegInstallState.idle);
+      expect(provider.installErrorKind, isNull);
+    },
+  );
+
+  test(
+    'FfmpegBinaryService.removeBundledBinaries deletes matching executables only',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'bragimint_remove_bundled_test_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final ffmpegFile = File(
+        '${tempDir.path}${Platform.pathSeparator}${FfmpegBinaryService.executableName(AppConstants.ffmpegBaseName)}',
+      );
+      final ffprobeFile = File(
+        '${tempDir.path}${Platform.pathSeparator}${FfmpegBinaryService.executableName(AppConstants.ffprobeBaseName)}',
+      );
+      final unrelatedFile = File(
+        '${tempDir.path}${Platform.pathSeparator}notes.txt',
+      );
+      await ffmpegFile.writeAsString('ffmpeg');
+      await ffprobeFile.writeAsString('ffprobe');
+      await unrelatedFile.writeAsString('keep');
+
+      final service = FfmpegBinaryService(candidateDirectories: [tempDir.path]);
+      expect(await service.removeBundledBinaries(), isTrue);
+      expect(await ffmpegFile.exists(), isFalse);
+      expect(await ffprobeFile.exists(), isFalse);
+      expect(await unrelatedFile.exists(), isTrue);
+      expect(await service.removeBundledBinaries(), isFalse);
+    },
+  );
+
+  test(
+    'removeBundledBinaries clears feedback, falls back to system PATH, and respects lock',
+    () async {
+      var hasActiveTasks = false;
+      var bundledPresent = true;
+      var removeCalls = 0;
+
+      final provider = FfmpegBinaryProvider(
+        hasActiveTasks: () => hasActiveTasks,
+        binaryService: _RemoveBundledTestBinaryService(
+          onResolve: () async => bundledPresent
+              ? const FfmpegBinaryResolution.found(
+                  FfmpegBinaryPaths(
+                    ffmpegPath: 'bundled_ffmpeg',
+                    ffprobePath: 'bundled_ffprobe',
+                    ffmpegSource: FfmpegBinarySource.bundled,
+                    ffprobeSource: FfmpegBinarySource.bundled,
+                  ),
+                )
+              : const FfmpegBinaryResolution.found(
+                  FfmpegBinaryPaths(
+                    ffmpegPath: 'system_ffmpeg',
+                    ffprobePath: 'system_ffprobe',
+                    ffmpegSource: FfmpegBinarySource.systemPath,
+                    ffprobeSource: FfmpegBinarySource.systemPath,
+                  ),
+                ),
+          onRemoveBundledBinaries: () async {
+            removeCalls++;
+            bundledPresent = false;
+            return true;
+          },
+        ),
+        installerService: _FakeInstallerService(
+          onInstall: (_, _, _) async => const FfmpegBinaryPaths(
+            ffmpegPath: 'bundled_ffmpeg',
+            ffprobePath: 'bundled_ffprobe',
+            ffmpegSource: FfmpegBinarySource.bundled,
+            ffprobeSource: FfmpegBinarySource.bundled,
+          ),
+        ),
+        autoRefresh: false,
+      );
+      addTearDown(provider.dispose);
+
+      await provider.refreshBinaryStatus();
+      expect(provider.hasBundledBinary, isTrue);
+      expect(provider.ffmpegStatus.source, FfmpegBinarySource.bundled);
+
+      hasActiveTasks = true;
+      expect(await provider.removeBundledBinaries(), isFalse);
+      expect(removeCalls, 0);
+      expect(provider.hasBundledBinary, isTrue);
+
+      hasActiveTasks = false;
+      await provider.startOneClickInstall();
+      expect(provider.installState, FfmpegInstallState.installed);
+
+      expect(await provider.removeBundledBinaries(), isTrue);
+      expect(removeCalls, 1);
+      expect(provider.installState, FfmpegInstallState.idle);
+      expect(provider.hasBundledBinary, isFalse);
+      expect(provider.ffmpegStatus.source, FfmpegBinarySource.systemPath);
+      expect(provider.resolvedFfmpegPath, 'system_ffmpeg');
+    },
+  );
+
+  test(
+    'systemPath sourceMode skips bundled candidates while preserving hasBundledBinary',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'bragimint_source_mode_test_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final ffmpegFile = File(
+        '${tempDir.path}${Platform.pathSeparator}${FfmpegBinaryService.executableName(AppConstants.ffmpegBaseName)}',
+      );
+      final ffprobeFile = File(
+        '${tempDir.path}${Platform.pathSeparator}${FfmpegBinaryService.executableName(AppConstants.ffprobeBaseName)}',
+      );
+      await ffmpegFile.writeAsString('ffmpeg');
+      await ffprobeFile.writeAsString('ffprobe');
+
+      final service = FfmpegBinaryService(candidateDirectories: [tempDir.path]);
+      final autoResolution = await service.resolveDetailed(
+        sourceMode: FfmpegSourceMode.auto,
+        pathLookupTimeout: const Duration(milliseconds: 500),
+      );
+      expect(autoResolution.isFound, isTrue);
+      expect(autoResolution.hasBundledBinaries, isTrue);
+      expect(autoResolution.paths?.ffmpegSource, FfmpegBinarySource.bundled);
+
+      final systemResolution = await service.resolveDetailed(
+        sourceMode: FfmpegSourceMode.systemPath,
+        startProcess: (executable, arguments) async => FakeProcess(exitCode: 1),
+      );
+      expect(systemResolution.isFound, isFalse);
+      expect(systemResolution.hasBundledBinaries, isTrue);
+
+      final recordedModes = <FfmpegSourceMode>[];
+      final provider = FfmpegBinaryProvider(
+        binaryService: _RecordingSourceModeBinaryService(
+          onResolve: (sourceMode) async {
+            recordedModes.add(sourceMode);
+            return const FfmpegBinaryResolution.found(
+              FfmpegBinaryPaths(
+                ffmpegPath: 'system_ffmpeg',
+                ffprobePath: 'system_ffprobe',
+                ffmpegSource: FfmpegBinarySource.systemPath,
+                ffprobeSource: FfmpegBinarySource.systemPath,
+              ),
+              hasBundledBinaries: true,
+            );
+          },
+        ),
+        autoRefresh: false,
+      );
+      addTearDown(provider.dispose);
+
+      await provider.setCustomBinaryPaths(ffmpegPath: 'custom_ffmpeg');
+      expect(provider.hasCustomBinaryPath, isTrue);
+
+      await provider.setSourceMode(FfmpegSourceMode.systemPath);
+      expect(provider.hasCustomBinaryPath, isFalse);
+      expect(provider.sourceMode, FfmpegSourceMode.systemPath);
+      expect(provider.hasBundledBinary, isTrue);
+      expect(recordedModes.last, FfmpegSourceMode.systemPath);
+
+      await provider.resetCustomBinaryPaths();
+      expect(provider.sourceMode, FfmpegSourceMode.auto);
+    },
+  );
+
+  test(
+    'hasBundledBinaries and removeBundledBinaries ignore directories with binary names',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'bragimint_dir_guard_test_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final ffmpegDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}${FfmpegBinaryService.executableName(AppConstants.ffmpegBaseName)}',
+      )..createSync();
+      final service = FfmpegBinaryService(candidateDirectories: [tempDir.path]);
+      expect(await service.hasBundledBinaries(), isFalse);
+      expect(await service.removeBundledBinaries(), isFalse);
+      expect(ffmpegDir.existsSync(), isTrue);
+    },
+  );
+
+  test(
+    'removeBundledBinaries locks startOneClickInstall and cancelled install stays locked until settled',
+    () async {
+      final removeGate = Completer<void>();
+      final installGate = Completer<void>();
+      var installCalls = 0;
+
+      final provider = FfmpegBinaryProvider(
+        binaryService: _RemoveBundledTestBinaryService(
+          onResolve: () async => const FfmpegBinaryResolution.found(
+            FfmpegBinaryPaths(
+              ffmpegPath: 'system_ffmpeg',
+              ffprobePath: 'system_ffprobe',
+              ffmpegSource: FfmpegBinarySource.systemPath,
+              ffprobeSource: FfmpegBinarySource.systemPath,
+            ),
+            hasBundledBinaries: true,
+          ),
+          onRemoveBundledBinaries: () async {
+            await removeGate.future;
+            return true;
+          },
+        ),
+        installerService: _FakeInstallerService(
+          onInstall: (cancelToken, onStage, onProgress) async {
+            installCalls++;
+            onStage?.call(FfmpegInstallStage.downloading);
+            await installGate.future;
+            return const FfmpegBinaryPaths(
+              ffmpegPath: 'bundled_ffmpeg',
+              ffprobePath: 'bundled_ffprobe',
+              ffmpegSource: FfmpegBinarySource.bundled,
+              ffprobeSource: FfmpegBinarySource.bundled,
+            );
+          },
+        ),
+        autoRefresh: false,
+      );
+      addTearDown(provider.dispose);
+
+      await provider.setSourceMode(FfmpegSourceMode.systemPath);
+      final removeFuture = provider.removeBundledBinaries();
+      expect(provider.isLocked, isTrue);
+      await provider.startOneClickInstall();
+      expect(installCalls, 0);
+      removeGate.complete();
+      expect(await removeFuture, isTrue);
+
+      final installFuture = provider.startOneClickInstall();
+      expect(provider.isLocked, isTrue);
+      expect(provider.cancelInstall(), isTrue);
+      expect(provider.cancelInstall(), isFalse);
+      expect(provider.isLocked, isTrue);
+      installGate.complete();
+      await installFuture;
+      expect(provider.isLocked, isFalse);
+      expect(provider.installState, FfmpegInstallState.cancelled);
+      expect(provider.sourceMode, FfmpegSourceMode.systemPath);
+    },
+  );
+
+  test(
+    'ensureFfmpegPath awaits in-flight refresh even after hasResolvedOnce',
+    () async {
+      final refreshGate = Completer<void>();
+      var callCount = 0;
+      final provider = FfmpegBinaryProvider(
+        binaryService: _SequencedBinaryService(() async {
+          callCount++;
+          if (callCount == 2) {
+            await refreshGate.future;
+            return const FfmpegBinaryResolution.found(
+              FfmpegBinaryPaths(
+                ffmpegPath: 'system_ffmpeg',
+                ffprobePath: 'system_ffprobe',
+                ffmpegSource: FfmpegBinarySource.systemPath,
+                ffprobeSource: FfmpegBinarySource.systemPath,
+              ),
+            );
+          }
+          return const FfmpegBinaryResolution.found(
+            FfmpegBinaryPaths(
+              ffmpegPath: 'bundled_ffmpeg',
+              ffprobePath: 'bundled_ffprobe',
+              ffmpegSource: FfmpegBinarySource.bundled,
+              ffprobeSource: FfmpegBinarySource.bundled,
+            ),
+          );
+        }),
+        autoRefresh: false,
+      );
+      addTearDown(provider.dispose);
+
+      await provider.refreshBinaryStatus();
+      expect(provider.hasResolvedOnce, isTrue);
+      expect(provider.resolvedFfmpegPath, 'bundled_ffmpeg');
+
+      final modeSwitch = provider.setSourceMode(FfmpegSourceMode.systemPath);
+      final ensureFuture = provider.ensureFfmpegPath();
+      refreshGate.complete();
+      await modeSwitch;
+      expect(await ensureFuture, 'system_ffmpeg');
+    },
+  );
+}
+
+class _RecordingSourceModeBinaryService extends FfmpegBinaryService {
+  _RecordingSourceModeBinaryService({required this.onResolve});
+
+  final Future<FfmpegBinaryResolution> Function(FfmpegSourceMode sourceMode)
+  onResolve;
+
+  @override
+  Future<FfmpegBinaryResolution> resolveDetailed({
+    String? customFfmpegPath,
+    String? customFfprobePath,
+    FfmpegSourceMode sourceMode = AppConstants.defaultFfmpegSourceMode,
+    Future<Process> Function(String executable, List<String> arguments)?
+    startProcess,
+    Duration pathLookupTimeout = AppConstants.ffmpegPathLookupTimeout,
+    bool validateExecutables = false,
+    bool probeCapabilities = false,
+    bool bypassValidationCache = false,
+  }) => onResolve(sourceMode);
+}
+
+class _RemoveBundledTestBinaryService extends FfmpegBinaryService {
+  _RemoveBundledTestBinaryService({
+    required this.onResolve,
+    required this.onRemoveBundledBinaries,
+  });
+
+  final Future<FfmpegBinaryResolution> Function() onResolve;
+  final Future<bool> Function() onRemoveBundledBinaries;
+
+  @override
+  Future<FfmpegBinaryResolution> resolveDetailed({
+    String? customFfmpegPath,
+    String? customFfprobePath,
+    FfmpegSourceMode sourceMode = AppConstants.defaultFfmpegSourceMode,
+    Future<Process> Function(String executable, List<String> arguments)?
+    startProcess,
+    Duration pathLookupTimeout = AppConstants.ffmpegPathLookupTimeout,
+    bool validateExecutables = false,
+    bool probeCapabilities = false,
+    bool bypassValidationCache = false,
+  }) => onResolve();
+
+  @override
+  Future<bool> removeBundledBinaries() => onRemoveBundledBinaries();
+}
+
+class _RecordingOpenFolderBinaryService extends FfmpegBinaryService {
+  _RecordingOpenFolderBinaryService({required this.onOpenContainingFolder});
+
+  final Future<bool> Function(String path) onOpenContainingFolder;
+
+  @override
+  Future<bool> openContainingFolder(
+    String binaryPath, {
+    Future<bool> Function(String targetPath, {bool selectFile})?
+    openInFileManager,
+  }) => onOpenContainingFolder(binaryPath);
 }
 
 class _RecordingValidatingBinaryService extends FfmpegBinaryService {
@@ -587,6 +1099,7 @@ class _RecordingValidatingBinaryService extends FfmpegBinaryService {
   Future<FfmpegBinaryResolution> resolveDetailed({
     String? customFfmpegPath,
     String? customFfprobePath,
+    FfmpegSourceMode sourceMode = AppConstants.defaultFfmpegSourceMode,
     Future<Process> Function(String executable, List<String> arguments)?
     startProcess,
     Duration pathLookupTimeout = AppConstants.ffmpegPathLookupTimeout,

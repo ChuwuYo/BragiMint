@@ -104,7 +104,18 @@ void main() {
       String exe,
       List<String> args, {
       bool validBinary = true,
+      bool tarSupportsXz = true,
     }) async {
+      if (exe == 'tar.exe' && args.length == 1 && args.first == '--version') {
+        return FakeProcess(
+          exitCode: 0,
+          stdoutBytes: utf8.encode(
+            tarSupportsXz
+                ? 'bsdtar 3.7.2 - libarchive 3.7.2 zlib/1.2.13 liblzma/5.4.5'
+                : 'bsdtar 3.5.2 - libarchive 3.5.2 zlib/1.2.11',
+          ),
+        );
+      }
       if (exe == 'tar.exe' && args.first == '-tf') {
         return FakeProcess(
           exitCode: 0,
@@ -114,6 +125,7 @@ void main() {
         );
       }
       if (exe == 'tar.exe' && args.first == '-xf') {
+        expect(args.contains('--'), isTrue);
         final extractIdx = args.indexOf('-C');
         final extractRoot = args[extractIdx + 1];
         final binDir = Directory(p.join(extractRoot, 'ffmpeg-9.1', 'bin'))
@@ -497,6 +509,687 @@ void main() {
             ),
           ),
         );
+      },
+    );
+
+    test(
+      'resolveLatestNpmMirrorVersionDir picks highest 3-part SemVer trusted dir',
+      () {
+        final base = Uri.parse(
+          'https://registry.npmmirror.com/-/binary/ffmpeg-builds/',
+        );
+        final indexJson = jsonEncode([
+          {'name': 'v8.1/'},
+          {
+            'name': 'v9.0.3/',
+            'url':
+                'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.0.3/',
+          },
+          {
+            'name': 'v9.2.0/',
+            'url': 'https://evil.example.com/ffmpeg-builds/v9.2.0/',
+          },
+          {
+            'name': 'v9.1.0/',
+            'url':
+                'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/',
+          },
+        ]);
+
+        expect(
+          FfmpegInstallerService.resolveLatestNpmMirrorVersionDir(
+            indexJson,
+            base,
+          ).toString(),
+          'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/',
+        );
+      },
+    );
+
+    test(
+      'resolveNpmMirrorWindowsAsset and parseSha256ForFile match exact win32-x64-gpl archive',
+      () {
+        final versionDir = Uri.parse(
+          'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/',
+        );
+        final versionJson = jsonEncode([
+          {
+            'name': 'ffmpeg-9.1.0-linux-x64-gpl.tar.xz',
+            'size': 100,
+            'url':
+                'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/ffmpeg-9.1.0-linux-x64-gpl.tar.xz',
+          },
+          {
+            'name': 'ffmpeg-9.1.0-win32-x64-gpl-shared.tar.xz',
+            'size': 200,
+            'url':
+                'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/ffmpeg-9.1.0-win32-x64-gpl-shared.tar.xz',
+          },
+          {
+            'name': 'ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+            'size': 300,
+            'url':
+                'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+          },
+          {
+            'name': 'ffmpeg-9.1.0.sha256.txt',
+            'size': 50,
+            'url':
+                'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/ffmpeg-9.1.0.sha256.txt',
+          },
+        ]);
+
+        final asset = FfmpegInstallerService.resolveNpmMirrorWindowsAsset(
+          versionJson,
+          versionDir,
+        );
+        expect(asset, isNotNull);
+        expect(asset!.fileName, 'ffmpeg-9.1.0-win32-x64-gpl.tar.xz');
+        expect(asset.size, 300);
+
+        final expectedDigest = 'a' * 64;
+        final otherDigest = 'b' * 64;
+        final shaText =
+            '$otherDigest  ffmpeg-9.1.0-linux-x64-gpl.tar.xz\n'
+            '$expectedDigest  *ffmpeg-9.1.0-win32-x64-gpl.tar.xz\n';
+        expect(
+          FfmpegInstallerService.parseSha256ForFile(shaText, asset.fileName),
+          expectedDigest,
+        );
+      },
+    );
+
+    test(
+      'preferChinaMirror installs from npmmirror first without touching GitHub or gyan.dev',
+      () async {
+        final archiveBytes = utf8.encode('fake-tar-xz-archive');
+        final sha = sha256.convert(archiveBytes).toString();
+        final requestedUrls = <String>[];
+
+        final client = _FakeHttpClient((req) async {
+          requestedUrls.add(req.url.toString());
+          if (req.url.path == '/-/binary/ffmpeg-builds/') {
+            return http.StreamedResponse(
+              Stream.value(
+                utf8.encode(
+                  jsonEncode([
+                    {
+                      'name': 'v9.1.0/',
+                      'url':
+                          'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/',
+                    },
+                  ]),
+                ),
+              ),
+              200,
+            );
+          }
+          if (req.url.path == '/-/binary/ffmpeg-builds/v9.1.0/') {
+            return http.StreamedResponse(
+              Stream.value(
+                utf8.encode(
+                  jsonEncode([
+                    {
+                      'name': 'ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+                      'size': archiveBytes.length,
+                      'url':
+                          'https://cdn.npmmirror.com/binaries/ffmpeg-builds/v9.1.0/ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+                    },
+                    {
+                      'name': 'ffmpeg-9.1.0.sha256.txt',
+                      'size': 100,
+                      'url':
+                          'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/ffmpeg-9.1.0.sha256.txt',
+                    },
+                  ]),
+                ),
+              ),
+              200,
+            );
+          }
+          if (req.url.path.endsWith('.sha256.txt')) {
+            return http.StreamedResponse(
+              Stream.value(
+                utf8.encode('$sha  ffmpeg-9.1.0-win32-x64-gpl.tar.xz\n'),
+              ),
+              200,
+            );
+          }
+          if (req.url.host == 'cdn.npmmirror.com') {
+            return http.StreamedResponse(
+              Stream.value(archiveBytes),
+              200,
+              contentLength: archiveBytes.length,
+            );
+          }
+          throw StateError('Unexpected request: ${req.url}');
+        });
+
+        final service = FfmpegInstallerService(
+          client: client,
+          isWindowsOverride: true,
+          targetDirectoryOverride: tempDir.path,
+          tarExecutableOverride: 'tar.exe',
+          startProcess: fakeTarAndValidate,
+        );
+        addTearDown(service.dispose);
+
+        final installed = await service.installWindowsBuild(
+          preferChinaMirror: true,
+        );
+        expect(requestedUrls.every((u) => u.contains('npmmirror.com')), isTrue);
+        expect(File(installed.ffmpegPath).existsSync(), isTrue);
+        expect(File(installed.ffprobePath).existsSync(), isTrue);
+      },
+    );
+
+    test('falls back across npmmirror and GitHub in locale order', () async {
+      final archiveBytes = utf8.encode('fallback-archive');
+      final sha = sha256.convert(archiveBytes).toString();
+
+      // preferChinaMirror: true -> npmmirror fails -> falls back to GitHub.
+      final chinaHosts = <String>[];
+      final chinaClient = _FakeHttpClient((req) async {
+        chinaHosts.add(req.url.host);
+        if (req.url.host.contains('npmmirror.com')) {
+          return http.StreamedResponse(const Stream.empty(), 503);
+        }
+        if (req.url.host == 'api.github.com') {
+          return http.StreamedResponse(
+            Stream.value(utf8.encode(releaseJsonFor(sha, archiveBytes.length))),
+            200,
+          );
+        }
+        return http.StreamedResponse(
+          Stream.value(archiveBytes),
+          200,
+          contentLength: archiveBytes.length,
+        );
+      });
+      final chinaService = FfmpegInstallerService(
+        client: chinaClient,
+        isWindowsOverride: true,
+        targetDirectoryOverride: tempDir.path,
+        tarExecutableOverride: 'tar.exe',
+        retryDelayOverride: (_) async {},
+        startProcess: fakeTarAndValidate,
+      );
+      addTearDown(chinaService.dispose);
+
+      await chinaService.installWindowsBuild(preferChinaMirror: true);
+      expect(chinaHosts, [
+        'registry.npmmirror.com',
+        'api.github.com',
+        'github.com',
+      ]);
+
+      // preferChinaMirror: false -> GitHub & gyan.dev fail -> falls back to npmmirror.
+      final globalHosts = <String>[];
+      final globalClient = _FakeHttpClient((req) async {
+        globalHosts.add(req.url.host);
+        if (req.url.host == 'api.github.com' ||
+            req.url.host == 'www.gyan.dev') {
+          return http.StreamedResponse(const Stream.empty(), 503);
+        }
+        if (req.url.path == '/-/binary/ffmpeg-builds/') {
+          return http.StreamedResponse(
+            Stream.value(
+              utf8.encode(
+                jsonEncode([
+                  {
+                    'name': 'v9.1.0/',
+                    'url':
+                        'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/',
+                  },
+                ]),
+              ),
+            ),
+            200,
+          );
+        }
+        if (req.url.path == '/-/binary/ffmpeg-builds/v9.1.0/') {
+          return http.StreamedResponse(
+            Stream.value(
+              utf8.encode(
+                jsonEncode([
+                  {
+                    'name': 'ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+                    'size': archiveBytes.length,
+                    'url':
+                        'https://cdn.npmmirror.com/binaries/ffmpeg-builds/v9.1.0/ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+                  },
+                  {
+                    'name': 'ffmpeg-9.1.0.sha256.txt',
+                    'size': 100,
+                    'url':
+                        'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/ffmpeg-9.1.0.sha256.txt',
+                  },
+                ]),
+              ),
+            ),
+            200,
+          );
+        }
+        if (req.url.path.endsWith('.sha256.txt')) {
+          return http.StreamedResponse(
+            Stream.value(
+              utf8.encode('$sha  ffmpeg-9.1.0-win32-x64-gpl.tar.xz\n'),
+            ),
+            200,
+          );
+        }
+        return http.StreamedResponse(
+          Stream.value(archiveBytes),
+          200,
+          contentLength: archiveBytes.length,
+        );
+      });
+      final globalService = FfmpegInstallerService(
+        client: globalClient,
+        isWindowsOverride: true,
+        targetDirectoryOverride: tempDir.path,
+        tarExecutableOverride: 'tar.exe',
+        retryDelayOverride: (_) async {},
+        startProcess: fakeTarAndValidate,
+      );
+      addTearDown(globalService.dispose);
+
+      await globalService.installWindowsBuild(preferChinaMirror: false);
+      expect(globalHosts.sublist(0, 3), [
+        'api.github.com',
+        'www.gyan.dev',
+        'registry.npmmirror.com',
+      ]);
+      expect(globalHosts.last, 'cdn.npmmirror.com');
+    });
+
+    test(
+      'skips npmmirror when tar.exe lacks liblzma and falls back to GitHub zip',
+      () async {
+        final zipBytes = utf8.encode('github-zip');
+        final sha = sha256.convert(zipBytes).toString();
+        final requestedHosts = <String>[];
+
+        final client = _FakeHttpClient((req) async {
+          requestedHosts.add(req.url.host);
+          if (req.url.host == 'api.github.com') {
+            return http.StreamedResponse(
+              Stream.value(utf8.encode(releaseJsonFor(sha, zipBytes.length))),
+              200,
+            );
+          }
+          return http.StreamedResponse(
+            Stream.value(zipBytes),
+            200,
+            contentLength: zipBytes.length,
+          );
+        });
+        final service = FfmpegInstallerService(
+          client: client,
+          isWindowsOverride: true,
+          targetDirectoryOverride: tempDir.path,
+          tarExecutableOverride: 'tar.exe',
+          retryDelayOverride: (_) async {},
+          startProcess: (exe, args) =>
+              fakeTarAndValidate(exe, args, tarSupportsXz: false),
+        );
+        addTearDown(service.dispose);
+
+        await service.installWindowsBuild(preferChinaMirror: true);
+        expect(requestedHosts, isNot(contains('registry.npmmirror.com')));
+        expect(requestedHosts.first, 'api.github.com');
+      },
+    );
+
+    test(
+      'falls back from npmmirror on extractFailed, checksumMismatch, and reaches gyan.dev as 3rd hop',
+      () async {
+        final zipBytes = utf8.encode('gyan-zip');
+        final zipSha = sha256.convert(zipBytes).toString();
+        final tarBytes = utf8.encode('npmmirror-tar-xz');
+        final tarSha = sha256.convert(tarBytes).toString();
+
+        // Extract failure on npmmirror falls back to GitHub zip.
+        final extractHosts = <String>[];
+        final extractClient = _FakeHttpClient((req) async {
+          extractHosts.add(req.url.host);
+          if (req.url.host == 'registry.npmmirror.com' &&
+              req.url.path == '/-/binary/ffmpeg-builds/') {
+            return http.StreamedResponse(
+              Stream.value(
+                utf8.encode(
+                  jsonEncode([
+                    {
+                      'name': 'v9.1.0/',
+                      'url':
+                          'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/',
+                    },
+                  ]),
+                ),
+              ),
+              200,
+            );
+          }
+          if (req.url.host == 'registry.npmmirror.com' &&
+              req.url.path == '/-/binary/ffmpeg-builds/v9.1.0/') {
+            return http.StreamedResponse(
+              Stream.value(
+                utf8.encode(
+                  jsonEncode([
+                    {
+                      'name': 'ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+                      'size': tarBytes.length,
+                      'url':
+                          'https://cdn.npmmirror.com/binaries/ffmpeg-builds/v9.1.0/ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+                    },
+                    {
+                      'name': 'ffmpeg-9.1.0.sha256.txt',
+                      'size': 100,
+                      'url':
+                          'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/ffmpeg-9.1.0.sha256.txt',
+                    },
+                  ]),
+                ),
+              ),
+              200,
+            );
+          }
+          if (req.url.path.endsWith('.sha256.txt')) {
+            return http.StreamedResponse(
+              Stream.value(
+                utf8.encode('$tarSha  ffmpeg-9.1.0-win32-x64-gpl.tar.xz\n'),
+              ),
+              200,
+            );
+          }
+          if (req.url.host == 'cdn.npmmirror.com') {
+            return http.StreamedResponse(
+              Stream.value(tarBytes),
+              200,
+              contentLength: tarBytes.length,
+            );
+          }
+          if (req.url.host == 'api.github.com') {
+            return http.StreamedResponse(
+              Stream.value(
+                utf8.encode(releaseJsonFor(zipSha, zipBytes.length)),
+              ),
+              200,
+            );
+          }
+          return http.StreamedResponse(
+            Stream.value(zipBytes),
+            200,
+            contentLength: zipBytes.length,
+          );
+        });
+        final extractService = FfmpegInstallerService(
+          client: extractClient,
+          isWindowsOverride: true,
+          targetDirectoryOverride: tempDir.path,
+          tarExecutableOverride: 'tar.exe',
+          retryDelayOverride: (_) async {},
+          startProcess: (exe, args) async {
+            if (exe == 'tar.exe' &&
+                args.first == '-tf' &&
+                args[1].endsWith('.tar.xz')) {
+              return FakeProcess(exitCode: 1);
+            }
+            return fakeTarAndValidate(exe, args);
+          },
+        );
+        addTearDown(extractService.dispose);
+        await extractService.installWindowsBuild(preferChinaMirror: true);
+        expect(extractHosts, contains('cdn.npmmirror.com'));
+        expect(extractHosts, contains('api.github.com'));
+
+        // SHA-256 mismatch on npmmirror + GitHub 503 reaches gyan.dev as 3rd hop.
+        var gyanShouldFail = false;
+        final hopHosts = <String>[];
+        final hopClient = _FakeHttpClient((req) async {
+          hopHosts.add(req.url.host);
+          if (req.url.host == 'registry.npmmirror.com' &&
+              req.url.path == '/-/binary/ffmpeg-builds/') {
+            return http.StreamedResponse(
+              Stream.value(
+                utf8.encode(
+                  jsonEncode([
+                    {
+                      'name': 'v9.1.0/',
+                      'url':
+                          'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/',
+                    },
+                  ]),
+                ),
+              ),
+              200,
+            );
+          }
+          if (req.url.host == 'registry.npmmirror.com' &&
+              req.url.path == '/-/binary/ffmpeg-builds/v9.1.0/') {
+            return http.StreamedResponse(
+              Stream.value(
+                utf8.encode(
+                  jsonEncode([
+                    {
+                      'name': 'ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+                      'size': tarBytes.length,
+                      'url':
+                          'https://cdn.npmmirror.com/binaries/ffmpeg-builds/v9.1.0/ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+                    },
+                    {
+                      'name': 'ffmpeg-9.1.0.sha256.txt',
+                      'size': 100,
+                      'url':
+                          'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v9.1.0/ffmpeg-9.1.0.sha256.txt',
+                    },
+                  ]),
+                ),
+              ),
+              200,
+            );
+          }
+          if (req.url.path.endsWith('.sha256.txt')) {
+            return http.StreamedResponse(
+              Stream.value(
+                utf8.encode('${'0' * 64}  ffmpeg-9.1.0-win32-x64-gpl.tar.xz\n'),
+              ),
+              200,
+            );
+          }
+          if (req.url.host == 'cdn.npmmirror.com') {
+            return http.StreamedResponse(
+              Stream.value(tarBytes),
+              200,
+              contentLength: tarBytes.length,
+            );
+          }
+          if (req.url.host == 'api.github.com') {
+            return http.StreamedResponse(const Stream.empty(), 503);
+          }
+          if (gyanShouldFail) {
+            return http.StreamedResponse(const Stream.empty(), 503);
+          }
+          if (req.url.path.endsWith('.sha256')) {
+            return http.StreamedResponse(
+              Stream.value(utf8.encode(zipSha)),
+              200,
+            );
+          }
+          return http.StreamedResponse(
+            Stream.value(zipBytes),
+            200,
+            contentLength: zipBytes.length,
+          );
+        });
+        final hopService = FfmpegInstallerService(
+          client: hopClient,
+          isWindowsOverride: true,
+          targetDirectoryOverride: tempDir.path,
+          tarExecutableOverride: 'tar.exe',
+          retryDelayOverride: (_) async {},
+          startProcess: fakeTarAndValidate,
+        );
+        addTearDown(hopService.dispose);
+        await hopService.installWindowsBuild(preferChinaMirror: true);
+        expect(hopHosts, contains('cdn.npmmirror.com'));
+        expect(hopHosts, contains('api.github.com'));
+        expect(hopHosts, contains('www.gyan.dev'));
+
+        // When all remaining sources also fail, checksumMismatch is preserved.
+        gyanShouldFail = true;
+        await expectLater(
+          hopService.installWindowsBuild(preferChinaMirror: true),
+          throwsA(
+            isA<FfmpegInstallException>().having(
+              (e) => e.kind,
+              'kind',
+              FfmpegInstallErrorKind.checksumMismatch,
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'npmmirror parser accepts 2-part versions, rejects untrusted URLs/missing sha, and rejects dangerous archive entries',
+      () {
+        final base = Uri.parse(
+          'https://registry.npmmirror.com/-/binary/ffmpeg-builds/',
+        );
+        expect(
+          FfmpegInstallerService.resolveLatestNpmMirrorVersionDir(
+            jsonEncode([
+              {'name': 'v8.1/'},
+              {'name': 'v8.0/'},
+            ]),
+            base,
+          )?.toString(),
+          'https://registry.npmmirror.com/-/binary/ffmpeg-builds/v8.1/',
+        );
+        expect(
+          FfmpegInstallerService.resolveNpmMirrorWindowsAsset(
+            jsonEncode([
+              {
+                'name': 'ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+                'url': 'http://cdn.npmmirror.com/insecure.tar.xz',
+              },
+              {
+                'name': 'ffmpeg-9.1.0.sha256.txt',
+                'url': 'https://registry.npmmirror.com/sha.txt',
+              },
+            ]),
+            base,
+          ),
+          isNull,
+        );
+        expect(
+          FfmpegInstallerService.resolveNpmMirrorWindowsAsset(
+            jsonEncode([
+              {
+                'name': 'ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+                'url': 'https://evil.example.com/ffmpeg.tar.xz',
+              },
+              {
+                'name': 'ffmpeg-9.1.0.sha256.txt',
+                'url': 'https://registry.npmmirror.com/sha.txt',
+              },
+            ]),
+            base,
+          ),
+          isNull,
+        );
+        expect(
+          FfmpegInstallerService.resolveNpmMirrorWindowsAsset(
+            jsonEncode([
+              {
+                'name': 'ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+                'url': 'https://cdn.npmmirror.com/ffmpeg.tar.xz',
+              },
+            ]),
+            base,
+          ),
+          isNull,
+        );
+        expect(
+          FfmpegInstallerService.resolveNpmMirrorWindowsAsset('not-json', base),
+          isNull,
+        );
+        final upperDigest = 'A' * 64;
+        expect(
+          FfmpegInstallerService.parseSha256ForFile(
+            '$upperDigest *bin\\ffmpeg-9.1.0-win32-x64-gpl.tar.xz\n',
+            'ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+          ),
+          'a' * 64,
+        );
+        expect(
+          FfmpegInstallerService.parseSha256ForFile(
+            '$upperDigest  other.tar.xz\n',
+            'ffmpeg-9.1.0-win32-x64-gpl.tar.xz',
+          ),
+          isNull,
+        );
+        expect(
+          FfmpegInstallerService.findArchiveBinaryEntries([
+            '-flag/bin/ffmpeg.exe',
+            'dir/*/ffmpeg.exe',
+            'dir/ff?robe.exe',
+            'dir/[a]ffmpeg.exe',
+          ], isWindows: true),
+          isNull,
+        );
+      },
+    );
+
+    test(
+      'cancel during validating throws cancelled without overwriting target binaries',
+      () async {
+        final zipBytes = utf8.encode('valid-zip');
+        final sha = sha256.convert(zipBytes).toString();
+        final cancelToken = CancelToken();
+
+        final client = _FakeHttpClient((req) async {
+          if (req.url.host == 'api.github.com') {
+            return http.StreamedResponse(
+              Stream.value(utf8.encode(releaseJsonFor(sha, zipBytes.length))),
+              200,
+            );
+          }
+          return http.StreamedResponse(
+            Stream.value(zipBytes),
+            200,
+            contentLength: zipBytes.length,
+          );
+        });
+        final service = FfmpegInstallerService(
+          client: client,
+          isWindowsOverride: true,
+          targetDirectoryOverride: tempDir.path,
+          tarExecutableOverride: 'tar.exe',
+          retryDelayOverride: (_) async {},
+          startProcess: (exe, args) async {
+            final proc = await fakeTarAndValidate(exe, args);
+            if (exe.endsWith('ffmpeg.exe')) {
+              cancelToken.cancel();
+            }
+            return proc;
+          },
+        );
+        addTearDown(service.dispose);
+
+        await expectLater(
+          service.installWindowsBuild(cancelToken: cancelToken),
+          throwsA(
+            isA<FfmpegInstallException>().having(
+              (e) => e.kind,
+              'kind',
+              FfmpegInstallErrorKind.cancelled,
+            ),
+          ),
+        );
+        expect(File(p.join(tempDir.path, 'ffmpeg.exe')).existsSync(), isFalse);
+        expect(File(p.join(tempDir.path, 'ffprobe.exe')).existsSync(), isFalse);
       },
     );
   });

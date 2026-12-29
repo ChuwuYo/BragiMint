@@ -8,6 +8,11 @@ import '../constants.dart';
 typedef ProcessStarter =
     Future<Process> Function(String executable, List<String> arguments);
 
+/// Thrown when [runProcessWithTimeout] is aborted via `cancelFuture`.
+class ProcessCancelledException implements Exception {
+  const ProcessCancelledException();
+}
+
 /// Collected result from [runProcessWithTimeout].
 class TimedProcessResult {
   const TimedProcessResult({
@@ -77,6 +82,7 @@ Future<TimedProcessResult> runProcessWithTimeout(
   Duration killGracePeriod = AppConstants.shortProcessKillGracePeriod,
   bool captureStdout = true,
   bool captureStderr = false,
+  Future<void>? cancelFuture,
   ProcessStarter? startProcess,
 }) async {
   final stopwatch = Stopwatch()..start();
@@ -91,18 +97,33 @@ Future<TimedProcessResult> runProcessWithTimeout(
   }
 
   var timedOut = false;
+  var cancelled = false;
   try {
     final startFuture = (startProcess ?? Process.start)(executable, arguments);
     unawaited(
       startFuture.then((lateProcess) {
-        if (timedOut) {
+        if (timedOut || cancelled) {
           unawaited(
             terminateProcess(lateProcess, gracePeriod: killGracePeriod),
           );
         }
       }, onError: (Object _) {}),
     );
-    process = await startFuture.timeout(timeout);
+    final startAttempt = startFuture.timeout(timeout);
+    if (cancelFuture == null) {
+      process = await startAttempt;
+    } else {
+      startAttempt.ignore();
+      final startRace = await Future.any<Object?>([
+        startAttempt,
+        cancelFuture.then((_) => const ProcessCancelledException()),
+      ]);
+      if (startRace is ProcessCancelledException) {
+        cancelled = true;
+        throw startRace;
+      }
+      process = startRace as Process;
+    }
     try {
       process.stdin.close().ignore();
     } on Object {
@@ -120,11 +141,26 @@ Future<TimedProcessResult> runProcessWithTimeout(
         ? _collectProcessBytes(process.stderr)
         : process.stderr.drain<void>().then((_) => const <int>[]);
 
-    final results = await Future.wait<Object?>([
+    final waitFuture = Future.wait<Object?>([
       exitCodeFuture,
       stdoutFuture,
       stderrFuture,
     ]).timeout(remaining);
+    final List<Object?> results;
+    if (cancelFuture == null) {
+      results = await waitFuture;
+    } else {
+      waitFuture.ignore();
+      final waitRace = await Future.any<Object?>([
+        waitFuture,
+        cancelFuture.then((_) => const ProcessCancelledException()),
+      ]);
+      if (waitRace is ProcessCancelledException) {
+        cancelled = true;
+        throw waitRace;
+      }
+      results = waitRace as List<Object?>;
+    }
 
     return TimedProcessResult(
       exitCode: results[0] as int,

@@ -61,12 +61,16 @@ class FfmpegBinaryProvider extends ChangeNotifier {
   String? _binaryErrorPath;
   String? _customFfmpegPath;
   String? _customFfprobePath;
+  FfmpegSourceMode _sourceMode = AppConstants.defaultFfmpegSourceMode;
+  bool _hasBundledBinariesOnDisk = false;
 
   int _refreshGeneration = 0;
   Future<void>? _activeRefresh;
   bool _isRefreshing = false;
   bool _pendingBypassCache = false;
   bool _isValidatingBinary = false;
+  bool _isRemovingBundled = false;
+  bool _isInstallRunning = false;
   bool _hasResolvedOnce = false;
 
   FfmpegInstallState _installState = FfmpegInstallState.idle;
@@ -91,6 +95,7 @@ class FfmpegBinaryProvider extends ChangeNotifier {
   String? get binaryErrorPath => _binaryErrorPath;
   String? get customFfmpegPath => _customFfmpegPath;
   String? get customFfprobePath => _customFfprobePath;
+  FfmpegSourceMode get sourceMode => _sourceMode;
   bool get hasCustomBinaryPath =>
       _customFfmpegPath != null || _customFfprobePath != null;
 
@@ -110,11 +115,20 @@ class FfmpegBinaryProvider extends ChangeNotifier {
       _installState == FfmpegInstallState.extracting ||
       _installState == FfmpegInstallState.validating;
 
+  bool get hasBundledBinary =>
+      _hasBundledBinariesOnDisk ||
+      _ffmpegStatus.source == FfmpegBinarySource.bundled ||
+      _ffprobeStatus.source == FfmpegBinarySource.bundled;
+
   bool get supportsOneClickInstall => _installerService.supportsOneClickInstall;
   String? get linuxInstallCommand =>
       _installerService.resolveLinuxInstallCommand();
   bool get isLocked =>
-      (_hasActiveTasks?.call() ?? false) || _isValidatingBinary || isInstalling;
+      (_hasActiveTasks?.call() ?? false) ||
+      _isValidatingBinary ||
+      _isRemovingBundled ||
+      _isInstallRunning ||
+      isInstalling;
 
   void _safeNotifyListeners() {
     if (!_disposed) {
@@ -124,15 +138,13 @@ class FfmpegBinaryProvider extends ChangeNotifier {
 
   Future<String?> ensureFfmpegPath() async {
     if (_disposed) return null;
-    if (!_hasResolvedOnce) {
-      final active = _activeRefresh;
-      if (active != null) {
-        await active;
-      } else {
-        await refreshBinaryStatus();
-      }
+    if (!_hasResolvedOnce && _activeRefresh == null) {
+      await refreshBinaryStatus();
     }
-    return resolvedFfmpegPath;
+    while (!_disposed && _activeRefresh != null) {
+      await _activeRefresh;
+    }
+    return _disposed ? null : resolvedFfmpegPath;
   }
 
   Future<void> refreshBinaryStatus({
@@ -170,10 +182,12 @@ class FfmpegBinaryProvider extends ChangeNotifier {
     _isRefreshing = true;
     final customFfmpeg = _customFfmpegPath;
     final customFfprobe = _customFfprobePath;
+    final sourceMode = _sourceMode;
 
     final resolution = await _binaryService.resolveDetailed(
       customFfmpegPath: customFfmpeg,
       customFfprobePath: customFfprobe,
+      sourceMode: sourceMode,
       validateExecutables: true,
       probeCapabilities: true,
       bypassValidationCache: bypassCache,
@@ -187,6 +201,7 @@ class FfmpegBinaryProvider extends ChangeNotifier {
     _binaryPaths = resolution.paths;
     _ffmpegStatus = resolution.effectiveFfmpegStatus;
     _ffprobeStatus = resolution.effectiveFfprobeStatus;
+    _hasBundledBinariesOnDisk = resolution.hasBundledBinaries;
     _binaryErrorKind = resolution.errorKind;
     _binaryErrorPath = resolution.errorPath;
     _binaryError = resolution.errorMessage;
@@ -199,28 +214,41 @@ class FfmpegBinaryProvider extends ChangeNotifier {
   Future<void> setCustomBinaryPaths({
     String? ffmpegPath,
     String? ffprobePath,
+    FfmpegSourceMode? sourceMode,
     bool validateExecutable = true,
   }) async {
     if (_disposed || isLocked) return;
     final nextFfmpeg = FfmpegBinaryService.normalizeOptionalPath(ffmpegPath);
     final nextFfprobe = FfmpegBinaryService.normalizeOptionalPath(ffprobePath);
+    final nextSourceMode = sourceMode ?? _sourceMode;
     final shouldValidate =
         validateExecutable && (nextFfmpeg != null || nextFfprobe != null);
     if (nextFfmpeg == _customFfmpegPath &&
         nextFfprobe == _customFfprobePath &&
+        nextSourceMode == _sourceMode &&
         !shouldValidate) {
       return;
     }
     _customFfmpegPath = nextFfmpeg;
     _customFfprobePath = nextFfprobe;
+    _sourceMode = nextSourceMode;
+    _resetInstallFeedbackFields();
     await refreshBinaryStatus(force: shouldValidate);
   }
+
+  Future<void> setSourceMode(FfmpegSourceMode mode) => setCustomBinaryPaths(
+    ffmpegPath: null,
+    ffprobePath: null,
+    sourceMode: mode,
+    validateExecutable: false,
+  );
 
   Future<void> resetCustomBinaryPaths() {
     if (_disposed || isLocked) return Future.value();
     return setCustomBinaryPaths(
       ffmpegPath: null,
       ffprobePath: null,
+      sourceMode: AppConstants.defaultFfmpegSourceMode,
       validateExecutable: false,
     );
   }
@@ -241,6 +269,7 @@ class FfmpegBinaryProvider extends ChangeNotifier {
     } finally {
       _isValidatingBinary = false;
       if (applied) {
+        _resetInstallFeedbackFields();
         await refreshBinaryStatus(force: true);
       } else {
         _safeNotifyListeners();
@@ -314,14 +343,43 @@ class FfmpegBinaryProvider extends ChangeNotifier {
 
   Future<bool> openBinaryFolder() => _binaryService.openBinaryFolder();
 
+  Future<bool> openBinaryContainingFolder(String? binaryPath) {
+    final normalized = FfmpegBinaryService.normalizeOptionalPath(binaryPath);
+    if (normalized == null) return Future.value(false);
+    return _binaryService.openContainingFolder(normalized);
+  }
+
+  Future<bool> removeBundledBinaries() async {
+    if (_disposed || isLocked) return false;
+    _isRemovingBundled = true;
+    _resetInstallFeedbackFields();
+    _safeNotifyListeners();
+    var removed = false;
+    try {
+      removed = await _binaryService.removeBundledBinaries();
+    } finally {
+      _isRemovingBundled = false;
+      if (!_disposed) {
+        await refreshBinaryStatus(force: true);
+      }
+    }
+    return removed;
+  }
+
   Future<bool> copyLinuxInstallCommand() async {
     final command = linuxInstallCommand;
     if (command == null) return false;
     return _installerService.copyTextToClipboard(command);
   }
 
-  Future<void> startOneClickInstall() async {
-    if (_disposed || isInstalling || _isValidatingBinary) return;
+  Future<void> startOneClickInstall({bool preferChinaMirror = false}) async {
+    if (_disposed ||
+        _isInstallRunning ||
+        isInstalling ||
+        _isValidatingBinary ||
+        _isRemovingBundled) {
+      return;
+    }
     if (_hasActiveTasks?.call() == true) {
       _installState = FfmpegInstallState.error;
       _installErrorKind = FfmpegInstallErrorKind.busyTasks;
@@ -331,6 +389,7 @@ class FfmpegBinaryProvider extends ChangeNotifier {
 
     final token = CancelToken();
     _activeInstallToken = token;
+    _isInstallRunning = true;
     _installState = FfmpegInstallState.fetchingChecksum;
     _installProgress = 0;
     _downloadedBytes = 0;
@@ -343,6 +402,7 @@ class FfmpegBinaryProvider extends ChangeNotifier {
     try {
       await _installerService.installWindowsBuild(
         cancelToken: token,
+        preferChinaMirror: preferChinaMirror,
         onStage: (stage) {
           if (_disposed || !identical(_activeInstallToken, token)) return;
           _installState = switch (stage) {
@@ -378,9 +438,14 @@ class FfmpegBinaryProvider extends ChangeNotifier {
           }
         },
       );
-      if (_disposed || !identical(_activeInstallToken, token)) return;
+      if (_disposed ||
+          !identical(_activeInstallToken, token) ||
+          token.isCancelled) {
+        return;
+      }
       _customFfmpegPath = null;
       _customFfprobePath = null;
+      _sourceMode = AppConstants.defaultFfmpegSourceMode;
       _installState = FfmpegInstallState.installed;
       _installErrorKind = null;
       _installProgress = 1.0;
@@ -396,23 +461,46 @@ class FfmpegBinaryProvider extends ChangeNotifier {
         _installState = FfmpegInstallState.error;
         _installErrorKind = e.kind;
       }
-      _safeNotifyListeners();
     } on Object {
       if (_disposed || !identical(_activeInstallToken, token)) return;
       _activeInstallToken = null;
       _installState = FfmpegInstallState.error;
       _installErrorKind = FfmpegInstallErrorKind.network;
+    } finally {
+      if (identical(_activeInstallToken, token)) {
+        _activeInstallToken = null;
+      }
+      _isInstallRunning = false;
       _safeNotifyListeners();
     }
   }
 
-  void cancelInstall() {
+  void _resetInstallFeedbackFields() {
+    if (isInstalling) return;
+    _installState = FfmpegInstallState.idle;
+    _installErrorKind = null;
+    _installProgress = 0;
+    _downloadedBytes = 0;
+    _totalBytes = 0;
+  }
+
+  void clearInstallFeedback() {
+    if (_disposed || isInstalling) return;
+    if (_installState == FfmpegInstallState.idle && _installErrorKind == null) {
+      return;
+    }
+    _resetInstallFeedbackFields();
+    _safeNotifyListeners();
+  }
+
+  bool cancelInstall() {
     final token = _activeInstallToken;
-    if (token == null) return;
+    if (token == null || token.isCancelled || !isInstalling) return false;
     token.cancel();
     _installState = FfmpegInstallState.cancelled;
     _installErrorKind = null;
     _safeNotifyListeners();
+    return true;
   }
 
   @override

@@ -69,6 +69,7 @@ class FfmpegInstallerService {
     @visibleForTesting Uri? downloadUriOverride,
     @visibleForTesting Uri? checksumUriOverride,
     @visibleForTesting Uri? githubReleaseApiUriOverride,
+    @visibleForTesting Uri? npmMirrorIndexUriOverride,
     @visibleForTesting bool? enableFallbackOverride,
     @visibleForTesting Duration? downloadConnectTimeoutOverride,
     @visibleForTesting Duration? downloadIdleTimeoutOverride,
@@ -91,6 +92,7 @@ class FfmpegInstallerService {
        _downloadUriOverride = downloadUriOverride,
        _checksumUriOverride = checksumUriOverride,
        _githubReleaseApiUriOverride = githubReleaseApiUriOverride,
+       _npmMirrorIndexUriOverride = npmMirrorIndexUriOverride,
        _enableFallbackOverride = enableFallbackOverride,
        _downloadConnectTimeoutOverride = downloadConnectTimeoutOverride,
        _downloadIdleTimeoutOverride = downloadIdleTimeoutOverride,
@@ -114,11 +116,13 @@ class FfmpegInstallerService {
   final Uri? _downloadUriOverride;
   final Uri? _checksumUriOverride;
   final Uri? _githubReleaseApiUriOverride;
+  final Uri? _npmMirrorIndexUriOverride;
   final bool? _enableFallbackOverride;
   final Duration? _downloadConnectTimeoutOverride;
   final Duration? _downloadIdleTimeoutOverride;
   final int? _downloadMaxRetriesOverride;
   final Future<void> Function(Duration duration)? _retryDelayOverride;
+  final Map<String, bool> _tarXzSupportCache = {};
 
   bool get _isWindows => _isWindowsOverride ?? Platform.isWindows;
   bool get _isLinux => _isLinuxOverride ?? Platform.isLinux;
@@ -148,6 +152,136 @@ class FfmpegInstallerService {
           lowerName.endsWith(lowerSuffix) &&
           asset.hasSha256) {
         return asset;
+      }
+    }
+    return null;
+  }
+
+  static final RegExp _npmMirrorVersionPattern = RegExp(
+    r'^v(\d+)\.(\d+)(?:\.(\d+))?/?$',
+  );
+  static final RegExp _sha256LinePattern = RegExp(
+    r'^([0-9a-fA-F]{64})\s+\*?(.+)$',
+  );
+
+  @visibleForTesting
+  static Uri? resolveLatestNpmMirrorVersionDir(String indexJson, Uri baseUri) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(indexJson);
+    } on FormatException {
+      return null;
+    }
+    if (decoded is! List) return null;
+
+    (int, int, int)? bestVersion;
+    Uri? bestUri;
+    for (final entry in decoded) {
+      if (entry is! Map) continue;
+      final rawName = entry['name'];
+      if (rawName is! String) continue;
+      final match = _npmMirrorVersionPattern.firstMatch(rawName.trim());
+      if (match == null) continue;
+      final major = int.parse(match.group(1)!);
+      final minor = int.parse(match.group(2)!);
+      final patch = match.group(3) != null ? int.parse(match.group(3)!) : 0;
+
+      final rawUrl = entry['url'];
+      final candidate = rawUrl is String && rawUrl.trim().isNotEmpty
+          ? Uri.tryParse(rawUrl.trim())
+          : baseUri.resolve(
+              rawName.trim().endsWith('/')
+                  ? rawName.trim()
+                  : '${rawName.trim()}/',
+            );
+      if (candidate == null) continue;
+      final normalized = candidate.path.endsWith('/')
+          ? candidate
+          : candidate.replace(path: '${candidate.path}/');
+      if (!isTrustedDownloadUri(normalized)) continue;
+
+      final version = (major, minor, patch);
+      if (bestVersion == null || _compareSemVer(version, bestVersion) > 0) {
+        bestVersion = version;
+        bestUri = normalized;
+      }
+    }
+    return bestUri;
+  }
+
+  static int _compareSemVer((int, int, int) a, (int, int, int) b) {
+    if (a.$1 != b.$1) return a.$1.compareTo(b.$1);
+    if (a.$2 != b.$2) return a.$2.compareTo(b.$2);
+    return a.$3.compareTo(b.$3);
+  }
+
+  @visibleForTesting
+  static ({String fileName, Uri downloadUrl, int? size, Uri sha256Url})?
+  resolveNpmMirrorWindowsAsset(String versionJson, Uri versionDirUri) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(versionJson);
+    } on FormatException {
+      return null;
+    }
+    if (decoded is! List) return null;
+
+    final lowerAssetSuffix = AppConstants.ffmpegWindowsNpmMirrorAssetSuffix
+        .toLowerCase();
+    final lowerShaSuffix = AppConstants.ffmpegWindowsNpmMirrorSha256Suffix
+        .toLowerCase();
+
+    String? assetFileName;
+    Uri? assetUri;
+    int? assetSize;
+    Uri? sha256Uri;
+
+    for (final entry in decoded) {
+      if (entry is! Map) continue;
+      final rawName = entry['name'];
+      if (rawName is! String) continue;
+      final name = rawName.trim();
+      final lowerName = name.toLowerCase();
+      final rawUrl = entry['url'];
+      final candidate = rawUrl is String && rawUrl.trim().isNotEmpty
+          ? Uri.tryParse(rawUrl.trim())
+          : versionDirUri.resolve(name);
+      if (candidate == null || !isTrustedDownloadUri(candidate)) continue;
+
+      if (lowerName.startsWith('ffmpeg-') &&
+          lowerName.endsWith(lowerAssetSuffix)) {
+        assetFileName = name;
+        assetUri = candidate;
+        final rawSize = entry['size'];
+        assetSize = rawSize is int && rawSize > 0 ? rawSize : null;
+      } else if (lowerName.endsWith(lowerShaSuffix)) {
+        sha256Uri = candidate;
+      }
+    }
+
+    if (assetFileName == null || assetUri == null || sha256Uri == null) {
+      return null;
+    }
+    return (
+      fileName: assetFileName,
+      downloadUrl: assetUri,
+      size: assetSize,
+      sha256Url: sha256Uri,
+    );
+  }
+
+  @visibleForTesting
+  static String? parseSha256ForFile(String raw, String fileName) {
+    final expectedBase = p.posix.basename(fileName).toLowerCase();
+    for (final rawLine in raw.split(RegExp(r'\r?\n'))) {
+      final line = rawLine.trim();
+      if (line.isEmpty) continue;
+      final match = _sha256LinePattern.firstMatch(line);
+      if (match == null) continue;
+      final digest = match.group(1)!.toLowerCase();
+      final listedPath = match.group(2)!.trim().replaceAll(r'\', '/');
+      if (p.posix.basename(listedPath).toLowerCase() == expectedBase) {
+        return digest;
       }
     }
     return null;
@@ -197,9 +331,14 @@ class FfmpegInstallerService {
 
   static bool _isSafeArchiveEntry(String entry) {
     if (entry.isEmpty || entry.endsWith('/')) return false;
-    if (entry.startsWith('/') || entry.contains(r'\')) return false;
+    if (entry.startsWith('-') ||
+        entry.startsWith('/') ||
+        entry.contains(r'\')) {
+      return false;
+    }
     if (entry.contains(':') || entry.contains('\u0000')) return false;
     if (entry.contains('\r') || entry.contains('\n')) return false;
+    if (RegExp(r'[*?\[\]]').hasMatch(entry)) return false;
     for (final segment in entry.split('/')) {
       if (segment.isEmpty || segment == '.' || segment == '..') return false;
     }
@@ -278,6 +417,7 @@ class FfmpegInstallerService {
 
   Future<FfmpegBinaryPaths> installWindowsBuild({
     CancelToken? cancelToken,
+    bool preferChinaMirror = false,
     void Function(FfmpegInstallStage stage)? onStage,
     void Function(int receivedBytes, int totalBytes)? onProgress,
   }) async {
@@ -324,10 +464,12 @@ class FfmpegInstallerService {
     Directory? workDir;
     try {
       workDir = await targetDir.createTemp('.bragimint_ffmpeg_install_');
-      final zipPath = p.join(workDir.path, 'ffmpeg.zip');
 
-      await _downloadVerifiedArchive(
-        zipPath: zipPath,
+      final tarExe = _resolveTarExecutable(env);
+      final extracted = await _downloadAndExtractBinaries(
+        workDirPath: workDir.path,
+        tarExe: tarExe,
+        preferChinaMirror: preferChinaMirror,
         cancelToken: cancelToken,
         onStage: onStage,
         onProgress: onProgress,
@@ -337,75 +479,24 @@ class FfmpegInstallerService {
         throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
       }
 
-      onStage?.call(FfmpegInstallStage.extracting);
-      final tarExe = _resolveTarExecutable(env);
-      final listResult = await _runTar(tarExe, ['-tf', zipPath]);
-      if (listResult.exitCode != 0) {
-        throw const FfmpegInstallException(
-          FfmpegInstallErrorKind.extractFailed,
-          'Unable to list archive contents',
-        );
-      }
-      final listing = const Utf8Decoder(
-        allowMalformed: true,
-      ).convert(listResult.stdoutBytes);
-      final matched = findArchiveBinaryEntries(
-        listing.split(RegExp(r'\r?\n')),
-        isWindows: true,
-      );
-      if (matched == null) {
-        throw const FfmpegInstallException(
-          FfmpegInstallErrorKind.extractFailed,
-          'Archive does not contain both ffmpeg and ffprobe',
-        );
-      }
-
-      final extractDir = Directory(p.join(workDir.path, 'extracted'));
-      await extractDir.create(recursive: true);
-
-      final extractResult = await _runTar(tarExe, [
-        '-xf',
-        zipPath,
-        '-C',
-        extractDir.path,
-        matched.ffmpegEntry,
-        matched.ffprobeEntry,
-      ]);
-      if (extractResult.exitCode != 0) {
-        throw const FfmpegInstallException(
-          FfmpegInstallErrorKind.extractFailed,
-          'Archive extraction failed',
-        );
-      }
-
-      final stagedFfmpeg = _resolveSafeExtractedFile(
-        extractDir.path,
-        matched.ffmpegEntry,
-      );
-      final stagedFfprobe = _resolveSafeExtractedFile(
-        extractDir.path,
-        matched.ffprobeEntry,
-      );
-
-      if (cancelToken?.isCancelled == true) {
-        throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
-      }
-
       onStage?.call(FfmpegInstallStage.validating);
       final probes = await Future.wait<FfmpegToolProbe>([
         _binaryService.probeBinary(
-          stagedFfmpeg,
+          extracted.stagedFfmpeg,
           expectedTool: AppConstants.ffmpegBaseName,
           bypassCache: true,
           startProcess: _startProcess,
         ),
         _binaryService.probeBinary(
-          stagedFfprobe,
+          extracted.stagedFfprobe,
           expectedTool: AppConstants.ffprobeBaseName,
           bypassCache: true,
           startProcess: _startProcess,
         ),
       ]);
+      if (cancelToken?.isCancelled == true) {
+        throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
+      }
       if (!probes[0].isValid || !probes[1].isValid) {
         throw const FfmpegInstallException(
           FfmpegInstallErrorKind.validationFailed,
@@ -434,8 +525,14 @@ class FfmpegInstallerService {
         );
       }
 
-      await FileService.replaceFileAtomically(stagedFfmpeg, targetFfmpeg);
-      await FileService.replaceFileAtomically(stagedFfprobe, targetFfprobe);
+      await FileService.replaceFileAtomically(
+        extracted.stagedFfmpeg,
+        targetFfmpeg,
+      );
+      await FileService.replaceFileAtomically(
+        extracted.stagedFfprobe,
+        targetFfprobe,
+      );
 
       return FfmpegBinaryPaths(
         ffmpegPath: targetFfmpeg,
@@ -470,100 +567,178 @@ class FfmpegInstallerService {
     }
   }
 
-  Future<void> _downloadVerifiedArchive({
-    required String zipPath,
+  Future<({String stagedFfmpeg, String stagedFfprobe})>
+  _downloadAndExtractBinaries({
+    required String workDirPath,
+    required String tarExe,
+    required bool preferChinaMirror,
     CancelToken? cancelToken,
     void Function(FfmpegInstallStage stage)? onStage,
     void Function(int receivedBytes, int totalBytes)? onProgress,
   }) async {
     final preferDirectGyanOnly =
         (_downloadUriOverride != null || _checksumUriOverride != null) &&
-        _githubReleaseApiUriOverride == null;
+        _githubReleaseApiUriOverride == null &&
+        _npmMirrorIndexUriOverride == null;
+
+    Future<String> npmMirror(bool retryInitial) => _downloadFromNpmMirror(
+      archivePath: p.join(workDirPath, 'ffmpeg.tar.xz'),
+      cancelToken: cancelToken,
+      onStage: onStage,
+      onProgress: onProgress,
+      retryInitialConnection: retryInitial,
+    );
+    Future<String> github(bool retryInitial) => _downloadFromGitHubRelease(
+      archivePath: p.join(workDirPath, 'ffmpeg.zip'),
+      cancelToken: cancelToken,
+      onStage: onStage,
+      onProgress: onProgress,
+      retryInitialConnection: retryInitial,
+    );
+    Future<String> gyan(bool retryInitial) => _downloadFromGyan(
+      archivePath: p.join(workDirPath, 'ffmpeg.zip'),
+      cancelToken: cancelToken,
+      onStage: onStage,
+      onProgress: onProgress,
+      retryInitialConnection: retryInitial,
+    );
+
+    final List<Future<String> Function(bool retryInitial)> sources;
     if (preferDirectGyanOnly) {
       final allowFallback = _enableFallbackOverride ?? false;
-      FfmpegInstallException? primaryError;
-      try {
-        await _downloadFromGyan(
-          zipPath: zipPath,
-          cancelToken: cancelToken,
-          onStage: onStage,
-          onProgress: onProgress,
-          retryInitialConnection: !allowFallback,
-        );
-        return;
-      } on FfmpegInstallException catch (e) {
-        primaryError = e;
-        if (!allowFallback || !_shouldFallback(e.kind)) rethrow;
+      sources = allowFallback ? [gyan, github] : [gyan];
+    } else {
+      final supportsXz = await _tarSupportsXz(tarExe, cancelToken: cancelToken);
+      final allowFallback = _enableFallbackOverride ?? true;
+      final ordered = preferChinaMirror
+          ? [if (supportsXz) npmMirror, github, gyan]
+          : [github, gyan, if (supportsXz) npmMirror];
+      sources = allowFallback ? ordered : [ordered.first];
+    }
+
+    FfmpegInstallException? checksumMismatchError;
+    for (var i = 0; i < sources.length; i++) {
+      if (cancelToken?.isCancelled == true) {
+        throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
       }
-      await _runFallback(
-        primaryError: primaryError,
-        cancelToken: cancelToken,
-        action: () => _downloadFromGitHubRelease(
-          zipPath: zipPath,
+      final isLast = i == sources.length - 1;
+      try {
+        final archivePath = await sources[i](isLast);
+        if (cancelToken?.isCancelled == true) {
+          throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
+        }
+        return await _extractArchiveBinaries(
+          tarExe: tarExe,
+          archivePath: archivePath,
+          extractDirPath: p.join(workDirPath, 'extracted_$i'),
           cancelToken: cancelToken,
           onStage: onStage,
-          onProgress: onProgress,
-          retryInitialConnection: true,
-        ),
+        );
+      } on FfmpegInstallException catch (e) {
+        if (e.kind == FfmpegInstallErrorKind.cancelled ||
+            e.kind == FfmpegInstallErrorKind.fileSystem) {
+          rethrow;
+        }
+        if (e.kind == FfmpegInstallErrorKind.checksumMismatch) {
+          checksumMismatchError ??= e;
+        }
+        if (isLast || !_shouldFallback(e.kind)) {
+          throw checksumMismatchError ?? e;
+        }
+      }
+    }
+    throw checksumMismatchError ??
+        const FfmpegInstallException(FfmpegInstallErrorKind.network);
+  }
+
+  Future<({String stagedFfmpeg, String stagedFfprobe})>
+  _extractArchiveBinaries({
+    required String tarExe,
+    required String archivePath,
+    required String extractDirPath,
+    CancelToken? cancelToken,
+    void Function(FfmpegInstallStage stage)? onStage,
+  }) async {
+    onStage?.call(FfmpegInstallStage.extracting);
+    final listResult = await _runTar(tarExe, [
+      '-tf',
+      archivePath,
+    ], cancelToken: cancelToken);
+    if (listResult.exitCode != 0) {
+      throw const FfmpegInstallException(
+        FfmpegInstallErrorKind.extractFailed,
+        'Unable to list archive contents',
       );
-      return;
+    }
+    final listing = const Utf8Decoder(
+      allowMalformed: true,
+    ).convert(listResult.stdoutBytes);
+    final matched = findArchiveBinaryEntries(
+      listing.split(RegExp(r'\r?\n')),
+      isWindows: true,
+    );
+    if (matched == null) {
+      throw const FfmpegInstallException(
+        FfmpegInstallErrorKind.extractFailed,
+        'Archive does not contain both ffmpeg and ffprobe',
+      );
     }
 
-    final allowFallback = _enableFallbackOverride ?? true;
-    FfmpegInstallException? primaryError;
-    try {
-      await _downloadFromGitHubRelease(
-        zipPath: zipPath,
-        cancelToken: cancelToken,
-        onStage: onStage,
-        onProgress: onProgress,
-        retryInitialConnection: !allowFallback,
+    final extractDir = Directory(extractDirPath);
+    await extractDir.create(recursive: true);
+
+    final extractResult = await _runTar(tarExe, [
+      '-xf',
+      archivePath,
+      '-C',
+      extractDir.path,
+      '--',
+      matched.ffmpegEntry,
+      matched.ffprobeEntry,
+    ], cancelToken: cancelToken);
+    if (extractResult.exitCode != 0) {
+      throw const FfmpegInstallException(
+        FfmpegInstallErrorKind.extractFailed,
+        'Archive extraction failed',
       );
-      return;
-    } on FfmpegInstallException catch (e) {
-      primaryError = e;
-      if (!allowFallback || !_shouldFallback(e.kind)) rethrow;
     }
 
-    await _runFallback(
-      primaryError: primaryError,
-      cancelToken: cancelToken,
-      action: () => _downloadFromGyan(
-        zipPath: zipPath,
-        cancelToken: cancelToken,
-        onStage: onStage,
-        onProgress: onProgress,
-        retryInitialConnection: true,
+    return (
+      stagedFfmpeg: _resolveSafeExtractedFile(
+        extractDir.path,
+        matched.ffmpegEntry,
+      ),
+      stagedFfprobe: _resolveSafeExtractedFile(
+        extractDir.path,
+        matched.ffprobeEntry,
       ),
     );
   }
 
-  Future<void> _runFallback({
-    required FfmpegInstallException primaryError,
-    required CancelToken? cancelToken,
-    required Future<void> Function() action,
-  }) async {
-    if (cancelToken?.isCancelled == true) {
-      throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
-    }
+  Future<bool> _tarSupportsXz(String tarExe, {CancelToken? cancelToken}) async {
+    final cached = _tarXzSupportCache[tarExe];
+    if (cached != null) return cached;
     try {
-      await action();
-    } on FfmpegInstallException catch (fallbackError) {
-      if (fallbackError.kind == FfmpegInstallErrorKind.cancelled ||
-          fallbackError.kind == FfmpegInstallErrorKind.fileSystem) {
-        rethrow;
+      final result = await _runTar(
+        tarExe,
+        const ['--version'],
+        timeout: AppConstants.ffmpegValidationTimeout,
+        cancelToken: cancelToken,
+      );
+      if (result.exitCode != 0) {
+        return _tarXzSupportCache[tarExe] = false;
       }
-      if (primaryError.kind == FfmpegInstallErrorKind.checksumMismatch) {
-        throw primaryError;
-      }
-      if (fallbackError.kind == FfmpegInstallErrorKind.checksumMismatch) {
-        rethrow;
-      }
-      if (primaryError.kind == FfmpegInstallErrorKind.rateLimited ||
-          primaryError.kind == FfmpegInstallErrorKind.checksumMissing) {
-        rethrow;
-      }
-      rethrow;
+      final stdout = const Utf8Decoder(
+        allowMalformed: true,
+      ).convert(result.stdoutBytes);
+      return _tarXzSupportCache[tarExe] = stdout.toLowerCase().contains(
+        'liblzma',
+      );
+    } on FfmpegInstallException catch (e) {
+      if (e.kind == FfmpegInstallErrorKind.cancelled) rethrow;
+      return _tarXzSupportCache[tarExe] = false;
+    } on Object {
+      return _tarXzSupportCache[tarExe] = false;
     }
   }
 
@@ -571,31 +746,26 @@ class FfmpegInstallerService {
     FfmpegInstallErrorKind.network ||
     FfmpegInstallErrorKind.timeout ||
     FfmpegInstallErrorKind.rateLimited ||
+    FfmpegInstallErrorKind.tooLarge ||
+    FfmpegInstallErrorKind.unsafeUrl ||
+    FfmpegInstallErrorKind.tooManyRedirects ||
     FfmpegInstallErrorKind.checksumMissing ||
-    FfmpegInstallErrorKind.checksumMismatch => true,
+    FfmpegInstallErrorKind.checksumMismatch ||
+    FfmpegInstallErrorKind.extractFailed => true,
     _ => false,
   };
 
-  Future<void> _downloadFromGyan({
-    required String zipPath,
+  Future<String> _fetchBoundedText(
+    Uri uri, {
+    required int maxBytes,
+    required Duration timeout,
     CancelToken? cancelToken,
-    void Function(FfmpegInstallStage stage)? onStage,
-    void Function(int receivedBytes, int totalBytes)? onProgress,
-    required bool retryInitialConnection,
   }) async {
-    onStage?.call(FfmpegInstallStage.fetchingChecksum);
-    onProgress?.call(0, 0);
-    final checksumUri =
-        _checksumUriOverride ?? Uri.parse(AppConstants.ffmpegWindowsSha256Url);
-    final downloadUri =
-        _downloadUriOverride ??
-        Uri.parse(AppConstants.ffmpegWindowsDownloadUrl);
-
-    final checksumResult = await HttpSourceSupport.fetchBoundedHttps(
+    final result = await HttpSourceSupport.fetchBoundedHttps(
       _client,
-      checksumUri,
-      maxBytes: AppConstants.ffmpegChecksumMaxBytes,
-      timeout: AppConstants.ffmpegChecksumTimeout,
+      uri,
+      maxBytes: maxBytes,
+      timeout: timeout,
       clock: _clock,
       maxRedirects: AppConstants.httpMaxRedirects,
       headers: const {'User-Agent': AppConstants.appUserAgent},
@@ -606,8 +776,7 @@ class FfmpegInstallerService {
       cancelFuture: cancelToken?.cancelled,
     );
 
-    final String expectedSha256;
-    switch (checksumResult) {
+    switch (result) {
       case BoundedFetchHttpError(
         :final statusCode,
         :final retryAfterHeader,
@@ -625,15 +794,126 @@ class FfmpegInstallerService {
           HttpDownloadSupport.rejectedFailureToException(reason),
         );
       case BoundedFetchSuccess(:final bytes):
-        final parsed = HttpDownloadSupport.parseSha256Text(
-          utf8.decode(bytes, allowMalformed: true),
-        );
-        if (parsed == null) {
-          throw const FfmpegInstallException(
-            FfmpegInstallErrorKind.checksumMissing,
-          );
-        }
-        expectedSha256 = parsed;
+        return utf8.decode(bytes, allowMalformed: true);
+    }
+  }
+
+  Future<String> _downloadFromNpmMirror({
+    required String archivePath,
+    CancelToken? cancelToken,
+    void Function(FfmpegInstallStage stage)? onStage,
+    void Function(int receivedBytes, int totalBytes)? onProgress,
+    required bool retryInitialConnection,
+  }) async {
+    onStage?.call(FfmpegInstallStage.fetchingChecksum);
+    onProgress?.call(0, 0);
+    final indexUri =
+        _npmMirrorIndexUriOverride ??
+        Uri.parse(AppConstants.ffmpegWindowsNpmMirrorIndexUrl);
+
+    final indexText = await _fetchBoundedText(
+      indexUri,
+      maxBytes: AppConstants.ffmpegReleaseApiMaxBytes,
+      timeout: AppConstants.ffmpegReleaseApiTimeout,
+      cancelToken: cancelToken,
+    );
+    final versionDirUri = resolveLatestNpmMirrorVersionDir(indexText, indexUri);
+    if (versionDirUri == null) {
+      throw const FfmpegInstallException(
+        FfmpegInstallErrorKind.checksumMissing,
+      );
+    }
+
+    final versionText = await _fetchBoundedText(
+      versionDirUri,
+      maxBytes: AppConstants.ffmpegReleaseApiMaxBytes,
+      timeout: AppConstants.ffmpegReleaseApiTimeout,
+      cancelToken: cancelToken,
+    );
+    final asset = resolveNpmMirrorWindowsAsset(versionText, versionDirUri);
+    if (asset == null) {
+      throw const FfmpegInstallException(
+        FfmpegInstallErrorKind.checksumMissing,
+      );
+    }
+
+    final sha256Text = await _fetchBoundedText(
+      asset.sha256Url,
+      maxBytes: AppConstants.ffmpegChecksumMaxBytes,
+      timeout: AppConstants.ffmpegChecksumTimeout,
+      cancelToken: cancelToken,
+    );
+    final expectedSha256 = parseSha256ForFile(sha256Text, asset.fileName);
+    if (expectedSha256 == null) {
+      throw const FfmpegInstallException(
+        FfmpegInstallErrorKind.checksumMissing,
+      );
+    }
+
+    if (cancelToken?.isCancelled == true) {
+      throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
+    }
+
+    onStage?.call(FfmpegInstallStage.downloading);
+    try {
+      await HttpDownloadSupport.downloadToFile(
+        client: _client,
+        uri: asset.downloadUrl,
+        targetPath: archivePath,
+        maxBytes: AppConstants.ffmpegDownloadMaxBytes,
+        timeout: AppConstants.ffmpegDownloadTimeout,
+        isTrustedUri: isTrustedDownloadUri,
+        headers: const {'User-Agent': AppConstants.appUserAgent},
+        maxRedirects: AppConstants.httpMaxRedirects,
+        expectedSize: asset.size ?? 0,
+        expectedSha256: expectedSha256,
+        connectTimeout:
+            _downloadConnectTimeoutOverride ??
+            AppConstants.httpDownloadConnectTimeout,
+        idleTimeout:
+            _downloadIdleTimeoutOverride ??
+            AppConstants.httpDownloadIdleTimeout,
+        maxRetries:
+            _downloadMaxRetriesOverride ?? AppConstants.httpDownloadMaxRetries,
+        retryInitialConnection: retryInitialConnection,
+        clock: _clock,
+        cancelToken: cancelToken,
+        onProgress: onProgress,
+        onVerifying: () => onStage?.call(FfmpegInstallStage.verifyingChecksum),
+        delay: _retryDelayOverride,
+      );
+    } on DownloadException catch (e) {
+      throw _downloadErrorToInstallException(e);
+    }
+    return archivePath;
+  }
+
+  Future<String> _downloadFromGyan({
+    required String archivePath,
+    CancelToken? cancelToken,
+    void Function(FfmpegInstallStage stage)? onStage,
+    void Function(int receivedBytes, int totalBytes)? onProgress,
+    required bool retryInitialConnection,
+  }) async {
+    onStage?.call(FfmpegInstallStage.fetchingChecksum);
+    onProgress?.call(0, 0);
+    final checksumUri =
+        _checksumUriOverride ?? Uri.parse(AppConstants.ffmpegWindowsSha256Url);
+    final downloadUri =
+        _downloadUriOverride ??
+        Uri.parse(AppConstants.ffmpegWindowsDownloadUrl);
+
+    final checksumText = await _fetchBoundedText(
+      checksumUri,
+      maxBytes: AppConstants.ffmpegChecksumMaxBytes,
+      timeout: AppConstants.ffmpegChecksumTimeout,
+      cancelToken: cancelToken,
+    );
+    final expectedSha256 = HttpDownloadSupport.parseSha256Text(checksumText);
+    if (expectedSha256 == null) {
+      throw const FfmpegInstallException(
+        FfmpegInstallErrorKind.checksumMissing,
+      );
     }
 
     if (cancelToken?.isCancelled == true) {
@@ -645,7 +925,7 @@ class FfmpegInstallerService {
       await HttpDownloadSupport.downloadToFile(
         client: _client,
         uri: downloadUri,
-        targetPath: zipPath,
+        targetPath: archivePath,
         maxBytes: AppConstants.ffmpegDownloadMaxBytes,
         timeout: AppConstants.ffmpegDownloadTimeout,
         isTrustedUri: isTrustedDownloadUri,
@@ -670,10 +950,11 @@ class FfmpegInstallerService {
     } on DownloadException catch (e) {
       throw _downloadErrorToInstallException(e);
     }
+    return archivePath;
   }
 
-  Future<void> _downloadFromGitHubRelease({
-    required String zipPath,
+  Future<String> _downloadFromGitHubRelease({
+    required String archivePath,
     CancelToken? cancelToken,
     void Function(FfmpegInstallStage stage)? onStage,
     void Function(int receivedBytes, int totalBytes)? onProgress,
@@ -725,7 +1006,7 @@ class FfmpegInstallerService {
       await HttpDownloadSupport.downloadToFile(
         client: _client,
         uri: asset.downloadUrl,
-        targetPath: zipPath,
+        targetPath: archivePath,
         maxBytes: AppConstants.ffmpegDownloadMaxBytes,
         timeout: AppConstants.ffmpegDownloadTimeout,
         isTrustedUri: isTrustedDownloadUri,
@@ -751,18 +1032,33 @@ class FfmpegInstallerService {
     } on DownloadException catch (e) {
       throw _downloadErrorToInstallException(e);
     }
+    return archivePath;
   }
 
-  Future<TimedProcessResult> _runTar(String tarExe, List<String> args) =>
-      runProcessWithTimeout(
+  Future<TimedProcessResult> _runTar(
+    String tarExe,
+    List<String> args, {
+    Duration timeout = AppConstants.ffmpegExtractTimeout,
+    CancelToken? cancelToken,
+  }) async {
+    if (cancelToken?.isCancelled == true) {
+      throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
+    }
+    try {
+      return await runProcessWithTimeout(
         tarExe,
         args,
-        timeout: AppConstants.ffmpegExtractTimeout,
+        timeout: timeout,
         killGracePeriod: AppConstants.processKillGracePeriod,
         captureStdout: true,
         captureStderr: false,
+        cancelFuture: cancelToken?.cancelled,
         startProcess: _startProcess,
       );
+    } on ProcessCancelledException {
+      throw const FfmpegInstallException(FfmpegInstallErrorKind.cancelled);
+    }
+  }
 
   static String _resolveSafeExtractedFile(String extractRoot, String entry) {
     final segments = entry.split('/');

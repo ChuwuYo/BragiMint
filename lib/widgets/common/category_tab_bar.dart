@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -17,10 +19,6 @@ class CategoryTabItem<T> {
   });
 }
 
-/// 适用于桌面端的单行水平分类标签栏。
-///
-/// 当选项数量超出容器宽度时，自动提供左右滚动按钮、边缘渐隐提示、
-/// 鼠标滚轮横向滚动以及选中项自动滚入视野，避免鼠标拖拽滚动的生硬体验。
 class CategoryTabBar<T> extends StatefulWidget {
   final List<CategoryTabItem<T>> items;
   final T selectedValue;
@@ -43,11 +41,18 @@ class CategoryTabBar<T> extends StatefulWidget {
 
 class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
   static const double _scrollEpsilon = 0.5;
+  static const ValueKey<String> _leftArrowKey = ValueKey('scroll-left');
+  static const ValueKey<String> _rightArrowKey = ValueKey('scroll-right');
+  static const ValueKey<String> _leftEmptyKey = ValueKey('scroll-left-empty');
+  static const ValueKey<String> _rightEmptyKey = ValueKey('scroll-right-empty');
 
   final ScrollController _scrollController = ScrollController();
   final Map<T, GlobalKey> _itemKeys = {};
   bool _canScrollLeft = false;
   bool _canScrollRight = false;
+  bool _postFrameUpdateScheduled = false;
+  bool _pendingRevealSelected = false;
+  double? _pendingScrollTarget;
 
   @override
   void initState() {
@@ -75,10 +80,18 @@ class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
   }
 
   void _schedulePostFrameUpdate({bool revealSelected = false}) {
+    if (revealSelected) {
+      _pendingRevealSelected = true;
+    }
+    if (_postFrameUpdateScheduled) return;
+    _postFrameUpdateScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _postFrameUpdateScheduled = false;
+      final shouldReveal = _pendingRevealSelected;
+      _pendingRevealSelected = false;
       if (!mounted) return;
       _updateScrollState();
-      if (revealSelected) {
+      if (shouldReveal) {
         _revealSelectedItem();
       }
     });
@@ -88,6 +101,7 @@ class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
     final itemContext = _itemKeys[widget.selectedValue]?.currentContext;
     if (itemContext == null || !mounted) return;
 
+    _pendingScrollTarget = null;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     Scrollable.ensureVisible(
       itemContext,
@@ -102,6 +116,7 @@ class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
   void _updateScrollState() {
     if (!_scrollController.hasClients || !mounted) return;
     final position = _scrollController.position;
+    if (!position.hasContentDimensions) return;
     final canScrollLeft =
         position.pixels > position.minScrollExtent + _scrollEpsilon;
     final canScrollRight =
@@ -116,9 +131,10 @@ class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
   }
 
   void _handlePointerSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent ||
-        !_scrollController.hasClients ||
-        _scrollController.position.maxScrollExtent <= _scrollEpsilon) {
+    if (event is! PointerScrollEvent || !_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (!position.hasContentDimensions ||
+        position.maxScrollExtent <= _scrollEpsilon) {
       return;
     }
     GestureBinding.instance.pointerSignalResolver.register(event, (
@@ -128,15 +144,17 @@ class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
           !_scrollController.hasClients) {
         return;
       }
+      final currentPosition = _scrollController.position;
+      if (!currentPosition.hasContentDimensions) return;
       final delta = resolvedEvent.scrollDelta.dx != 0
           ? resolvedEvent.scrollDelta.dx
           : resolvedEvent.scrollDelta.dy;
-      final position = _scrollController.position;
-      final target = (position.pixels + delta).clamp(
-        position.minScrollExtent,
-        position.maxScrollExtent,
+      final target = (currentPosition.pixels + delta).clamp(
+        currentPosition.minScrollExtent,
+        currentPosition.maxScrollExtent,
       );
-      if ((target - position.pixels).abs() > _scrollEpsilon) {
+      if ((target - currentPosition.pixels).abs() > _scrollEpsilon) {
+        _pendingScrollTarget = null;
         _scrollController.jumpTo(target);
       }
     });
@@ -145,62 +163,236 @@ class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
   void _scrollBy(double offset) {
     if (!_scrollController.hasClients || !mounted) return;
     final position = _scrollController.position;
-    final target = (position.pixels + offset).clamp(
+    if (!position.hasContentDimensions) return;
+
+    final base = _pendingScrollTarget ?? position.pixels;
+    var target = (base + offset).clamp(
       position.minScrollExtent,
       position.maxScrollExtent,
     );
-    if ((target - position.pixels).abs() <= _scrollEpsilon) return;
+
+    const snapThreshold =
+        AppConstants.categoryTabScrollButtonSize +
+        AppConstants.categoryTabEdgeFadeWidth;
+    if (offset > 0 && position.maxScrollExtent - target < snapThreshold) {
+      target = position.maxScrollExtent;
+    } else if (offset < 0 &&
+        target - position.minScrollExtent < snapThreshold) {
+      target = position.minScrollExtent;
+    }
+
+    if ((target - position.pixels).abs() <= _scrollEpsilon) {
+      _pendingScrollTarget = null;
+      return;
+    }
+
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     if (disableAnimations) {
+      _pendingScrollTarget = null;
       _scrollController.jumpTo(target);
       return;
     }
-    _scrollController.animateTo(
-      target,
-      duration: AppConstants.settingsTabTransitionDuration,
-      curve: Curves.easeOutCubic,
-    );
+
+    _pendingScrollTarget = target;
+    final requestedTarget = target;
+    _scrollController
+        .animateTo(
+          requestedTarget,
+          duration: AppConstants.settingsTabTransitionDuration,
+          curve: Curves.easeOutCubic,
+        )
+        .whenComplete(() {
+          if (_pendingScrollTarget == requestedTarget) {
+            _pendingScrollTarget = null;
+          }
+        });
   }
 
   Widget _buildScrollButton({
+    required Key key,
     required IconData icon,
     required String? tooltip,
     required VoidCallback onPressed,
   }) {
     return IconButton(
+      key: key,
       icon: Icon(icon, size: AppConstants.iconSizeNotice),
       tooltip: tooltip,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(
+        width: AppConstants.categoryTabScrollButtonSize,
+        height: AppConstants.categoryTabScrollButtonSize,
+      ),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
       visualDensity: VisualDensity.compact,
       onPressed: onPressed,
+    );
+  }
+
+  Widget _buildOverlayArrow({
+    required bool visible,
+    required ValueKey<String> activeKey,
+    required ValueKey<String> emptyKey,
+    required IconData icon,
+    required String? tooltip,
+    required VoidCallback onPressed,
+    required bool disableAnimations,
+  }) {
+    final targetKey = visible ? activeKey : emptyKey;
+    return Center(
+      child: AnimatedSwitcher(
+        duration: disableAnimations
+            ? Duration.zero
+            : AppConstants.fastAnimationDuration,
+        transitionBuilder: (child, animation) => IgnorePointer(
+          ignoring: child.key != targetKey,
+          child: FadeTransition(opacity: animation, child: child),
+        ),
+        child: visible
+            ? _buildScrollButton(
+                key: activeKey,
+                icon: icon,
+                tooltip: tooltip,
+                onPressed: onPressed,
+              )
+            : SizedBox.shrink(key: emptyKey),
+      ),
     );
   }
 
   Widget _buildScrollView(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) {
-        _schedulePostFrameUpdate();
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (notification is ScrollMetricsNotification) {
+          _schedulePostFrameUpdate();
+        } else if (notification is ScrollStartNotification &&
+            notification.dragDetails != null) {
+          _pendingScrollTarget = null;
+        }
         return false;
       },
-      child: Listener(
-        onPointerSignal: _handlePointerSignal,
-        child: ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-          child: SingleChildScrollView(
-            controller: _scrollController,
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (var i = 0; i < widget.items.length; i++) ...[
-                  if (i > 0) const SizedBox(width: AppConstants.spacingSmall),
-                  _buildTabCard(widget.items[i], scheme),
-                ],
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(
+          context,
+        ).copyWith(scrollbars: false, overscroll: false),
+        child: SingleChildScrollView(
+          controller: _scrollController,
+          scrollDirection: Axis.horizontal,
+          physics: const ClampingScrollPhysics(),
+          child: Row(
+            children: [
+              for (var i = 0; i < widget.items.length; i++) ...[
+                if (i > 0) const SizedBox(width: AppConstants.spacingSmall),
+                _buildTabCard(widget.items[i], scheme),
               ],
-            ),
+            ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildEdgeFadedScrollView(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _scrollController,
+      child: _buildScrollView(context),
+      builder: (context, child) {
+        return ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (bounds) {
+            if (bounds.width <= 0 || !_scrollController.hasClients) {
+              return const LinearGradient(
+                colors: [Colors.white, Colors.white],
+              ).createShader(bounds);
+            }
+            final position = _scrollController.position;
+            if (!position.hasContentDimensions ||
+                position.maxScrollExtent <= _scrollEpsilon) {
+              return const LinearGradient(
+                colors: [Colors.white, Colors.white],
+              ).createShader(bounds);
+            }
+
+            final ramp = math.min(
+              AppConstants.categoryTabEdgeFadeWidth,
+              position.maxScrollExtent,
+            );
+            final leftProgress =
+                ((position.pixels - position.minScrollExtent) / ramp).clamp(
+                  0.0,
+                  1.0,
+                );
+            final rightProgress =
+                ((position.maxScrollExtent - position.pixels) / ramp).clamp(
+                  0.0,
+                  1.0,
+                );
+
+            if (leftProgress <= 0 && rightProgress <= 0) {
+              return const LinearGradient(
+                colors: [Colors.white, Colors.white],
+              ).createShader(bounds);
+            }
+
+            final leftSolid =
+                (AppConstants.categoryTabScrollButtonSize / bounds.width).clamp(
+                  0.0,
+                  0.25,
+                );
+            final leftFadeEnd =
+                ((AppConstants.categoryTabScrollButtonSize +
+                            AppConstants.categoryTabEdgeFadeWidth) /
+                        bounds.width)
+                    .clamp(leftSolid, 0.4);
+            final rightSolid =
+                (1.0 - AppConstants.categoryTabScrollButtonSize / bounds.width)
+                    .clamp(0.75, 1.0);
+            final rightFadeStart =
+                (1.0 -
+                        (AppConstants.categoryTabScrollButtonSize +
+                                AppConstants.categoryTabEdgeFadeWidth) /
+                            bounds.width)
+                    .clamp(0.6, rightSolid);
+
+            final leftEdgeColor = Color.lerp(
+              Colors.white,
+              Colors.transparent,
+              leftProgress,
+            )!;
+            final rightEdgeColor = Color.lerp(
+              Colors.white,
+              Colors.transparent,
+              rightProgress,
+            )!;
+
+            return LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [
+                leftEdgeColor,
+                leftEdgeColor,
+                Colors.white,
+                Colors.white,
+                rightEdgeColor,
+                rightEdgeColor,
+              ],
+              stops: [
+                0.0,
+                leftSolid,
+                leftFadeEnd,
+                rightFadeStart,
+                rightSolid,
+                1.0,
+              ],
+            ).createShader(bounds);
+          },
+          child: child,
+        );
+      },
     );
   }
 
@@ -234,62 +426,49 @@ class _CategoryTabBarState<T> extends State<CategoryTabBar<T>> {
     );
   }
 
-  Widget _applyEdgeFade(Widget child) {
-    if (!_canScrollLeft && !_canScrollRight) return child;
-
-    return ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: (bounds) {
-        if (bounds.width <= 0) {
-          return const LinearGradient(
-            colors: [Colors.white, Colors.white],
-          ).createShader(bounds);
-        }
-        final fadeStop = (AppConstants.categoryTabEdgeFadeWidth / bounds.width)
-            .clamp(0.0, 0.25);
-        return LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [
-            _canScrollLeft ? Colors.transparent : Colors.white,
-            Colors.white,
-            Colors.white,
-            _canScrollRight ? Colors.transparent : Colors.white,
-          ],
-          stops: [
-            0.0,
-            _canScrollLeft ? fadeStop : 0.0,
-            _canScrollRight ? 1.0 - fadeStop : 1.0,
-            1.0,
-          ],
-        ).createShader(bounds);
-      },
-      child: child,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        if (_canScrollLeft) ...[
-          _buildScrollButton(
-            icon: Icons.chevron_left,
-            tooltip: widget.scrollLeftTooltip,
-            onPressed: () => _scrollBy(-AppConstants.categoryTabScrollStep),
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+
+    return Listener(
+      onPointerSignal: _handlePointerSignal,
+      child: Stack(
+        alignment: AlignmentDirectional.centerStart,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: _buildEdgeFadedScrollView(context),
           ),
-          const SizedBox(width: AppConstants.spacingExtraSmall),
-        ],
-        Expanded(child: _applyEdgeFade(_buildScrollView(context))),
-        if (_canScrollRight) ...[
-          const SizedBox(width: AppConstants.spacingExtraSmall),
-          _buildScrollButton(
-            icon: Icons.chevron_right,
-            tooltip: widget.scrollRightTooltip,
-            onPressed: () => _scrollBy(AppConstants.categoryTabScrollStep),
+          PositionedDirectional(
+            start: 0,
+            top: 0,
+            bottom: 0,
+            child: _buildOverlayArrow(
+              visible: _canScrollLeft,
+              activeKey: _leftArrowKey,
+              emptyKey: _leftEmptyKey,
+              icon: Icons.chevron_left,
+              tooltip: widget.scrollLeftTooltip,
+              onPressed: () => _scrollBy(-AppConstants.categoryTabScrollStep),
+              disableAnimations: disableAnimations,
+            ),
+          ),
+          PositionedDirectional(
+            end: 0,
+            top: 0,
+            bottom: 0,
+            child: _buildOverlayArrow(
+              visible: _canScrollRight,
+              activeKey: _rightArrowKey,
+              emptyKey: _rightEmptyKey,
+              icon: Icons.chevron_right,
+              tooltip: widget.scrollRightTooltip,
+              onPressed: () => _scrollBy(AppConstants.categoryTabScrollStep),
+              disableAnimations: disableAnimations,
+            ),
           ),
         ],
-      ],
+      ),
     );
   }
 

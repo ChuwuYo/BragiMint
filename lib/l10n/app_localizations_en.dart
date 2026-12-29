@@ -542,11 +542,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ffmpegBinaryMissingHintWindows =>
-      'Install ffmpeg and ffprobe onto PATH, download them in FFmpeg settings, or place ffmpeg.exe and ffprobe.exe in the FFmpeg folder.';
+      'Install ffmpeg and ffprobe onto PATH, download the built-in copy in FFmpeg settings, or place ffmpeg.exe and ffprobe.exe in the app tools folder.';
 
   @override
   String get ffmpegBinaryMissingHintLinux =>
-      'Install FFmpeg via your package manager (for example: sudo apt install ffmpeg), or place ffmpeg and ffprobe in the FFmpeg folder.';
+      'Install FFmpeg via your package manager (for example: sudo apt install ffmpeg), or place ffmpeg and ffprobe in the app tools folder.';
 
   @override
   String get ffmpegCustomFfmpegInvalid =>
@@ -572,13 +572,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ffmpegToolchainHelp =>
-      'Shared across transcoding, spectrogram analysis, and cover conversion. Leave custom paths unset to detect automatically from the tools folder or system PATH.';
+      'Shared across transcoding, spectrogram analysis, and cover conversion. Switch between auto-detect (app tools folder first, then system PATH) or system PATH only; custom paths override the source mode and report an error if invalid.';
 
   @override
   String get ffmpegBinarySourceCustom => 'Custom';
 
   @override
-  String get ffmpegBinarySourceBundled => 'Tools folder';
+  String get ffmpegBinarySourceBundled => 'App tools folder';
 
   @override
   String get ffmpegBinarySourceSystemPath => 'System PATH';
@@ -637,13 +637,23 @@ class AppLocalizationsEn extends AppLocalizations {
       'Failed to open FFmpeg download page';
 
   @override
-  String get ffmpegOpenBinaryFolder => 'Open FFmpeg folder';
+  String get ffmpegOpenBinaryFolder => 'Open app tools folder';
 
   @override
-  String get ffmpegOpenBinaryFolderSuccess => 'FFmpeg folder opened';
+  String get ffmpegOpenBinaryFolderSuccess => 'App tools folder opened';
 
   @override
-  String get ffmpegOpenBinaryFolderFailed => 'Failed to open FFmpeg folder';
+  String get ffmpegOpenBinaryFolderFailed => 'Failed to open app tools folder';
+
+  @override
+  String get ffmpegOpenContainingFolder => 'Open containing folder';
+
+  @override
+  String get ffmpegOpenContainingFolderSuccess => 'Containing folder opened';
+
+  @override
+  String get ffmpegOpenContainingFolderFailed =>
+      'Failed to open containing folder';
 
   @override
   String get ffmpegRefreshBinary => 'Refresh check';
@@ -656,10 +666,28 @@ class AppLocalizationsEn extends AppLocalizations {
       'FFmpeg binaries are still missing';
 
   @override
-  String get ffmpegInstallButton => 'Download & install FFmpeg';
+  String get ffmpegInstallButton => 'Download & install built-in FFmpeg';
 
   @override
-  String get ffmpegReinstallButton => 'Reinstall / update FFmpeg';
+  String get ffmpegDownloadBundledButton => 'Download built-in FFmpeg';
+
+  @override
+  String get ffmpegReinstallButton => 'Reinstall / update built-in FFmpeg';
+
+  @override
+  String get ffmpegSourceModeAuto => 'Auto (built-in first)';
+
+  @override
+  String get ffmpegSourceModeSystemPath => 'System PATH';
+
+  @override
+  String get ffmpegRemoveBundledButton => 'Remove built-in FFmpeg';
+
+  @override
+  String get ffmpegRemoveBundledSuccess => 'Removed built-in FFmpeg';
+
+  @override
+  String get ffmpegRemoveBundledFailed => 'Failed to remove built-in FFmpeg';
 
   @override
   String get ffmpegInstallFetchingChecksum =>

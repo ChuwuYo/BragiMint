@@ -13,6 +13,7 @@ void main() {
         'locale': 123,
         'ffmpegPath': '   ',
         'ffprobePath': 123,
+        'ffmpegSourceMode': 'invalid',
         'fontFamily': AppConstants.defaultFontFamily,
         'themeHue': 'invalid',
         'themeMode': 'neon',
@@ -110,6 +111,7 @@ void main() {
         'transcodeOutputDirectory': 'E:/Music/Out',
         'ffmpegPath': '  C:/tools/ffmpeg.exe  ',
         'ffprobePath': '   ',
+        'ffmpegSourceMode': 'systemPath',
         'transcodeConcurrency': 99,
         'transcodeSortCriteria': 'format',
         'transcodeSortAscending': false,
@@ -136,6 +138,7 @@ void main() {
       expect(config.fontFamily, 'Segoe UI');
       expect(config.ffmpegPath, 'C:/tools/ffmpeg.exe');
       expect(config.ffprobePath, isNull);
+      expect(config.ffmpegSourceMode, FfmpegSourceMode.systemPath);
       expect(config.artistSeparator, ';');
       expect(config.shareFileList, isTrue);
       expect(config.metadataEnabledSources, [
@@ -166,6 +169,7 @@ void main() {
       final json = config.toJson();
       expect(json.containsKey('seedColor'), isFalse);
       expect(json['artistSeparator'], ';');
+      expect(json['ffmpegSourceMode'], 'systemPath');
       expect(json['metadataEnabledSources'], ['deezer', 'itunes']);
       expect(json['lyricTrackOrder'], [
         'original',
@@ -183,6 +187,10 @@ void main() {
         isNot(
           AppConfigs.fromJson({...json, 'ffmpegPath': 'D:/tools/ffmpeg.exe'}),
         ),
+      );
+      expect(
+        config,
+        isNot(AppConfigs.fromJson({...json, 'ffmpegSourceMode': 'auto'})),
       );
       expect(
         config,

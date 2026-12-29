@@ -547,6 +547,7 @@ class AppConstants {
   static const bool defaultEnableTranscodeDither = false;
   static const TranscodeOutputMode defaultTranscodeOutputMode =
       TranscodeOutputMode.keepOriginal;
+  static const FfmpegSourceMode defaultFfmpegSourceMode = FfmpegSourceMode.auto;
   static const int transcodeConcurrencyMin = 1;
   static const int transcodeConcurrencyMax = 5;
   static const int defaultTranscodeConcurrency = 2;
@@ -567,7 +568,7 @@ class AppConstants {
   static const Duration ffmpegValidationTimeout = Duration(seconds: 5);
   static const Duration ffmpegPathLookupTimeout = Duration(seconds: 5);
   static const Duration ffmpegChecksumTimeout = Duration(seconds: 10);
-  static const int ffmpegChecksumMaxBytes = 4096;
+  static const int ffmpegChecksumMaxBytes = 64 * 1024;
   static const Duration ffmpegDownloadTimeout = Duration(minutes: 10);
   static const int ffmpegDownloadMaxBytes = 256 * 1024 * 1024;
   static const Duration httpDownloadConnectTimeout = Duration(seconds: 8);
@@ -598,12 +599,18 @@ class AppConstants {
       'https://github.com/GyanD/codexffmpeg/releases/latest';
   static const String ffmpegWindowsEssentialsAssetSuffix =
       '-essentials_build.zip';
+  static const String ffmpegWindowsNpmMirrorIndexUrl =
+      'https://registry.npmmirror.com/-/binary/ffmpeg-builds/';
+  static const String ffmpegWindowsNpmMirrorAssetSuffix =
+      '-win32-x64-gpl.tar.xz';
+  static const String ffmpegWindowsNpmMirrorSha256Suffix = '.sha256.txt';
   static const Duration ffmpegReleaseApiTimeout = Duration(seconds: 8);
   static const int ffmpegReleaseApiMaxBytes = 2 * 1024 * 1024;
   static const List<String> trustedFfmpegDownloadHostSuffixes = [
     'gyan.dev',
     'github.com',
     'githubusercontent.com',
+    'npmmirror.com',
   ];
   static const String ffmpegOfficialDownloadUrl =
       'https://ffmpeg.org/download.html';
@@ -679,6 +686,7 @@ class AppConstants {
   /// 水平分类标签栏滚动常量
   static const double categoryTabScrollStep = 200.0;
   static const double categoryTabEdgeFadeWidth = 24.0;
+  static const double categoryTabScrollButtonSize = 32.0;
 
   /// 元数据并发读取数量上限
   static const int metadataConcurrency = 8;

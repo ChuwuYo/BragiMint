@@ -169,6 +169,9 @@ enum SpectrogramColorPalette { magma, fire, viridis, rainbow, intensity }
 /// Upper frequency bound preset for spectrogram display.
 enum SpectrogramFrequencyRange { full, upTo24k, upTo20k, upTo16k }
 
+/// Preferred source resolution mode when no custom FFmpeg path is configured.
+enum FfmpegSourceMode { auto, systemPath }
+
 /// Lifecycle state for downloading and installing FFmpeg binaries.
 enum FfmpegInstallState {
   idle,

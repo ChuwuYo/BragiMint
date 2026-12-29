@@ -1079,13 +1079,13 @@ abstract class AppLocalizations {
   /// No description provided for @ffmpegBinaryMissingHintWindows.
   ///
   /// In en, this message translates to:
-  /// **'Install ffmpeg and ffprobe onto PATH, download them in FFmpeg settings, or place ffmpeg.exe and ffprobe.exe in the FFmpeg folder.'**
+  /// **'Install ffmpeg and ffprobe onto PATH, download the built-in copy in FFmpeg settings, or place ffmpeg.exe and ffprobe.exe in the app tools folder.'**
   String get ffmpegBinaryMissingHintWindows;
 
   /// No description provided for @ffmpegBinaryMissingHintLinux.
   ///
   /// In en, this message translates to:
-  /// **'Install FFmpeg via your package manager (for example: sudo apt install ffmpeg), or place ffmpeg and ffprobe in the FFmpeg folder.'**
+  /// **'Install FFmpeg via your package manager (for example: sudo apt install ffmpeg), or place ffmpeg and ffprobe in the app tools folder.'**
   String get ffmpegBinaryMissingHintLinux;
 
   /// No description provided for @ffmpegCustomFfmpegInvalid.
@@ -1127,7 +1127,7 @@ abstract class AppLocalizations {
   /// No description provided for @ffmpegToolchainHelp.
   ///
   /// In en, this message translates to:
-  /// **'Shared across transcoding, spectrogram analysis, and cover conversion. Leave custom paths unset to detect automatically from the tools folder or system PATH.'**
+  /// **'Shared across transcoding, spectrogram analysis, and cover conversion. Switch between auto-detect (app tools folder first, then system PATH) or system PATH only; custom paths override the source mode and report an error if invalid.'**
   String get ffmpegToolchainHelp;
 
   /// No description provided for @ffmpegBinarySourceCustom.
@@ -1139,7 +1139,7 @@ abstract class AppLocalizations {
   /// No description provided for @ffmpegBinarySourceBundled.
   ///
   /// In en, this message translates to:
-  /// **'Tools folder'**
+  /// **'App tools folder'**
   String get ffmpegBinarySourceBundled;
 
   /// No description provided for @ffmpegBinarySourceSystemPath.
@@ -1241,20 +1241,38 @@ abstract class AppLocalizations {
   /// No description provided for @ffmpegOpenBinaryFolder.
   ///
   /// In en, this message translates to:
-  /// **'Open FFmpeg folder'**
+  /// **'Open app tools folder'**
   String get ffmpegOpenBinaryFolder;
 
   /// No description provided for @ffmpegOpenBinaryFolderSuccess.
   ///
   /// In en, this message translates to:
-  /// **'FFmpeg folder opened'**
+  /// **'App tools folder opened'**
   String get ffmpegOpenBinaryFolderSuccess;
 
   /// No description provided for @ffmpegOpenBinaryFolderFailed.
   ///
   /// In en, this message translates to:
-  /// **'Failed to open FFmpeg folder'**
+  /// **'Failed to open app tools folder'**
   String get ffmpegOpenBinaryFolderFailed;
+
+  /// No description provided for @ffmpegOpenContainingFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Open containing folder'**
+  String get ffmpegOpenContainingFolder;
+
+  /// No description provided for @ffmpegOpenContainingFolderSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Containing folder opened'**
+  String get ffmpegOpenContainingFolderSuccess;
+
+  /// No description provided for @ffmpegOpenContainingFolderFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to open containing folder'**
+  String get ffmpegOpenContainingFolderFailed;
 
   /// No description provided for @ffmpegRefreshBinary.
   ///
@@ -1277,14 +1295,50 @@ abstract class AppLocalizations {
   /// No description provided for @ffmpegInstallButton.
   ///
   /// In en, this message translates to:
-  /// **'Download & install FFmpeg'**
+  /// **'Download & install built-in FFmpeg'**
   String get ffmpegInstallButton;
+
+  /// No description provided for @ffmpegDownloadBundledButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Download built-in FFmpeg'**
+  String get ffmpegDownloadBundledButton;
 
   /// No description provided for @ffmpegReinstallButton.
   ///
   /// In en, this message translates to:
-  /// **'Reinstall / update FFmpeg'**
+  /// **'Reinstall / update built-in FFmpeg'**
   String get ffmpegReinstallButton;
+
+  /// No description provided for @ffmpegSourceModeAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto (built-in first)'**
+  String get ffmpegSourceModeAuto;
+
+  /// No description provided for @ffmpegSourceModeSystemPath.
+  ///
+  /// In en, this message translates to:
+  /// **'System PATH'**
+  String get ffmpegSourceModeSystemPath;
+
+  /// No description provided for @ffmpegRemoveBundledButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove built-in FFmpeg'**
+  String get ffmpegRemoveBundledButton;
+
+  /// No description provided for @ffmpegRemoveBundledSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed built-in FFmpeg'**
+  String get ffmpegRemoveBundledSuccess;
+
+  /// No description provided for @ffmpegRemoveBundledFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to remove built-in FFmpeg'**
+  String get ffmpegRemoveBundledFailed;
 
   /// No description provided for @ffmpegInstallFetchingChecksum.
   ///

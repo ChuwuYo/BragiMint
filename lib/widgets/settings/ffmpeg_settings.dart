@@ -9,7 +9,9 @@ import '../../services/error_message_mapper.dart';
 import '../../services/ffmpeg_binary_service.dart';
 import '../../services/ffmpeg_installer_service.dart';
 import '../common/bragimint_snack_bar.dart';
+import '../common/selectable_card.dart';
 import '../common/setting_item_header.dart';
+import '../common/status_callout.dart';
 
 class FfmpegSettings extends StatelessWidget {
   const FfmpegSettings({super.key});
@@ -30,6 +32,7 @@ class FfmpegSettings extends StatelessWidget {
     final linuxCommand = provider.linuxInstallCommand;
     final missingCapabilities =
         ffmpegStatus.capabilities?.missingCapabilities ?? const <String>[];
+    final hasFoundBoth = ffmpegStatus.isFound && ffprobeStatus.isFound;
 
     Future<void> showPickResult(CustomBinaryPickResult result) async {
       if (!context.mounted || result == CustomBinaryPickResult.cancelled) {
@@ -48,6 +51,7 @@ class FfmpegSettings extends StatelessWidget {
     }
 
     Future<void> handleRefresh() async {
+      readProvider.clearInstallFeedback();
       await readProvider.refreshBinaryStatus(force: true);
       if (!context.mounted) return;
       final message = ErrorMessageMapper.formatBinaryRefreshMessage(
@@ -76,6 +80,28 @@ class FfmpegSettings extends StatelessWidget {
         message: ok
             ? l10n.ffmpegOpenBinaryFolderSuccess
             : l10n.ffmpegOpenBinaryFolderFailed,
+      );
+    }
+
+    Future<void> handleOpenContainingFolder(String binaryPath) async {
+      final ok = await readProvider.openBinaryContainingFolder(binaryPath);
+      if (!context.mounted) return;
+      BragiMintSnackBar.showFloating(
+        context,
+        message: ok
+            ? l10n.ffmpegOpenContainingFolderSuccess
+            : l10n.ffmpegOpenContainingFolderFailed,
+      );
+    }
+
+    Future<void> handleRemoveBundled() async {
+      final ok = await readProvider.removeBundledBinaries();
+      if (!context.mounted) return;
+      BragiMintSnackBar.showFloating(
+        context,
+        message: ok
+            ? l10n.ffmpegRemoveBundledSuccess
+            : l10n.ffmpegRemoveBundledFailed,
       );
     }
 
@@ -155,6 +181,23 @@ class FfmpegSettings extends StatelessWidget {
                 fontWeight: FontWeight.w600,
               ),
             ),
+            if (status.isFound && effectivePath != null) ...[
+              const SizedBox(width: AppConstants.spacingExtraSmall),
+              IconButton(
+                tooltip: l10n.ffmpegOpenContainingFolder,
+                icon: const Icon(
+                  Icons.folder_open_outlined,
+                  size: AppConstants.iconSizeSmall,
+                ),
+                visualDensity: VisualDensity.compact,
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: controlsLocked
+                    ? null
+                    : () => handleOpenContainingFolder(effectivePath),
+              ),
+            ],
           ],
         ),
       );
@@ -185,7 +228,7 @@ class FfmpegSettings extends StatelessWidget {
         ),
         if (missingCapabilities.isNotEmpty) ...[
           const SizedBox(height: AppConstants.spacingSmall),
-          _InstallStatusCallout(
+          StatusCallout(
             icon: Icons.warning_amber_outlined,
             color: scheme.tertiary,
             text: l10n.ffmpegCapabilitiesMissing(
@@ -194,6 +237,17 @@ class FfmpegSettings extends StatelessWidget {
           ),
         ],
         const SizedBox(height: AppConstants.spacingMedium),
+        SelectableOptionChips<FfmpegSourceMode>(
+          values: FfmpegSourceMode.values,
+          selected: provider.hasCustomBinaryPath ? null : provider.sourceMode,
+          enabled: !controlsLocked,
+          labelBuilder: (mode) => switch (mode) {
+            FfmpegSourceMode.auto => l10n.ffmpegSourceModeAuto,
+            FfmpegSourceMode.systemPath => l10n.ffmpegSourceModeSystemPath,
+          },
+          onSelected: readProvider.setSourceMode,
+        ),
+        const SizedBox(height: AppConstants.spacingMedium),
         if (provider.supportsOneClickInstall) ...[
           _buildWindowsInstallSection(
             context,
@@ -201,7 +255,8 @@ class FfmpegSettings extends StatelessWidget {
             provider,
             readProvider,
             controlsLocked,
-            hasFoundBoth: ffmpegStatus.isFound && ffprobeStatus.isFound,
+            hasFoundBoth: hasFoundBoth,
+            hasMissingCapabilities: missingCapabilities.isNotEmpty,
           ),
           const SizedBox(height: AppConstants.spacingMedium),
         ] else if (linuxCommand != null) ...[
@@ -304,6 +359,12 @@ class FfmpegSettings extends StatelessWidget {
               icon: const Icon(Icons.folder_outlined),
               label: Text(l10n.ffmpegOpenBinaryFolder),
             ),
+            if (provider.hasBundledBinary)
+              TextButton.icon(
+                onPressed: controlsLocked ? null : handleRemoveBundled,
+                icon: const Icon(Icons.delete_outline),
+                label: Text(l10n.ffmpegRemoveBundledButton),
+              ),
             if (provider.hasCustomBinaryPath)
               TextButton.icon(
                 onPressed: controlsLocked
@@ -325,10 +386,25 @@ class FfmpegSettings extends StatelessWidget {
     FfmpegBinaryProvider readProvider,
     bool controlsLocked, {
     required bool hasFoundBoth,
+    required bool hasMissingCapabilities,
   }) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final preferChinaMirror =
+        Localizations.localeOf(context).languageCode.toLowerCase() == 'zh';
     final state = provider.installState;
+    final needsUrgentInstall = !hasFoundBoth || hasMissingCapabilities;
+    final installLabel = provider.hasBundledBinary
+        ? l10n.ffmpegReinstallButton
+        : !hasFoundBoth
+        ? l10n.ffmpegInstallButton
+        : l10n.ffmpegDownloadBundledButton;
+    final showStatusCallout =
+        state != FfmpegInstallState.idle &&
+        state != FfmpegInstallState.cancelled;
+
+    void startInstall() =>
+        readProvider.startOneClickInstall(preferChinaMirror: preferChinaMirror);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -338,29 +414,38 @@ class FfmpegSettings extends StatelessWidget {
           runSpacing: AppConstants.spacingSmall,
           children: [
             if (!provider.isInstalling)
-              FilledButton.tonalIcon(
-                onPressed: controlsLocked
-                    ? null
-                    : readProvider.startOneClickInstall,
-                icon: const Icon(Icons.download_outlined),
-                label: Text(
-                  hasFoundBoth
-                      ? l10n.ffmpegReinstallButton
-                      : l10n.ffmpegInstallButton,
+              if (needsUrgentInstall)
+                FilledButton.tonalIcon(
+                  onPressed: controlsLocked ? null : startInstall,
+                  icon: const Icon(Icons.download_outlined),
+                  label: Text(installLabel),
+                )
+              else
+                OutlinedButton.icon(
+                  onPressed: controlsLocked ? null : startInstall,
+                  icon: const Icon(Icons.download_outlined),
+                  label: Text(installLabel),
                 ),
-              ),
             if (provider.isInstalling)
               OutlinedButton(
-                onPressed: readProvider.cancelInstall,
+                onPressed: () {
+                  if (readProvider.cancelInstall()) {
+                    BragiMintSnackBar.showFloating(
+                      context,
+                      message: l10n.ffmpegInstallCancelled,
+                    );
+                  }
+                },
                 child: Text(l10n.cancel),
               ),
           ],
         ),
-        if (state != FfmpegInstallState.idle) ...[
+        if (showStatusCallout) ...[
           const SizedBox(height: AppConstants.spacingSmall),
           switch (state) {
-            FfmpegInstallState.idle => const SizedBox.shrink(),
-            FfmpegInstallState.fetchingChecksum => _InstallStatusCallout(
+            FfmpegInstallState.idle ||
+            FfmpegInstallState.cancelled => const SizedBox.shrink(),
+            FfmpegInstallState.fetchingChecksum => StatusCallout(
               icon: Icons.security_outlined,
               color: scheme.primary,
               text: l10n.ffmpegInstallFetchingChecksum,
@@ -389,93 +474,44 @@ class FfmpegSettings extends StatelessWidget {
                 ),
               ],
             ),
-            FfmpegInstallState.verifying => _InstallStatusCallout(
+            FfmpegInstallState.verifying => StatusCallout(
               icon: Icons.verified_user_outlined,
               color: scheme.primary,
               text: l10n.ffmpegInstallVerifying,
               showSpinner: true,
             ),
-            FfmpegInstallState.extracting => _InstallStatusCallout(
+            FfmpegInstallState.extracting => StatusCallout(
               icon: Icons.unarchive_outlined,
               color: scheme.primary,
               text: l10n.ffmpegInstallExtracting,
               showSpinner: true,
             ),
-            FfmpegInstallState.validating => _InstallStatusCallout(
+            FfmpegInstallState.validating => StatusCallout(
               icon: Icons.check_circle_outline,
               color: scheme.primary,
               text: l10n.ffmpegInstallValidating,
               showSpinner: true,
             ),
-            FfmpegInstallState.installed => _InstallStatusCallout(
+            FfmpegInstallState.installed => StatusCallout(
               icon: Icons.check_circle_outline,
               color: scheme.primary,
               text: l10n.ffmpegInstallSuccess,
+              onDismiss: readProvider.clearInstallFeedback,
+              dismissTooltip: l10n.close,
             ),
-            FfmpegInstallState.cancelled => _InstallStatusCallout(
-              icon: Icons.cancel_outlined,
-              color: scheme.onSurfaceVariant,
-              text: l10n.ffmpegInstallCancelled,
-            ),
-            FfmpegInstallState.error => _InstallStatusCallout(
+            FfmpegInstallState.error => StatusCallout(
               icon: Icons.error_outline,
               color: scheme.error,
               text: ErrorMessageMapper.formatFfmpegInstallError(
                 l10n,
                 provider.installErrorKind ?? FfmpegInstallErrorKind.network,
               ),
+              onDismiss: readProvider.clearInstallFeedback,
+              dismissTooltip: l10n.close,
             ),
           },
         ],
       ],
-    );
-  }
-}
-
-class _InstallStatusCallout extends StatelessWidget {
-  const _InstallStatusCallout({
-    required this.icon,
-    required this.color,
-    required this.text,
-    this.showSpinner = false,
-  });
-
-  final IconData icon;
-  final Color color;
-  final String text;
-  final bool showSpinner;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(AppConstants.spacingMediumSmall),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(AppConstants.borderRadiusMedium),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        children: [
-          if (showSpinner)
-            SizedBox(
-              width: AppConstants.iconSizeSmall,
-              height: AppConstants.iconSizeSmall,
-              child: CircularProgressIndicator(strokeWidth: 2, color: color),
-            )
-          else
-            Icon(icon, size: AppConstants.iconSizeNotice, color: color),
-          const SizedBox(width: AppConstants.spacingSmall),
-          Expanded(
-            child: Text(
-              text,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: color),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

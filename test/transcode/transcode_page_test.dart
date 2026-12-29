@@ -68,8 +68,8 @@ void main() {
     expect(
       find.text(
         Platform.isWindows
-            ? 'Install ffmpeg and ffprobe onto PATH, download them in FFmpeg settings, or place ffmpeg.exe and ffprobe.exe in the FFmpeg folder.'
-            : 'Install FFmpeg via your package manager (for example: sudo apt install ffmpeg), or place ffmpeg and ffprobe in the FFmpeg folder.',
+            ? 'Install ffmpeg and ffprobe onto PATH, download the built-in copy in FFmpeg settings, or place ffmpeg.exe and ffprobe.exe in the app tools folder.'
+            : 'Install FFmpeg via your package manager (for example: sudo apt install ffmpeg), or place ffmpeg and ffprobe in the app tools folder.',
       ),
       findsOneWidget,
     );

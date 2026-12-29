@@ -39,6 +39,7 @@ class AppConfigs {
   final String? transcodeOutputDirectory;
   final String? ffmpegPath;
   final String? ffprobePath;
+  final FfmpegSourceMode ffmpegSourceMode;
   final int transcodeConcurrency;
   final String transcodeSortCriteria;
   final bool transcodeSortAscending;
@@ -96,6 +97,7 @@ class AppConfigs {
     this.transcodeOutputDirectory,
     this.ffmpegPath,
     this.ffprobePath,
+    this.ffmpegSourceMode = AppConstants.defaultFfmpegSourceMode,
     this.transcodeConcurrency = AppConstants.defaultTranscodeConcurrency,
     this.transcodeSortCriteria = AppConstants.defaultTranscodeSortCriteria,
     this.transcodeSortAscending = AppConstants.defaultSortAscending,
@@ -277,6 +279,11 @@ class AppConfigs {
       transcodeOutputDirectory: transcodeOutputDirectory,
       ffmpegPath: _parseOptionalPath(json['ffmpegPath']),
       ffprobePath: _parseOptionalPath(json['ffprobePath']),
+      ffmpegSourceMode: _parseEnum(
+        json['ffmpegSourceMode'],
+        FfmpegSourceMode.values,
+        AppConstants.defaultFfmpegSourceMode,
+      ),
       transcodeConcurrency:
           _parseInt(json['transcodeConcurrency'])
               ?.clamp(
@@ -409,6 +416,7 @@ class AppConfigs {
     'transcodeOutputDirectory': transcodeOutputDirectory,
     'ffmpegPath': ffmpegPath,
     'ffprobePath': ffprobePath,
+    'ffmpegSourceMode': ffmpegSourceMode.name,
     'transcodeConcurrency': transcodeConcurrency,
     'transcodeSortCriteria': transcodeSortCriteria,
     'transcodeSortAscending': transcodeSortAscending,
@@ -580,6 +588,7 @@ class AppConfigs {
         other.transcodeOutputDirectory == transcodeOutputDirectory &&
         other.ffmpegPath == ffmpegPath &&
         other.ffprobePath == ffprobePath &&
+        other.ffmpegSourceMode == ffmpegSourceMode &&
         other.transcodeConcurrency == transcodeConcurrency &&
         other.transcodeSortCriteria == transcodeSortCriteria &&
         other.transcodeSortAscending == transcodeSortAscending &&
@@ -637,6 +646,7 @@ class AppConfigs {
     transcodeOutputDirectory,
     ffmpegPath,
     ffprobePath,
+    ffmpegSourceMode,
     transcodeConcurrency,
     transcodeSortCriteria,
     transcodeSortAscending,
