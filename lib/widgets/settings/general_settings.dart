@@ -170,7 +170,10 @@ class _FileAddModeSelector extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppConstants.spacingSmall),
-            Switch(value: shareFileList, onChanged: setShareFileList),
+            Semantics(
+              label: l10n.shareFileListLabel,
+              child: Switch(value: shareFileList, onChanged: setShareFileList),
+            ),
           ],
         ),
       ],

@@ -59,7 +59,7 @@ class _HomePageState extends State<HomePage> {
     final nextPage = _navigation?.currentPage;
     if (nextPage == null || nextPage == _lastSyncedPage) return;
     _lastSyncedPage = nextPage;
-    scheduleMicrotask(() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _syncActiveWorkbench(nextPage);
     });

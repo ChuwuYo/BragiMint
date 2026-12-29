@@ -103,6 +103,15 @@ void main() {
 
     // Cross-workbench shared file list switch defaults off and toggles state.
     expect(find.text('跨工作台共享文件列表'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.byType(Switch).first,
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == '跨工作台共享文件列表',
+        ),
+      ),
+      findsOneWidget,
+    );
     expect(audioProvider.shareFileList, isFalse);
     final shareSwitch = find.byType(Switch).first;
     await tester.tap(shareSwitch);

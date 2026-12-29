@@ -23,7 +23,10 @@ class FileService {
     Iterable<String> paths,
     Iterable<String> allowedExtensions,
   ) {
-    final whitelist = allowedExtensions.map((ext) => ext.toLowerCase()).toSet();
+    final whitelist = allowedExtensions
+        .map((ext) => ext.trim().toLowerCase().replaceAll('.', ''))
+        .where((ext) => ext.isNotEmpty)
+        .toSet();
     return paths
         .where((path) {
           final ext = p.extension(path).toLowerCase().replaceAll('.', '');

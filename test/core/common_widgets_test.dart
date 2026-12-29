@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -11,6 +12,7 @@ import 'package:bragimint/constants.dart';
 import 'package:bragimint/l10n/app_localizations.dart';
 import 'package:bragimint/l10n/app_localizations_en.dart';
 import 'package:bragimint/l10n/app_localizations_zh.dart';
+import 'package:bragimint/models/lyric_task_item.dart';
 import 'package:bragimint/providers/audio_provider.dart';
 import 'package:bragimint/providers/locale_provider.dart';
 import 'package:bragimint/providers/lyrics_provider.dart';
@@ -19,8 +21,11 @@ import 'package:bragimint/providers/spectrogram_provider.dart';
 import 'package:bragimint/providers/theme_provider.dart';
 import 'package:bragimint/providers/transcode_provider.dart';
 import 'package:bragimint/providers/update_provider.dart';
+import 'package:bragimint/screens/home_page.dart';
 import 'package:bragimint/services/error_message_mapper.dart';
 import 'package:bragimint/services/file_task_coordinator.dart';
+import 'package:bragimint/services/lyrics/lyrics_io_service.dart';
+import 'package:bragimint/services/lyrics/lyrics_repository.dart';
 import 'package:bragimint/widgets/common/app_dropdown_menu.dart';
 import 'package:bragimint/widgets/common/bragimint_snack_bar.dart';
 import 'package:bragimint/widgets/common/left_sidebar.dart';
@@ -28,6 +33,7 @@ import 'package:bragimint/widgets/common/list_state.dart';
 import 'package:bragimint/widgets/common/number_setting_field.dart';
 import 'package:bragimint/widgets/common/smart_menu_anchor.dart';
 
+import '../support/lyrics_fakes.dart';
 import '../support/process_fakes.dart';
 
 Widget _wrapApp(
@@ -184,17 +190,39 @@ void main() {
   testWidgets(
     'LeftSidebar clears shared list across workbenches when idle and blocks when busy',
     (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1280, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
       final coordinator = FileTaskCoordinator();
+      final gate = Completer<void>();
       final nav = NavigationController();
       final audio = AudioProvider(coordinator: coordinator);
       final transcode = TranscodeProvider(
         coordinator: coordinator,
         binaryService: const FakeBinaryService.found(),
       );
-      final lyrics = LyricsProvider(coordinator: coordinator);
+      final lyrics = LyricsProvider(
+        coordinator: coordinator,
+        repository: LyricsRepository(
+          sources: [
+            StubLyricsSource(
+              onSearch: (_, _) async {
+                await gate.future;
+                return const [];
+              },
+            ),
+          ],
+        ),
+        ioService: FakeLyricsIoService({
+          '/music/shared.flac': const LyricTaskItem(
+            filePath: '/music/shared.flac',
+            fileName: 'shared.flac',
+            title: 'Shared',
+          ),
+        }),
+      );
       final spectrogram = SpectrogramProvider(
         coordinator: coordinator,
         binaryService: const FakeBinaryService.found(),
@@ -219,6 +247,8 @@ void main() {
 
       audio.setShareFileList(true);
       spectrogram.addFiles(['/music/shared.flac']);
+      await lyrics.syncFromSharedList();
+      nav.setSidebarExpanded(true);
       nav.navigateTo(AppPage.home);
 
       await tester.pumpWidget(
@@ -243,10 +273,47 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
+      final l10n = AppLocalizationsZh();
+      final clearButton = find.ancestor(
+        of: find.byIcon(Icons.delete_sweep_outlined),
+        matching: find.byType(TextButton),
+      );
+
+      // While a workbench is busy, shared clear is disabled with busy tooltip.
+      final batch = lyrics.startBatchFetch();
+      await tester.pump();
+      expect(coordinator.isAnyWorkbenchBusy, isTrue);
+      expect(tester.widget<TextButton>(clearButton).onPressed, isNull);
+      expect(find.byTooltip(l10n.clearListBusyTooltip), findsOneWidget);
+      await tester.tap(clearButton);
+      await tester.pump();
+      expect(coordinator.sharedPaths, ['/music/shared.flac']);
+      expect(spectrogram.totalFilesCount, 1);
+
+      // Collapsed sidebar also disables clear and shows the busy tooltip.
+      nav.setSidebarExpanded(false);
+      await tester.pumpAndSettle();
+      final collapsedClearButton = find.ancestor(
+        of: find.byIcon(Icons.delete_sweep_outlined),
+        matching: find.byType(IconButton),
+      );
+      expect(tester.widget<IconButton>(collapsedClearButton).onPressed, isNull);
+      expect(find.byTooltip(l10n.clearListBusyTooltip), findsOneWidget);
+      nav.setSidebarExpanded(true);
+      await tester.pumpAndSettle();
+
+      // Once idle, shared clear re-enables and clears all workbenches.
+      gate.complete();
+      await batch;
+      await tester.pumpAndSettle();
+      expect(coordinator.isAnyWorkbenchBusy, isFalse);
+      expect(tester.widget<TextButton>(clearButton).onPressed, isNotNull);
+      expect(find.byTooltip(l10n.clearListBusyTooltip), findsNothing);
+      await tester.tap(clearButton);
       await tester.pumpAndSettle();
       expect(coordinator.sharedPaths, isEmpty);
       expect(spectrogram.totalFilesCount, 0);
+      expect(lyrics.totalFilesCount, 0);
 
       // On Settings page, shared clear stays disabled even when shared paths exist.
       spectrogram.addFiles(['/music/shared2.flac']);
@@ -255,6 +322,151 @@ void main() {
       await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
       await tester.pumpAndSettle();
       expect(coordinator.sharedPaths, ['/music/shared2.flac']);
+    },
+  );
+
+  testWidgets(
+    'HomePage lazily syncs active workbench when switching tabs with shareFileList enabled',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const windowManagerChannel = MethodChannel('window_manager');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        windowManagerChannel,
+        (call) async => call.method == 'isMaximized' ? false : null,
+      );
+      addTearDown(() {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          windowManagerChannel,
+          null,
+        );
+      });
+
+      late final Directory tempDir;
+      late final String flacPath;
+      await tester.runAsync(() async {
+        tempDir = await Directory.systemTemp.createTemp(
+          'bragimint_home_lazy_sync_',
+        );
+        flacPath = p.join(tempDir.path, 'track.flac');
+        await File(flacPath).writeAsBytes(const [1, 2, 3]);
+      });
+      addTearDown(() async {
+        if (tempDir.existsSync()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final coordinator = FileTaskCoordinator();
+      final nav = NavigationController();
+      final audio = AudioProvider(coordinator: coordinator);
+      var transcodeProbes = 0;
+      var lyricsLoads = 0;
+      final transcode = TranscodeProvider(
+        coordinator: coordinator,
+        binaryService: const FakeBinaryService.found(),
+        probeRunner: (_, _) async {
+          transcodeProbes++;
+          return '{"format":{"format_name":"flac","duration":"10.0"},'
+              '"streams":[{"codec_type":"audio","codec_name":"flac",'
+              '"sample_rate":"44100","bits_per_raw_sample":"16"}]}';
+        },
+      );
+      final lyricsIo = FakeLyricsIoService({
+        flacPath: LyricTaskItem(
+          filePath: flacPath,
+          fileName: 'track.flac',
+          title: 'Track',
+        ),
+      });
+      lyricsIo.onInspect = (_, _) async {
+        lyricsLoads++;
+        return const LocalLyricInspection(
+          syncType: LyricSyncType.none,
+          hasEmbeddedLyric: false,
+        );
+      };
+      final lyrics = LyricsProvider(
+        coordinator: coordinator,
+        repository: LyricsRepository(sources: const []),
+        ioService: lyricsIo,
+      );
+      final spectrogram = SpectrogramProvider(
+        coordinator: coordinator,
+        binaryService: const FakeBinaryService.found(),
+        probeRunner: (_, _) async =>
+            '{"format":{"format_name":"flac","duration":"10.0"},'
+            '"streams":[{"codec_type":"audio","codec_name":"flac",'
+            '"sample_rate":"44100","bits_per_raw_sample":"16"}]}',
+      );
+      final locale = LocaleController();
+      final theme = ThemeController();
+      final update = UpdateProvider();
+      addTearDown(() {
+        nav.dispose();
+        audio.dispose();
+        transcode.dispose();
+        lyrics.dispose();
+        spectrogram.dispose();
+        locale.dispose();
+        theme.dispose();
+        update.dispose();
+      });
+
+      audio.setShareFileList(true);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: nav),
+            ChangeNotifierProvider.value(value: audio),
+            ChangeNotifierProvider.value(value: transcode),
+            ChangeNotifierProvider.value(value: lyrics),
+            ChangeNotifierProvider.value(value: spectrogram),
+            ChangeNotifierProvider.value(value: locale),
+            ChangeNotifierProvider.value(value: theme),
+            ChangeNotifierProvider.value(value: update),
+          ],
+          child: const MaterialApp(
+            locale: Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: HomePage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      spectrogram.addFiles([flacPath]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(transcode.totalFilesCount, 0);
+      expect(lyrics.totalFilesCount, 0);
+      expect(transcodeProbes, 0);
+      expect(lyricsLoads, 0);
+
+      nav.navigateTo(AppPage.transcode);
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(transcode.totalFilesCount, 1);
+      expect(transcodeProbes, 1);
+      expect(lyrics.totalFilesCount, 0);
+      expect(lyricsLoads, 0);
+
+      nav.navigateTo(AppPage.lyrics);
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(lyrics.totalFilesCount, 1);
+      expect(lyrics.items.single.filePath, flacPath);
+      expect(lyrics.items.single.title, 'Track');
     },
   );
 

@@ -226,15 +226,9 @@ class _LeftSidebarState extends State<LeftSidebar> {
                             canClear = false;
                             tooltipOverride = null;
                           } else if (isShared) {
-                            final anyBusy = audioProvider.isAnyWorkbenchBusy;
-                            final hasItems =
-                                audioProvider.hasSharedFiles ||
-                                audioProvider.totalFilesCount > 0 ||
-                                transcodeProvider.totalFilesCount > 0 ||
-                                lyricsProvider.totalFilesCount > 0 ||
-                                spectrogramProvider.totalFilesCount > 0;
-                            canClear = hasItems && !anyBusy;
-                            tooltipOverride = hasItems && anyBusy
+                            canClear = audioProvider.canClearSharedList;
+                            tooltipOverride =
+                                audioProvider.isSharedClearBlockedByBusy
                                 ? l10n.clearListBusyTooltip
                                 : null;
                           } else {
@@ -350,7 +344,7 @@ class _SidebarItem extends StatelessWidget {
       );
     }
 
-    return SizedBox(
+    final button = SizedBox(
       height: 48,
       width: double.infinity,
       child: TextButton(
@@ -371,6 +365,10 @@ class _SidebarItem extends StatelessWidget {
         ),
       ),
     );
+    if (tooltipOverride != null) {
+      return Tooltip(message: tooltipOverride!, child: button);
+    }
+    return button;
   }
 }
 

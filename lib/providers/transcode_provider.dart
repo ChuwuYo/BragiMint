@@ -660,15 +660,17 @@ class TranscodeProvider extends ChangeNotifier {
         replace: false,
         syncToCoordinator: false,
       );
-      synced = true;
+      if (!_disposed) {
+        _sharedCursor.markSynced(diff.revision);
+        synced = true;
+      }
     } finally {
       _finishBusy();
       _progress = 0.0;
       _safeNotifyListeners();
     }
-    if (!synced || _disposed) return;
-    _sharedCursor.markSynced(diff.revision);
-    if (_sharedCursor.needsResyncAfter(diff.revision)) {
+    if (!synced || _disposed || _isBusy) return;
+    if (_sharedCursor.needsSync) {
       unawaited(syncFromSharedList());
     }
   }

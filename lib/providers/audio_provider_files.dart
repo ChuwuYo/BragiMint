@@ -110,16 +110,22 @@ extension AudioProviderFileOps on AudioProvider {
       return;
     }
 
-    await _runProcessing(
-      () => _ingestPaths(
+    await _runProcessing(() async {
+      await _ingestPaths(
         diff.missingPaths,
         replace: false,
         syncToCoordinator: false,
-      ),
-    );
-    if (_disposed) return;
-    _sharedCursor.markSynced(diff.revision);
-    if (_sharedCursor.needsResyncAfter(diff.revision)) {
+      );
+      if (!_disposed) {
+        final syncedKeys = _files.map((f) => _pathKey(f.path)).toSet();
+        if (syncedKeys.containsAll(diff.desiredKeys)) {
+          _sharedCursor.markSynced(diff.revision);
+        }
+      }
+    });
+    if (_disposed || isBusy) return;
+    if (_coordinator.sharedListRevision != diff.revision &&
+        _sharedCursor.needsSync) {
       unawaited(syncFromSharedList());
     }
   }
@@ -151,18 +157,12 @@ extension AudioProviderFileOps on AudioProvider {
       }
     }
 
-    if (_disposed) return;
+    if (_disposed || newFiles.isEmpty) return;
     if (replace) {
       _files = [];
     }
-    if (syncToCoordinator && (newFiles.isNotEmpty || replace)) {
+    if (syncToCoordinator) {
       _sharedCursor.recordAdded(newFiles.map((f) => f.path), replace: replace);
-    }
-    if (newFiles.isEmpty) {
-      if (replace) {
-        _safeNotifyListeners();
-      }
-      return;
     }
 
     _files.addAll(newFiles);
@@ -239,6 +239,7 @@ extension AudioProviderFileOps on AudioProvider {
     if (isBusy) return (renamed: 0, failed: 0);
     return _runProcessing(() async {
       final wasInSync = _sharedCursor.isInSync;
+      var expectedRevision = _coordinator.sharedListRevision;
       final filesToRename = _files.where(_isRenameCandidate).toList();
 
       if (filesToRename.isEmpty) {
@@ -277,7 +278,9 @@ extension AudioProviderFileOps on AudioProvider {
           renamed.add(file);
           file.status = ProcessingStatus.success;
           file.errorMessage = null;
+          final revBeforeNotify = _coordinator.sharedListRevision;
           _coordinator.notifyFileRenamed(file.path, targetPath);
+          expectedRevision += _coordinator.sharedListRevision - revBeforeNotify;
           if (_coordinator.shareFileList) {
             final idx = _files.indexWhere(
               (f) =>
@@ -316,7 +319,11 @@ extension AudioProviderFileOps on AudioProvider {
         _sortFiles(_sortCriteria);
         _updateNewFileNames();
         if (wasInSync) {
-          _sharedCursor.markSynced();
+          if (_coordinator.sharedListRevision == expectedRevision) {
+            _sharedCursor.markSynced(expectedRevision);
+          } else {
+            _sharedCursor.markPendingSync();
+          }
         }
       } else {
         _files.removeWhere(

@@ -219,14 +219,16 @@ class LyricsProvider with ChangeNotifier {
 
   void _finishBusy() {
     _isBusy = false;
-    final shouldSyncShared = _sharedCursor.consumePendingSync();
-    final shouldRescan = _pendingLocalRescan;
-    _pendingLocalRescan = false;
-    if (shouldSyncShared && !_disposed) {
+    if (_disposed) return;
+    if (_sharedCursor.consumePendingSync()) {
       unawaited(syncFromSharedList());
+      if (_isBusy) return;
     }
-    if (shouldRescan && !_disposed && _items.isNotEmpty) {
-      unawaited(refreshLocalLyricsStatus());
+    if (_pendingLocalRescan) {
+      _pendingLocalRescan = false;
+      if (_items.isNotEmpty) {
+        unawaited(refreshLocalLyricsStatus());
+      }
     }
   }
 
@@ -439,14 +441,16 @@ class LyricsProvider with ChangeNotifier {
         artistSplitDelimiters: _coordinator.artistSplitDelimiters,
         syncToCoordinator: false,
       );
+      if (!_disposed) {
+        _sharedCursor.markSynced(diff.revision);
+      }
     } finally {
       _finishBusy();
       _progress = 0.0;
       _safeNotifyListeners();
     }
-    if (_disposed) return;
-    _sharedCursor.markSynced(diff.revision);
-    if (_sharedCursor.needsResyncAfter(diff.revision)) {
+    if (_disposed || _isBusy) return;
+    if (_sharedCursor.needsSync) {
       unawaited(syncFromSharedList());
     }
   }

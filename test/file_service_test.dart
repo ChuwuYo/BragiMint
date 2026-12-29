@@ -221,6 +221,10 @@ void main() {
         '/music/a.FLAC',
         '/music/b.wav',
       ]);
+      expect(FileService.filterByExtensions(paths, const ['.flac', ' .DSF ']), [
+        '/music/a.FLAC',
+        '/music/c.dsf',
+      ]);
     },
   );
 }

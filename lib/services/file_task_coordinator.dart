@@ -60,10 +60,18 @@ class FileTaskCoordinator {
   int get sharedListRevision => _sharedListRevision;
   List<String> get sharedPaths =>
       List<String>.unmodifiable(_sharedPaths.values);
-  int get sharedFilesCount => _sharedPaths.length;
   bool get hasSharedFiles => _sharedPaths.isNotEmpty;
   bool get isAnyWorkbenchBusy =>
       _listeners.any((listener) => listener.isBusy?.call() ?? false);
+  bool get hasAnyWorkbenchFiles =>
+      _sharedPaths.isNotEmpty ||
+      _listeners.any(
+        (listener) => listener.currentFilePaths?.call().isNotEmpty ?? false,
+      );
+  bool get canClearSharedList =>
+      _shareFileList && hasAnyWorkbenchFiles && !isAnyWorkbenchBusy;
+  bool get isSharedClearBlockedByBusy =>
+      _shareFileList && hasAnyWorkbenchFiles && isAnyWorkbenchBusy;
 
   void setShareFileList(bool enabled, {Iterable<String>? seedPaths}) {
     if (_shareFileList == enabled) return;
@@ -302,6 +310,7 @@ class SharedFileListCursor {
   bool _pendingSync = false;
 
   bool get isInSync => _syncedRevision == _coordinator.sharedListRevision;
+  bool get needsSync => _coordinator.shareFileList && !isInSync;
 
   void reset() {
     _syncedRevision = -1;
@@ -309,7 +318,10 @@ class SharedFileListCursor {
   }
 
   void markSynced([int? revision]) {
-    _syncedRevision = revision ?? _coordinator.sharedListRevision;
+    final target = revision ?? _coordinator.sharedListRevision;
+    if (target > _syncedRevision) {
+      _syncedRevision = target;
+    }
   }
 
   void markCleared() {
@@ -374,8 +386,4 @@ class SharedFileListCursor {
       missingPaths: missingPaths,
     );
   }
-
-  bool needsResyncAfter(int targetRevision) =>
-      _coordinator.shareFileList &&
-      _coordinator.sharedListRevision != targetRevision;
 }

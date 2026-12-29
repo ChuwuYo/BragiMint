@@ -146,11 +146,13 @@ class AudioProvider extends ChangeNotifier {
 
   Future<T> _runMetadataMutation<T>(Future<T> Function() action) async {
     _isMutatingMetadata = true;
+    _safeNotifyListeners();
     try {
       return await action();
     } finally {
       _isMutatingMetadata = false;
       _flushPendingCoordinatorEvents();
+      _safeNotifyListeners();
     }
   }
 
@@ -273,6 +275,9 @@ class AudioProvider extends ChangeNotifier {
   bool get shareFileList => _coordinator.shareFileList;
   bool get hasSharedFiles => _coordinator.hasSharedFiles;
   bool get isAnyWorkbenchBusy => _coordinator.isAnyWorkbenchBusy;
+  bool get canClearSharedList => _coordinator.canClearSharedList;
+  bool get isSharedClearBlockedByBusy =>
+      _coordinator.isSharedClearBlockedByBusy;
 
   void _applyArtistSplitDelimitersLocally(List<String> delimiters) {
     for (final file in _files) {
@@ -879,6 +884,7 @@ class AudioProvider extends ChangeNotifier {
       return false;
     }
     _isApplyingOnlineMetadata = true;
+    _safeNotifyListeners();
     try {
       final lockPaths = <String>[file.path];
       if (writeSidecarCover) {
@@ -980,6 +986,7 @@ class AudioProvider extends ChangeNotifier {
     } finally {
       _isApplyingOnlineMetadata = false;
       _flushPendingCoordinatorEvents();
+      _safeNotifyListeners();
     }
   }
 
