@@ -7,6 +7,7 @@ import '../../providers/audio_provider.dart';
 import '../../providers/locale_provider.dart';
 import '../../providers/lyrics_provider.dart';
 import '../../providers/navigation_provider.dart';
+import '../../providers/spectrogram_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../providers/transcode_provider.dart';
 import '../../providers/update_provider.dart';
@@ -121,6 +122,18 @@ class _LeftSidebarState extends State<LeftSidebar> {
                         .navigateTo(AppPage.lyrics),
                   ),
 
+                  _SidebarItem(
+                    icon: currentPage == AppPage.spectrogram
+                        ? Icons.area_chart
+                        : Icons.area_chart_outlined,
+                    label: l10n.navSpectrogram,
+                    expanded: expanded,
+                    isActive: currentPage == AppPage.spectrogram,
+                    onPressed: () => context
+                        .read<NavigationController>()
+                        .navigateTo(AppPage.spectrogram),
+                  ),
+
                   const Spacer(),
 
                   const Divider(height: 1, indent: 8, endIndent: 8),
@@ -191,13 +204,19 @@ class _LeftSidebarState extends State<LeftSidebar> {
                         context.read<ThemeController>().toggleThemeMode(),
                   ),
 
-                  Consumer3<AudioProvider, TranscodeProvider, LyricsProvider>(
+                  Consumer4<
+                    AudioProvider,
+                    TranscodeProvider,
+                    LyricsProvider,
+                    SpectrogramProvider
+                  >(
                     builder:
                         (
                           context,
                           audioProvider,
                           transcodeProvider,
                           lyricsProvider,
+                          spectrogramProvider,
                           child,
                         ) {
                           final canClear = switch (currentPage) {
@@ -207,6 +226,9 @@ class _LeftSidebarState extends State<LeftSidebar> {
                             AppPage.lyrics =>
                               lyricsProvider.totalFilesCount > 0 &&
                                   !lyricsProvider.isBusy,
+                            AppPage.spectrogram =>
+                              spectrogramProvider.totalFilesCount > 0 &&
+                                  !spectrogramProvider.isBusy,
                             AppPage.home =>
                               audioProvider.totalFilesCount > 0 &&
                                   !audioProvider.isProcessing,
@@ -224,6 +246,8 @@ class _LeftSidebarState extends State<LeftSidebar> {
                                         await transcodeProvider.clearItems();
                                       case AppPage.lyrics:
                                         lyricsProvider.clearItems();
+                                      case AppPage.spectrogram:
+                                        spectrogramProvider.clearItems();
                                       case AppPage.home:
                                         await audioProvider.clearFiles();
                                       case AppPage.settings:

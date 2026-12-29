@@ -281,7 +281,7 @@ abstract class AppLocalizations {
   /// No description provided for @emptyTitle.
   ///
   /// In en, this message translates to:
-  /// **'Add audio files to get started'**
+  /// **'Drop or add audio files to get started'**
   String get emptyTitle;
 
   /// No description provided for @emptySubtitle.
@@ -827,7 +827,7 @@ abstract class AppLocalizations {
   /// No description provided for @transcodeEmptyTitle.
   ///
   /// In en, this message translates to:
-  /// **'Add audio files to start transcoding'**
+  /// **'Drop or add audio files to start transcoding'**
   String get transcodeEmptyTitle;
 
   /// No description provided for @transcodeEmptySubtitle.
@@ -1337,7 +1337,7 @@ abstract class AppLocalizations {
   /// No description provided for @lyricsEmptyTitle.
   ///
   /// In en, this message translates to:
-  /// **'Add audio files to inspect or fetch lyrics'**
+  /// **'Drop or add audio files to inspect or fetch lyrics'**
   String get lyricsEmptyTitle;
 
   /// No description provided for @lyricsEmptySubtitle.
@@ -3107,8 +3107,230 @@ abstract class AppLocalizations {
   /// No description provided for @updateErrorBusyTasks.
   ///
   /// In en, this message translates to:
-  /// **'Finish or cancel ongoing audio, lyrics, or transcode tasks before installing or restarting.'**
+  /// **'Finish or cancel ongoing audio, lyrics, transcode, or spectrogram tasks before installing or restarting.'**
   String get updateErrorBusyTasks;
+
+  /// No description provided for @navSpectrogram.
+  ///
+  /// In en, this message translates to:
+  /// **'Spectrogram'**
+  String get navSpectrogram;
+
+  /// No description provided for @spectrogramEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop or add audio files to inspect'**
+  String get spectrogramEmptyTitle;
+
+  /// No description provided for @spectrogramEmptySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tracks are analyzed only when you open them'**
+  String get spectrogramEmptySubtitle;
+
+  /// No description provided for @spectrogramDropOverlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop audio files or folders to add'**
+  String get spectrogramDropOverlay;
+
+  /// No description provided for @spectrogramDropNoValidFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'No supported audio files found in the dropped items'**
+  String get spectrogramDropNoValidFiles;
+
+  /// No description provided for @spectrogramDropAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Added {count} audio files'**
+  String spectrogramDropAdded(int count);
+
+  /// No description provided for @spectrogramCached.
+  ///
+  /// In en, this message translates to:
+  /// **'Cached'**
+  String get spectrogramCached;
+
+  /// No description provided for @spectrogramTrackCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} tracks'**
+  String spectrogramTrackCount(int count);
+
+  /// No description provided for @spectrogramCachedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} cached'**
+  String spectrogramCachedCount(int count);
+
+  /// No description provided for @spectrogramBackToList.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to list (Esc)'**
+  String get spectrogramBackToList;
+
+  /// No description provided for @spectrogramPreviousTrack.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous track (←)'**
+  String get spectrogramPreviousTrack;
+
+  /// No description provided for @spectrogramNextTrack.
+  ///
+  /// In en, this message translates to:
+  /// **'Next track (→)'**
+  String get spectrogramNextTrack;
+
+  /// No description provided for @spectrogramRegenerate.
+  ///
+  /// In en, this message translates to:
+  /// **'Regenerate'**
+  String get spectrogramRegenerate;
+
+  /// No description provided for @spectrogramExportPng.
+  ///
+  /// In en, this message translates to:
+  /// **'Export PNG'**
+  String get spectrogramExportPng;
+
+  /// No description provided for @spectrogramExportSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Spectrogram saved as PNG'**
+  String get spectrogramExportSuccess;
+
+  /// No description provided for @spectrogramExportFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to export spectrogram'**
+  String get spectrogramExportFailed;
+
+  /// No description provided for @spectrogramPalette.
+  ///
+  /// In en, this message translates to:
+  /// **'Color palette'**
+  String get spectrogramPalette;
+
+  /// No description provided for @spectrogramPaletteFire.
+  ///
+  /// In en, this message translates to:
+  /// **'Fire'**
+  String get spectrogramPaletteFire;
+
+  /// No description provided for @spectrogramPaletteMagma.
+  ///
+  /// In en, this message translates to:
+  /// **'Magma'**
+  String get spectrogramPaletteMagma;
+
+  /// No description provided for @spectrogramPaletteViridis.
+  ///
+  /// In en, this message translates to:
+  /// **'Viridis'**
+  String get spectrogramPaletteViridis;
+
+  /// No description provided for @spectrogramPaletteRainbow.
+  ///
+  /// In en, this message translates to:
+  /// **'Rainbow'**
+  String get spectrogramPaletteRainbow;
+
+  /// No description provided for @spectrogramPaletteIntensity.
+  ///
+  /// In en, this message translates to:
+  /// **'Intensity'**
+  String get spectrogramPaletteIntensity;
+
+  /// No description provided for @spectrogramFrequencyRange.
+  ///
+  /// In en, this message translates to:
+  /// **'Frequency range'**
+  String get spectrogramFrequencyRange;
+
+  /// No description provided for @spectrogramRangeFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Full (Nyquist)'**
+  String get spectrogramRangeFull;
+
+  /// No description provided for @spectrogramRange24k.
+  ///
+  /// In en, this message translates to:
+  /// **'0–24 kHz'**
+  String get spectrogramRange24k;
+
+  /// No description provided for @spectrogramRange20k.
+  ///
+  /// In en, this message translates to:
+  /// **'0–20 kHz'**
+  String get spectrogramRange20k;
+
+  /// No description provided for @spectrogramRange16k.
+  ///
+  /// In en, this message translates to:
+  /// **'0–16 kHz'**
+  String get spectrogramRange16k;
+
+  /// No description provided for @spectrogramZoomIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Zoom in (+)'**
+  String get spectrogramZoomIn;
+
+  /// No description provided for @spectrogramZoomOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Zoom out (-)'**
+  String get spectrogramZoomOut;
+
+  /// No description provided for @spectrogramZoomReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset zoom (0)'**
+  String get spectrogramZoomReset;
+
+  /// No description provided for @spectrogramGenerating.
+  ///
+  /// In en, this message translates to:
+  /// **'Generating spectrogram...'**
+  String get spectrogramGenerating;
+
+  /// No description provided for @spectrogramErrorNoAudioStream.
+  ///
+  /// In en, this message translates to:
+  /// **'No valid audio stream found in this file.'**
+  String get spectrogramErrorNoAudioStream;
+
+  /// No description provided for @spectrogramErrorInvalidOutput.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to decode the generated spectrogram image.'**
+  String get spectrogramErrorInvalidOutput;
+
+  /// No description provided for @spectrogramRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get spectrogramRetry;
+
+  /// No description provided for @spectrogramChannelMono.
+  ///
+  /// In en, this message translates to:
+  /// **'Mono'**
+  String get spectrogramChannelMono;
+
+  /// No description provided for @spectrogramChannelStereo.
+  ///
+  /// In en, this message translates to:
+  /// **'Stereo'**
+  String get spectrogramChannelStereo;
+
+  /// No description provided for @spectrogramChannelCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} ch'**
+  String spectrogramChannelCount(int count);
 }
 
 class _AppLocalizationsDelegate

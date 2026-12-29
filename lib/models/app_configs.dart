@@ -57,6 +57,8 @@ class AppConfigs {
   final bool autoCheckUpdates;
   final String? lastUpdateCheckAt;
   final String? skippedUpdateVersion;
+  final SpectrogramColorPalette spectrogramColorPalette;
+  final SpectrogramFrequencyRange spectrogramFrequencyRange;
 
   const AppConfigs({
     this.schemaVersion = currentSchemaVersion,
@@ -112,6 +114,9 @@ class AppConfigs {
     this.autoCheckUpdates = AppConstants.defaultAutoCheckUpdates,
     this.lastUpdateCheckAt,
     this.skippedUpdateVersion,
+    this.spectrogramColorPalette = AppConstants.defaultSpectrogramColorPalette,
+    this.spectrogramFrequencyRange =
+        AppConstants.defaultSpectrogramFrequencyRange,
   });
 
   static int _parseSchemaVersion(Object? raw) =>
@@ -350,6 +355,16 @@ class AppConfigs {
       ),
       lastUpdateCheckAt: _parseIsoTimestamp(json['lastUpdateCheckAt']),
       skippedUpdateVersion: _parseOptionalVersion(json['skippedUpdateVersion']),
+      spectrogramColorPalette: _parseEnum(
+        json['spectrogramColorPalette'],
+        SpectrogramColorPalette.values,
+        AppConstants.defaultSpectrogramColorPalette,
+      ),
+      spectrogramFrequencyRange: _parseEnum(
+        json['spectrogramFrequencyRange'],
+        SpectrogramFrequencyRange.values,
+        AppConstants.defaultSpectrogramFrequencyRange,
+      ),
     );
   }
 
@@ -406,6 +421,8 @@ class AppConfigs {
     'autoCheckUpdates': autoCheckUpdates,
     'lastUpdateCheckAt': lastUpdateCheckAt,
     'skippedUpdateVersion': skippedUpdateVersion,
+    'spectrogramColorPalette': spectrogramColorPalette.name,
+    'spectrogramFrequencyRange': spectrogramFrequencyRange.name,
   };
 
   static bool _parseBool(Object? raw, bool fallback) =>
@@ -573,7 +590,9 @@ class AppConfigs {
         other.lyricSortAscending == lyricSortAscending &&
         other.autoCheckUpdates == autoCheckUpdates &&
         other.lastUpdateCheckAt == lastUpdateCheckAt &&
-        other.skippedUpdateVersion == skippedUpdateVersion;
+        other.skippedUpdateVersion == skippedUpdateVersion &&
+        other.spectrogramColorPalette == spectrogramColorPalette &&
+        other.spectrogramFrequencyRange == spectrogramFrequencyRange;
   }
 
   @override
@@ -628,5 +647,7 @@ class AppConfigs {
     autoCheckUpdates,
     lastUpdateCheckAt,
     skippedUpdateVersion,
+    spectrogramColorPalette,
+    spectrogramFrequencyRange,
   ]);
 }

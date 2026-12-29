@@ -30,7 +30,7 @@
   "sortByTitle": "By title",
   "sortBySize": "By size",
   "sortByModifiedTime": "By modified time",
-  "emptyTitle": "Add audio files to get started",
+  "emptyTitle": "Drop or add audio files to get started",
   "emptySubtitle": "Supports MP3, FLAC, M4A and more",
   "noMatchTitle": "No files match the current filter",
   "noMatchSubtitle": "Adjust the filter to see your files",
@@ -197,7 +197,7 @@
       }
     }
   },
-  "transcodeEmptyTitle": "Add audio files to start transcoding",
+  "transcodeEmptyTitle": "Drop or add audio files to start transcoding",
   "transcodeEmptySubtitle": "Probe results, skip reasons, and output paths will appear here",
   "transcodeOutputFormat": "Output format",
   "transcodePreset": "Lossless preset",
@@ -282,7 +282,7 @@
   "navLyrics": "Lyrics",
   "lyricsSettings": "Lyrics settings",
   "lyricsStartMatch": "Fetch lyrics",
-  "lyricsEmptyTitle": "Add audio files to inspect or fetch lyrics",
+  "lyricsEmptyTitle": "Drop or add audio files to inspect or fetch lyrics",
   "lyricsEmptySubtitle": "Detects embedded and sidecar lyrics, with batch matching and manual lookup",
   "lyricsNoMatchTitle": "No tracks match the current filter",
   "lyricsNoMatchSubtitle": "Adjust the filter to see other tracks",
@@ -889,6 +889,71 @@
   "updateErrorChecksumMismatch": "SHA-256 verification failed. The downloaded file was deleted.",
   "updateErrorFileSystem": "Failed to write update files. Check folder permissions.",
   "updateErrorLaunchFailed": "Failed to start the updater or new binary. Try opening the downloaded file manually.",
-  "updateErrorBusyTasks": "Finish or cancel ongoing audio, lyrics, or transcode tasks before installing or restarting."
+  "updateErrorBusyTasks": "Finish or cancel ongoing audio, lyrics, transcode, or spectrogram tasks before installing or restarting.",
+  "navSpectrogram": "Spectrogram",
+  "spectrogramEmptyTitle": "Drop or add audio files to inspect",
+  "spectrogramEmptySubtitle": "Tracks are analyzed only when you open them",
+  "spectrogramDropOverlay": "Drop audio files or folders to add",
+  "spectrogramDropNoValidFiles": "No supported audio files found in the dropped items",
+  "spectrogramDropAdded": "Added {count} audio files",
+  "@spectrogramDropAdded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "spectrogramCached": "Cached",
+  "spectrogramTrackCount": "{count} tracks",
+  "@spectrogramTrackCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "spectrogramCachedCount": "{count} cached",
+  "@spectrogramCachedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "spectrogramBackToList": "Back to list (Esc)",
+  "spectrogramPreviousTrack": "Previous track (←)",
+  "spectrogramNextTrack": "Next track (→)",
+  "spectrogramRegenerate": "Regenerate",
+  "spectrogramExportPng": "Export PNG",
+  "spectrogramExportSuccess": "Spectrogram saved as PNG",
+  "spectrogramExportFailed": "Failed to export spectrogram",
+  "spectrogramPalette": "Color palette",
+  "spectrogramPaletteFire": "Fire",
+  "spectrogramPaletteMagma": "Magma",
+  "spectrogramPaletteViridis": "Viridis",
+  "spectrogramPaletteRainbow": "Rainbow",
+  "spectrogramPaletteIntensity": "Intensity",
+  "spectrogramFrequencyRange": "Frequency range",
+  "spectrogramRangeFull": "Full (Nyquist)",
+  "spectrogramRange24k": "0–24 kHz",
+  "spectrogramRange20k": "0–20 kHz",
+  "spectrogramRange16k": "0–16 kHz",
+  "spectrogramZoomIn": "Zoom in (+)",
+  "spectrogramZoomOut": "Zoom out (-)",
+  "spectrogramZoomReset": "Reset zoom (0)",
+  "spectrogramGenerating": "Generating spectrogram...",
+  "spectrogramErrorNoAudioStream": "No valid audio stream found in this file.",
+  "spectrogramErrorInvalidOutput": "Failed to decode the generated spectrogram image.",
+  "spectrogramRetry": "Retry",
+  "spectrogramChannelMono": "Mono",
+  "spectrogramChannelStereo": "Stereo",
+  "spectrogramChannelCount": "{count} ch",
+  "@spectrogramChannelCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }
 

@@ -10,9 +10,125 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  FlMethodChannel* file_drop_channel;
+  gboolean is_dragging_files;
+  gboolean drop_enabled;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+static void notify_drag_state(MyApplication* self, gboolean dragging) {
+  if (self->is_dragging_files == dragging || self->file_drop_channel == nullptr) {
+    return;
+  }
+  self->is_dragging_files = dragging;
+  g_autoptr(FlValue) value = fl_value_new_bool(dragging);
+  fl_method_channel_invoke_method(self->file_drop_channel, "onDragStateChanged",
+                                  value, nullptr, nullptr, nullptr);
+}
+
+static void file_drop_method_call_cb(FlMethodChannel* channel,
+                                     FlMethodCall* method_call,
+                                     gpointer user_data) {
+  (void)channel;
+  MyApplication* self = MY_APPLICATION(user_data);
+  const gchar* method = fl_method_call_get_name(method_call);
+  g_autoptr(FlMethodResponse) response = nullptr;
+  if (g_strcmp0(method, "setDropEnabled") == 0) {
+    FlValue* args = fl_method_call_get_args(method_call);
+    if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_BOOL) {
+      self->drop_enabled = fl_value_get_bool(args);
+      if (!self->drop_enabled) {
+        notify_drag_state(self, FALSE);
+      }
+      response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+    } else {
+      response = FL_METHOD_RESPONSE(fl_method_error_response_new(
+          "invalid_args", "Expected boolean argument", nullptr));
+    }
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+  g_autoptr(GError) error = nullptr;
+  fl_method_call_respond(method_call, response, &error);
+}
+
+static gboolean drag_motion_cb(GtkWidget* widget, GdkDragContext* context,
+                               gint x, gint y, guint time, gpointer user_data) {
+  (void)x;
+  (void)y;
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (!self->drop_enabled) {
+    gdk_drag_status(context, static_cast<GdkDragAction>(0), time);
+    notify_drag_state(self, FALSE);
+    return FALSE;
+  }
+  GdkAtom target = gtk_drag_dest_find_target(widget, context, nullptr);
+  if (target != GDK_NONE) {
+    gdk_drag_status(context, GDK_ACTION_COPY, time);
+    notify_drag_state(self, TRUE);
+    return TRUE;
+  }
+  gdk_drag_status(context, static_cast<GdkDragAction>(0), time);
+  notify_drag_state(self, FALSE);
+  return FALSE;
+}
+
+static void drag_leave_cb(GtkWidget* widget, GdkDragContext* context,
+                          guint time, gpointer user_data) {
+  (void)widget;
+  (void)context;
+  (void)time;
+  notify_drag_state(MY_APPLICATION(user_data), FALSE);
+}
+
+static gboolean drag_drop_cb(GtkWidget* widget, GdkDragContext* context, gint x,
+                             gint y, guint time, gpointer user_data) {
+  (void)x;
+  (void)y;
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (!self->drop_enabled) {
+    notify_drag_state(self, FALSE);
+    return FALSE;
+  }
+  GdkAtom target = gtk_drag_dest_find_target(widget, context, nullptr);
+  if (target != GDK_NONE) {
+    gtk_drag_get_data(widget, context, target, time);
+    return TRUE;
+  }
+  notify_drag_state(self, FALSE);
+  return FALSE;
+}
+
+static void drag_data_received_cb(GtkWidget* widget, GdkDragContext* context,
+                                  gint x, gint y, GtkSelectionData* data,
+                                  guint info, guint time, gpointer user_data) {
+  (void)widget;
+  (void)x;
+  (void)y;
+  (void)info;
+  MyApplication* self = MY_APPLICATION(user_data);
+  notify_drag_state(self, FALSE);
+  gboolean success = FALSE;
+  gchar** uris = gtk_selection_data_get_uris(data);
+  if (self->drop_enabled && uris != nullptr &&
+      self->file_drop_channel != nullptr) {
+    g_autoptr(FlValue) paths = fl_value_new_list();
+    for (gsize i = 0; uris[i] != nullptr; ++i) {
+      g_autofree gchar* filename = g_filename_from_uri(uris[i], nullptr, nullptr);
+      if (filename != nullptr && filename[0] != '\0') {
+        fl_value_append_take(paths, fl_value_new_string(filename));
+      }
+    }
+    if (fl_value_get_length(paths) > 0) {
+      fl_method_channel_invoke_method(self->file_drop_channel, "onFilesDropped",
+                                      paths, nullptr, nullptr, nullptr);
+      success = TRUE;
+    }
+  }
+  g_strfreev(uris);
+  gtk_drag_finish(context, success, FALSE, time);
+}
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
@@ -80,6 +196,27 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  g_clear_object(&self->file_drop_channel);
+  self->file_drop_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "bragimint/file_drop", FL_METHOD_CODEC(codec));
+  self->is_dragging_files = FALSE;
+  self->drop_enabled = FALSE;
+  fl_method_channel_set_method_call_handler(
+      self->file_drop_channel, file_drop_method_call_cb, self, nullptr);
+
+  static const GtkTargetEntry kDropTargets[] = {
+      {const_cast<gchar*>("text/uri-list"), 0, 0},
+  };
+  gtk_drag_dest_set(GTK_WIDGET(view), static_cast<GtkDestDefaults>(0),
+                    kDropTargets, G_N_ELEMENTS(kDropTargets), GDK_ACTION_COPY);
+  g_signal_connect(view, "drag-motion", G_CALLBACK(drag_motion_cb), self);
+  g_signal_connect(view, "drag-leave", G_CALLBACK(drag_leave_cb), self);
+  g_signal_connect(view, "drag-drop", G_CALLBACK(drag_drop_cb), self);
+  g_signal_connect(view, "drag-data-received",
+                   G_CALLBACK(drag_data_received_cb), self);
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
@@ -125,6 +262,11 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  if (self->file_drop_channel != nullptr) {
+    fl_method_channel_set_method_call_handler(self->file_drop_channel, nullptr,
+                                              nullptr, nullptr);
+  }
+  g_clear_object(&self->file_drop_channel);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }

@@ -59,6 +59,8 @@ void main() {
         'autoCheckUpdates': 'not_bool',
         'lastUpdateCheckAt': 'not-a-timestamp',
         'skippedUpdateVersion': 'not-a-version',
+        'spectrogramColorPalette': 'invalid',
+        'spectrogramFrequencyRange': 'invalid',
       });
       expect(parsed.toJson(), defaults.toJson());
       expect(parsed, defaults);
@@ -125,6 +127,8 @@ void main() {
         'autoCheckUpdates': false,
         'lastUpdateCheckAt': '2026-12-28T10:00:00.000Z',
         'skippedUpdateVersion': '  v0.4.0 ',
+        'spectrogramColorPalette': 'viridis',
+        'spectrogramFrequencyRange': 'upTo20k',
       };
       final config = AppConfigs.fromJson(input);
       expect(config.fontFamily, 'Segoe UI');
@@ -150,6 +154,11 @@ void main() {
       expect(config.autoCheckUpdates, isFalse);
       expect(config.lastUpdateCheckAt, '2026-12-28T10:00:00.000Z');
       expect(config.skippedUpdateVersion, '0.4.0');
+      expect(config.spectrogramColorPalette, SpectrogramColorPalette.viridis);
+      expect(
+        config.spectrogramFrequencyRange,
+        SpectrogramFrequencyRange.upTo20k,
+      );
 
       final json = config.toJson();
       expect(json.containsKey('seedColor'), isFalse);
@@ -211,6 +220,21 @@ void main() {
       expect(
         config,
         isNot(AppConfigs.fromJson({...json, 'skippedUpdateVersion': '0.5.0'})),
+      );
+      expect(
+        config,
+        isNot(
+          AppConfigs.fromJson({...json, 'spectrogramColorPalette': 'magma'}),
+        ),
+      );
+      expect(
+        config,
+        isNot(
+          AppConfigs.fromJson({
+            ...json,
+            'spectrogramFrequencyRange': 'upTo16k',
+          }),
+        ),
       );
     },
   );

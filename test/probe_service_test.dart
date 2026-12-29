@@ -644,4 +644,57 @@ void main() {
       ]);
     },
   );
+
+  test('parseProbeOutput extracts channels from JSON output', () {
+    final stereoJson = jsonEncode({
+      'streams': [
+        {
+          'codec_type': 'audio',
+          'codec_name': 'flac',
+          'sample_rate': '48000',
+          'bits_per_raw_sample': '24',
+          'channels': 2,
+          'duration': '60.0',
+        },
+      ],
+      'format': {'duration': '60.0'},
+    });
+    expect(service.parseProbeOutput('stereo.flac', stereoJson).channels, 2);
+
+    final surroundJson = jsonEncode({
+      'streams': [
+        {
+          'codec_type': 'audio',
+          'codec_name': 'flac',
+          'sample_rate': '44100',
+          'channels': 6,
+          'duration': '12.0',
+        },
+      ],
+      'format': {'duration': '12.0'},
+    });
+    expect(service.parseProbeOutput('surround.flac', surroundJson).channels, 6);
+  });
+
+  test('parseProbeKeyValueOutput and probeFile extract channels', () async {
+    const stereoKv =
+        'codec_name=flac\nsample_rate=48000\nbits_per_raw_sample=24\nchannels=2\nduration=60.0\n';
+    const surroundKv =
+        'codec_name=flac\nsample_rate=44100\nchannels=6\nduration=12.0\n';
+    const missingKv =
+        'codec_name=flac\nsample_rate=44100\nchannels=N/A\nduration=12.0\n';
+
+    expect(service.parseProbeKeyValueOutput('s.flac', stereoKv).channels, 2);
+    expect(service.parseProbeKeyValueOutput('m.flac', surroundKv).channels, 6);
+    expect(
+      service.parseProbeKeyValueOutput('n.flac', missingKv).channels,
+      isNull,
+    );
+
+    final kvProbe = ProbeService(
+      ffprobeExecutablePath: 'ffprobe',
+      runner: (_, _) async => surroundKv,
+    );
+    expect((await kvProbe.probeFile('m.flac')).channels, 6);
+  });
 }

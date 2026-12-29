@@ -41,7 +41,7 @@ class ProbeService {
       '-select_streams',
       'a:0',
       '-show_entries',
-      'stream=codec_type,codec_name,sample_fmt,sample_rate,bits_per_raw_sample,bits_per_sample,bit_rate,duration:format=bit_rate,duration',
+      'stream=codec_type,codec_name,channels,sample_fmt,sample_rate,bits_per_raw_sample,bits_per_sample,bit_rate,duration:format=bit_rate,duration',
       '-of',
       'default=noprint_wrappers=1:nokey=0',
       filePath,
@@ -95,6 +95,7 @@ class ProbeService {
     final sampleFormat = values['sample_fmt'];
     final sampleRate = _parseIntField(values['sample_rate']);
     final bitRate = _parseIntField(values['bit_rate']);
+    final channels = _parseIntField(values['channels']);
     final durationSeconds = _parseDoubleField(values['duration']);
     final bitDepth = _resolveBitDepth(
       bitsPerRawSample: values['bits_per_raw_sample'],
@@ -111,6 +112,7 @@ class ProbeService {
       sampleRate: sampleRate,
       bitDepth: bitDepth,
       bitRate: bitRate,
+      channels: channels,
       durationSeconds: durationSeconds,
     );
   }
@@ -145,6 +147,7 @@ class ProbeService {
         .toLowerCase();
     final sampleFormat = audioStream['sample_fmt'] as String?;
     final sampleRate = _parseIntField(audioStream['sample_rate']);
+    final channels = _parseIntField(audioStream['channels']);
     final bitRate = _parseIntField(
       audioStream['bit_rate'] ??
           (format is Map<String, dynamic> ? format['bit_rate'] : null),
@@ -168,6 +171,7 @@ class ProbeService {
       sampleRate: sampleRate,
       bitDepth: bitDepth,
       bitRate: bitRate,
+      channels: channels,
       durationSeconds: durationSeconds,
     );
   }

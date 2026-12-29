@@ -12,6 +12,7 @@ import 'providers/audio_provider.dart';
 import 'providers/locale_provider.dart';
 import 'providers/lyrics_provider.dart';
 import 'providers/navigation_provider.dart';
+import 'providers/spectrogram_provider.dart';
 import 'providers/theme_provider.dart';
 import 'providers/transcode_provider.dart';
 import 'providers/update_provider.dart';
@@ -54,6 +55,11 @@ void main() async {
     coordinator: fileTaskCoordinator,
     repository: LyricsRepository(client: sharedHttpClient),
   );
+  final spectrogramProvider = SpectrogramProvider(
+    coordinator: fileTaskCoordinator,
+    customFfmpegPathResolver: () => transcodeProvider.customFfmpegPath,
+    customFfprobePathResolver: () => transcodeProvider.customFfprobePath,
+  );
   final localeController = LocaleController();
   final themeController = ThemeController();
   final navigationController = NavigationController();
@@ -63,7 +69,8 @@ void main() async {
     hasActiveTasks: () =>
         audioProvider.isBusy ||
         transcodeProvider.isBusy ||
-        lyricsProvider.isBusy,
+        lyricsProvider.isBusy ||
+        spectrogramProvider.isBusy,
   );
 
   final settings = await configsStore.load();
@@ -111,6 +118,7 @@ void main() async {
           validateExecutable: true,
         ),
       );
+      unawaited(spectrogramProvider.refreshBinaryStatus(validateCustom: true));
     }
     transcodeProvider.setConcurrency(settings.transcodeConcurrency);
     transcodeProvider.setSortCriteria(settings.transcodeSortCriteria);
@@ -133,6 +141,8 @@ void main() async {
     updateProvider.setAutoCheckUpdates(settings.autoCheckUpdates);
     updateProvider.setLastUpdateCheckAt(settings.lastUpdateCheckAt);
     updateProvider.setSkippedUpdateVersion(settings.skippedUpdateVersion);
+    spectrogramProvider.setColorPalette(settings.spectrogramColorPalette);
+    spectrogramProvider.setFrequencyRange(settings.spectrogramFrequencyRange);
   }
 
   AppConfigs currentConfigsSnapshot() {
@@ -187,6 +197,8 @@ void main() async {
       autoCheckUpdates: updateProvider.autoCheckUpdates,
       lastUpdateCheckAt: updateProvider.lastUpdateCheckAt,
       skippedUpdateVersion: updateProvider.skippedUpdateVersion,
+      spectrogramColorPalette: spectrogramProvider.colorPalette,
+      spectrogramFrequencyRange: spectrogramProvider.frequencyRange,
     );
   }
 
@@ -217,11 +229,41 @@ void main() async {
     scheduleSave();
   }
 
+  var lastSpectrogramPrefs = (
+    spectrogramProvider.colorPalette,
+    spectrogramProvider.frequencyRange,
+  );
+  void handleSpectrogramChanged() {
+    final next = (
+      spectrogramProvider.colorPalette,
+      spectrogramProvider.frequencyRange,
+    );
+    if (next == lastSpectrogramPrefs) return;
+    lastSpectrogramPrefs = next;
+    scheduleSave();
+  }
+
+  var lastBinaryPaths = (
+    transcodeProvider.customFfmpegPath,
+    transcodeProvider.customFfprobePath,
+  );
+  void handleTranscodeChanged() {
+    scheduleSave();
+    final next = (
+      transcodeProvider.customFfmpegPath,
+      transcodeProvider.customFfprobePath,
+    );
+    if (next == lastBinaryPaths) return;
+    lastBinaryPaths = next;
+    unawaited(spectrogramProvider.refreshBinaryStatus(validateCustom: true));
+  }
+
   localeController.addListener(scheduleSave);
   themeController.addListener(handleThemeChanged);
   audioProvider.addListener(scheduleSave);
-  transcodeProvider.addListener(scheduleSave);
+  transcodeProvider.addListener(handleTranscodeChanged);
   lyricsProvider.addListener(scheduleSave);
+  spectrogramProvider.addListener(handleSpectrogramChanged);
   navigationController.addListener(scheduleSave);
   updateProvider.addListener(handleUpdateChanged);
 
@@ -250,6 +292,7 @@ void main() async {
         ChangeNotifierProvider.value(value: audioProvider),
         ChangeNotifierProvider.value(value: transcodeProvider),
         ChangeNotifierProvider.value(value: lyricsProvider),
+        ChangeNotifierProvider.value(value: spectrogramProvider),
         ChangeNotifierProvider.value(value: localeController),
         ChangeNotifierProvider.value(value: themeController),
         ChangeNotifierProvider.value(value: navigationController),

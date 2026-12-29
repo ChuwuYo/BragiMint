@@ -72,6 +72,17 @@ extension AudioProviderFileOps on AudioProvider {
     }
   }
 
+  Future<int?> addDroppedPaths(List<String> rawPaths) async {
+    if (isBusy || _disposed || rawPaths.isEmpty) return null;
+    return _runProcessing(() async {
+      final expanded = await _expandDroppedPaths(rawPaths);
+      if (_disposed) return null;
+      if (expanded.isEmpty) return 0;
+      await _ingestPaths(expanded);
+      return expanded.length;
+    });
+  }
+
   Future<void> addFiles(List<String> paths) async {
     if (isBusy || paths.isEmpty) return;
     await _runProcessing(() => _ingestPaths(paths));

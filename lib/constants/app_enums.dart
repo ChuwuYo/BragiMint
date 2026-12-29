@@ -8,7 +8,7 @@ enum FileAddMode { append, replace }
 enum ProcessingStatus { pending, success, error }
 
 /// 应用页面枚举
-enum AppPage { home, transcode, lyrics, settings }
+enum AppPage { home, transcode, lyrics, spectrogram, settings }
 
 /// 设置页分类枚举
 enum SettingsCategory { general, appearance, rename, transcode, lyrics }
@@ -161,4 +161,21 @@ enum UpdateActionState {
   readyToRestart,
   cancelled,
   error,
+}
+
+/// Color palette used when rendering spectrogram images.
+enum SpectrogramColorPalette { magma, fire, viridis, rainbow, intensity }
+
+/// Upper frequency bound preset for spectrogram display.
+enum SpectrogramFrequencyRange { full, upTo24k, upTo20k, upTo16k }
+
+/// Categorized error kinds produced during spectrogram generation.
+enum SpectrogramErrorKind {
+  binaryMissing,
+  fileNotFound,
+  permissionDenied,
+  noAudioStream,
+  timeout,
+  processFailed,
+  invalidOutput,
 }

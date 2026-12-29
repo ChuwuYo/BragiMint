@@ -91,7 +91,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Empty state shown initially.
-      expect(find.text('添加音频文件以检查或获取歌词'), findsOneWidget);
+      expect(find.text('拖入或添加音频文件以检查或获取歌词'), findsOneWidget);
 
       // Add a track and verify status badges.
       await lyricsProvider.addFiles(['/music/sunny.flac']);

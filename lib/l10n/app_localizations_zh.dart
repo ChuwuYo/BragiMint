@@ -101,7 +101,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sortByModifiedTime => '按修改时间';
 
   @override
-  String get emptyTitle => '添加音频文件开始整理';
+  String get emptyTitle => '拖入或添加音频文件开始整理';
 
   @override
   String get emptySubtitle => '支持 MP3、FLAC、M4A 等常见音频格式';
@@ -395,7 +395,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get transcodeEmptyTitle => '添加音频文件后即可开始转码';
+  String get transcodeEmptyTitle => '拖入或添加音频文件后即可开始转码';
 
   @override
   String get transcodeEmptySubtitle => '这里会显示探测结果、跳过原因和输出路径';
@@ -657,7 +657,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lyricsStartMatch => '开始匹配';
 
   @override
-  String get lyricsEmptyTitle => '添加音频文件以检查或获取歌词';
+  String get lyricsEmptyTitle => '拖入或添加音频文件以检查或获取歌词';
 
   @override
   String get lyricsEmptySubtitle => '自动识别内嵌及外挂歌词状态，支持批量匹配与单曲手动检索';
@@ -1636,5 +1636,124 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateErrorLaunchFailed => '无法启动安装程序或新版应用，请手动打开下载的文件。';
 
   @override
-  String get updateErrorBusyTasks => '请等待当前音频、歌词或转码任务完成或取消后再安装或重启。';
+  String get updateErrorBusyTasks => '请等待当前音频、歌词、转码或频谱分析任务完成或取消后再安装或重启。';
+
+  @override
+  String get navSpectrogram => '频谱分析';
+
+  @override
+  String get spectrogramEmptyTitle => '拖入或添加音频文件开始查看';
+
+  @override
+  String get spectrogramEmptySubtitle => '导入时仅列出清单，点击单曲后才开始生成频谱图';
+
+  @override
+  String get spectrogramDropOverlay => '松开以添加音频文件或文件夹';
+
+  @override
+  String get spectrogramDropNoValidFiles => '未在拖入内容中找到受支持的音频文件';
+
+  @override
+  String spectrogramDropAdded(int count) {
+    return '已添加 $count 个音频文件';
+  }
+
+  @override
+  String get spectrogramCached => '已缓存';
+
+  @override
+  String spectrogramTrackCount(int count) {
+    return '共 $count 首';
+  }
+
+  @override
+  String spectrogramCachedCount(int count) {
+    return '已缓存 $count 首';
+  }
+
+  @override
+  String get spectrogramBackToList => '返回列表 (Esc)';
+
+  @override
+  String get spectrogramPreviousTrack => '上一首 (←)';
+
+  @override
+  String get spectrogramNextTrack => '下一首 (→)';
+
+  @override
+  String get spectrogramRegenerate => '重新生成';
+
+  @override
+  String get spectrogramExportPng => '导出 PNG';
+
+  @override
+  String get spectrogramExportSuccess => '频谱图已保存为 PNG';
+
+  @override
+  String get spectrogramExportFailed => '导出频谱图失败';
+
+  @override
+  String get spectrogramPalette => '配色方案';
+
+  @override
+  String get spectrogramPaletteFire => '火焰';
+
+  @override
+  String get spectrogramPaletteMagma => '岩浆';
+
+  @override
+  String get spectrogramPaletteViridis => '翠紫';
+
+  @override
+  String get spectrogramPaletteRainbow => '彩虹';
+
+  @override
+  String get spectrogramPaletteIntensity => '经典强度';
+
+  @override
+  String get spectrogramFrequencyRange => '频率范围';
+
+  @override
+  String get spectrogramRangeFull => '完整 (Nyquist)';
+
+  @override
+  String get spectrogramRange24k => '0–24 kHz';
+
+  @override
+  String get spectrogramRange20k => '0–20 kHz';
+
+  @override
+  String get spectrogramRange16k => '0–16 kHz';
+
+  @override
+  String get spectrogramZoomIn => '放大 (+)';
+
+  @override
+  String get spectrogramZoomOut => '缩小 (-)';
+
+  @override
+  String get spectrogramZoomReset => '重置缩放 (0)';
+
+  @override
+  String get spectrogramGenerating => '正在生成频谱图...';
+
+  @override
+  String get spectrogramErrorNoAudioStream => '未在该文件中检测到有效音频流。';
+
+  @override
+  String get spectrogramErrorInvalidOutput => '无法解析生成的频谱图图像。';
+
+  @override
+  String get spectrogramRetry => '重试';
+
+  @override
+  String get spectrogramChannelMono => '单声道';
+
+  @override
+  String get spectrogramChannelStereo => '立体声';
+
+  @override
+  String spectrogramChannelCount(int count) {
+    return '$count 声道';
+  }
 }

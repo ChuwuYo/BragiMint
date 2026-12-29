@@ -10,6 +10,8 @@
 
 #include "win32_window.h"
 
+class FileDropTarget;
+
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
  public:
@@ -33,6 +35,15 @@ class FlutterWindow : public Win32Window {
 
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+
+  void SetDropEnabled(bool enabled);
+  void UnregisterFileDropTarget();
+
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      file_drop_channel_;
+
+  FileDropTarget* drop_target_ = nullptr;
+  HWND drop_target_hwnd_ = nullptr;
 
   bool in_size_move_ = false;
 };

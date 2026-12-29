@@ -33,6 +33,12 @@ class LyricsProvider with ChangeNotifier {
     })?
     scanDirectory,
     @visibleForTesting
+    Future<List<String>> Function(
+      List<String> rawPaths, {
+      List<String>? allowedExtensions,
+    })?
+    expandDroppedPaths,
+    @visibleForTesting
     Future<String?> Function({
       required String fileName,
       required String content,
@@ -48,6 +54,8 @@ class LyricsProvider with ChangeNotifier {
        _pickFiles = pickFiles ?? FileService.pickFiles,
        _pickDirectory = pickDirectory ?? FileService.pickDirectory,
        _scanDirectory = scanDirectory ?? FileService.scanDirectory,
+       _expandDroppedPaths =
+           expandDroppedPaths ?? FileService.expandDroppedAudioPaths,
        _saveTextFile = saveTextFile ?? FileService.saveTextFile {
     _coordinatorListener = FileTaskListener(
       onFileRenamed: _handleCoordinatorPathMoved,
@@ -72,6 +80,11 @@ class LyricsProvider with ChangeNotifier {
     List<String>? allowedExtensions,
   })
   _scanDirectory;
+  final Future<List<String>> Function(
+    List<String> rawPaths, {
+    List<String>? allowedExtensions,
+  })
+  _expandDroppedPaths;
   final Future<String?> Function({
     required String fileName,
     required String content,
@@ -454,6 +467,29 @@ class LyricsProvider with ChangeNotifier {
       }
       completed += loaded.length;
       _progress = completed / uniqueNewPaths.length;
+      _safeNotifyListeners();
+    }
+  }
+
+  Future<int?> addDroppedPaths(List<String> rawPaths) async {
+    if (_isBusy || _disposed || rawPaths.isEmpty) return null;
+    _rescanGeneration++;
+    _isBusy = true;
+    _progress = 0.0;
+    _safeNotifyListeners();
+    try {
+      final expanded = await _expandDroppedPaths(rawPaths);
+      if (_disposed) return null;
+      if (expanded.isEmpty) return 0;
+      await _ingestPaths(
+        expanded,
+        replace: false,
+        artistSplitDelimiters: _coordinator.artistSplitDelimiters,
+      );
+      return expanded.length;
+    } finally {
+      _finishBusy();
+      _progress = 0.0;
       _safeNotifyListeners();
     }
   }

@@ -1,2 +1,4 @@
 *.iss text eol=crlf
 lib/l10n/app_localizations*.dart linguist-generated=true
+linux/flutter/generated_* text eol=lf linguist-generated=true
+windows/flutter/generated_* text eol=lf linguist-generated=true

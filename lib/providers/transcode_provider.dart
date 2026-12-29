@@ -59,6 +59,11 @@ class TranscodeProvider extends ChangeNotifier {
     List<String>? allowedExtensions,
   })
   _scanDirectory;
+  final Future<List<String>> Function(
+    List<String> rawPaths, {
+    List<String>? allowedExtensions,
+  })
+  _expandDroppedPaths;
 
   static bool _defaultDirectoryExists(String path) =>
       Directory(path).existsSync();
@@ -124,6 +129,12 @@ class TranscodeProvider extends ChangeNotifier {
       List<String>? allowedExtensions,
     })?
     scanDirectory,
+    @visibleForTesting
+    Future<List<String>> Function(
+      List<String> rawPaths, {
+      List<String>? allowedExtensions,
+    })?
+    expandDroppedPaths,
   }) : _coordinator = coordinator ?? FileTaskCoordinator(),
        _binaryService = binaryService ?? const FfmpegBinaryService(),
        _customFfmpegPathNotifier = customFfmpegPathNotifier,
@@ -136,7 +147,9 @@ class TranscodeProvider extends ChangeNotifier {
        _pickDirectory = pickDirectory ?? FileService.pickDirectory,
        _pickExecutableFile =
            pickExecutableFile ?? FileService.pickExecutableFile,
-       _scanDirectory = scanDirectory ?? FileService.scanDirectory {
+       _scanDirectory = scanDirectory ?? FileService.scanDirectory,
+       _expandDroppedPaths =
+           expandDroppedPaths ?? FileService.expandDroppedAudioPaths {
     _coordinatorListener = FileTaskListener(
       onFileRenamed: _handleCoordinatorFileRenamed,
     );
@@ -605,6 +618,32 @@ class TranscodeProvider extends ChangeNotifier {
     );
     if (_items.length != before) {
       _refreshDecisions();
+    }
+  }
+
+  Future<int?> addDroppedPaths(List<String> rawPaths) async {
+    if (_isBusy || _disposed || rawPaths.isEmpty) return null;
+    _isBusy = true;
+    _progress = 0.0;
+    _safeNotifyListeners();
+
+    try {
+      await refreshBinaryStatus();
+      if (_disposed || _probeService == null) {
+        return null;
+      }
+      final expanded = await _expandDroppedPaths(
+        rawPaths,
+        allowedExtensions: AppConstants.supportedTranscodeInputExtensions,
+      );
+      if (_disposed) return null;
+      if (expanded.isEmpty) return 0;
+      await _ingestPaths(expanded, replace: false);
+      return expanded.length;
+    } finally {
+      _isBusy = false;
+      _progress = 0.0;
+      _safeNotifyListeners();
     }
   }
 
