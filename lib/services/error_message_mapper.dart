@@ -4,6 +4,7 @@ import 'dart:io';
 import '../constants.dart';
 import '../l10n/app_localizations.dart';
 import 'ffmpeg_binary_service.dart';
+import 'ffmpeg_installer_service.dart';
 import 'lyrics/lyrics_io_service.dart';
 import 'update_service.dart';
 
@@ -28,11 +29,38 @@ class ErrorMessageMapper {
     AppLocalizations l10n,
     FfmpegBinaryErrorKind kind,
   ) => switch (kind) {
-    FfmpegBinaryErrorKind.missing => l10n.transcodeSkipBinaryMissing,
-    FfmpegBinaryErrorKind.customFfmpegInvalid =>
-      l10n.transcodeCustomFfmpegInvalid,
+    FfmpegBinaryErrorKind.missing => l10n.ffmpegBinaryMissing,
+    FfmpegBinaryErrorKind.customFfmpegInvalid => l10n.ffmpegCustomFfmpegInvalid,
     FfmpegBinaryErrorKind.customFfprobeInvalid =>
-      l10n.transcodeCustomFfprobeInvalid,
+      l10n.ffmpegCustomFfprobeInvalid,
+    FfmpegBinaryErrorKind.ffmpegInvalid => l10n.ffmpegBinaryInvalid,
+    FfmpegBinaryErrorKind.ffprobeInvalid => l10n.ffprobeBinaryInvalid,
+  };
+
+  static String formatFfmpegInstallError(
+    AppLocalizations l10n,
+    FfmpegInstallErrorKind kind,
+  ) => switch (kind) {
+    FfmpegInstallErrorKind.network => l10n.ffmpegInstallErrorNetwork,
+    FfmpegInstallErrorKind.rateLimited => l10n.ffmpegInstallErrorRateLimited,
+    FfmpegInstallErrorKind.unsafeUrl => l10n.ffmpegInstallErrorUnsafeUrl,
+    FfmpegInstallErrorKind.tooManyRedirects =>
+      l10n.ffmpegInstallErrorTooManyRedirects,
+    FfmpegInstallErrorKind.tooLarge => l10n.ffmpegInstallErrorTooLarge,
+    FfmpegInstallErrorKind.timeout => l10n.ffmpegInstallErrorTimeout,
+    FfmpegInstallErrorKind.checksumMissing =>
+      l10n.ffmpegInstallErrorChecksumMissing,
+    FfmpegInstallErrorKind.checksumMismatch =>
+      l10n.ffmpegInstallErrorChecksumMismatch,
+    FfmpegInstallErrorKind.extractFailed =>
+      l10n.ffmpegInstallErrorExtractFailed,
+    FfmpegInstallErrorKind.validationFailed =>
+      l10n.ffmpegInstallErrorValidationFailed,
+    FfmpegInstallErrorKind.fileSystem => l10n.ffmpegInstallErrorFileSystem,
+    FfmpegInstallErrorKind.busyTasks => l10n.ffmpegInstallErrorBusyTasks,
+    FfmpegInstallErrorKind.unsupportedPlatform =>
+      l10n.ffmpegInstallErrorUnsupported,
+    FfmpegInstallErrorKind.cancelled => l10n.ffmpegInstallCancelled,
   };
 
   static String formatUpdateError(
@@ -58,7 +86,7 @@ class ErrorMessageMapper {
     AppLocalizations l10n,
     SpectrogramErrorKind kind,
   ) => switch (kind) {
-    SpectrogramErrorKind.binaryMissing => l10n.transcodeSkipBinaryMissing,
+    SpectrogramErrorKind.binaryMissing => l10n.ffmpegBinaryMissing,
     SpectrogramErrorKind.fileNotFound => l10n.errorFileNotFound,
     SpectrogramErrorKind.permissionDenied => l10n.errorPermissionDenied,
     SpectrogramErrorKind.noAudioStream => l10n.spectrogramErrorNoAudioStream,
@@ -71,27 +99,28 @@ class ErrorMessageMapper {
     AppLocalizations l10n,
     FfmpegBinaryErrorKind? errorKind,
   ) => switch (errorKind) {
-    null => l10n.transcodeRefreshBinarySuccess,
-    FfmpegBinaryErrorKind.missing => l10n.transcodeRefreshBinaryStillMissing,
+    null => l10n.ffmpegRefreshBinarySuccess,
+    FfmpegBinaryErrorKind.missing => l10n.ffmpegRefreshBinaryStillMissing,
     _ => formatBinaryError(l10n, errorKind),
   };
 
   static String formatBinaryMissingHint(AppLocalizations l10n) =>
       Platform.isWindows
-      ? l10n.transcodeBinaryMissingHintWindows
-      : l10n.transcodeBinaryMissingHintLinux;
+      ? l10n.ffmpegBinaryMissingHintWindows
+      : l10n.ffmpegBinaryMissingHintLinux;
 
-  static String? formatBinaryErrorKey(AppLocalizations l10n, String? key) =>
-      switch (key) {
-        null => null,
-        AppConstants.transcodeSkipBinaryMissing =>
-          l10n.transcodeSkipBinaryMissing,
-        AppConstants.transcodeCustomFfmpegInvalid =>
-          l10n.transcodeCustomFfmpegInvalid,
-        AppConstants.transcodeCustomFfprobeInvalid =>
-          l10n.transcodeCustomFfprobeInvalid,
-        _ => key,
-      };
+  static String? formatBinaryErrorKey(
+    AppLocalizations l10n,
+    String? key,
+  ) => switch (key) {
+    null => null,
+    AppConstants.ffmpegBinaryMissing => l10n.ffmpegBinaryMissing,
+    AppConstants.ffmpegCustomFfmpegInvalid => l10n.ffmpegCustomFfmpegInvalid,
+    AppConstants.ffmpegCustomFfprobeInvalid => l10n.ffmpegCustomFfprobeInvalid,
+    AppConstants.ffmpegBinaryInvalid => l10n.ffmpegBinaryInvalid,
+    AppConstants.ffprobeBinaryInvalid => l10n.ffprobeBinaryInvalid,
+    _ => key,
+  };
 
   static String format(Object error, AppLocalizations l10n) {
     if (error is LyricPartialSaveException) return format(error.cause, l10n);
@@ -146,12 +175,16 @@ class ErrorMessageMapper {
         return l10n.transcodeSkipNoOutputDirectory;
       case AppConstants.transcodeSkipOutputDirectoryMissing:
         return l10n.transcodeOutputDirectoryMissing;
-      case AppConstants.transcodeSkipBinaryMissing:
-        return l10n.transcodeSkipBinaryMissing;
-      case AppConstants.transcodeCustomFfmpegInvalid:
-        return l10n.transcodeCustomFfmpegInvalid;
-      case AppConstants.transcodeCustomFfprobeInvalid:
-        return l10n.transcodeCustomFfprobeInvalid;
+      case AppConstants.ffmpegBinaryMissing:
+        return l10n.ffmpegBinaryMissing;
+      case AppConstants.ffmpegCustomFfmpegInvalid:
+        return l10n.ffmpegCustomFfmpegInvalid;
+      case AppConstants.ffmpegCustomFfprobeInvalid:
+        return l10n.ffmpegCustomFfprobeInvalid;
+      case AppConstants.ffmpegBinaryInvalid:
+        return l10n.ffmpegBinaryInvalid;
+      case AppConstants.ffprobeBinaryInvalid:
+        return l10n.ffprobeBinaryInvalid;
     }
 
     if (raw.startsWith('metadataWriteFailed:')) {

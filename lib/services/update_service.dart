@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:http/http.dart' as http;
@@ -10,11 +9,13 @@ import 'package:path/path.dart' as p;
 
 import '../constants.dart';
 import '../models/app_update_info.dart';
-import 'file_service.dart';
-import 'http_source_support.dart';
+import 'github_release_support.dart';
+import 'http_download_support.dart';
 import 'platform_launcher.dart';
 import 'platform_paths.dart';
 import 'system_proxy_resolver.dart';
+
+export 'http_download_support.dart' show CancelToken;
 
 /// Structured failure kinds surfaced by [UpdateService].
 enum UpdateErrorKind {
@@ -46,37 +47,7 @@ class UpdateException implements Exception {
 }
 
 /// Cooperative cancellation handle that aborts active stream downloads immediately.
-class UpdateCancelToken {
-  bool _cancelled = false;
-  final Completer<void> _cancelCompleter = Completer<void>();
-  final List<void Function()> _listeners = [];
-
-  bool get isCancelled => _cancelled;
-
-  Future<void> get cancelled => _cancelCompleter.future;
-
-  void cancel() {
-    if (_cancelled) return;
-    _cancelled = true;
-    if (!_cancelCompleter.isCompleted) {
-      _cancelCompleter.complete();
-    }
-    final snapshot = List<void Function()>.of(_listeners);
-    _listeners.clear();
-    for (final listener in snapshot) {
-      listener();
-    }
-  }
-
-  void Function() onCancel(void Function() listener) {
-    if (_cancelled) {
-      listener();
-      return () {};
-    }
-    _listeners.add(listener);
-    return () => _listeners.remove(listener);
-  }
-}
+typedef UpdateCancelToken = CancelToken;
 
 /// Resolved destination directory and whether direct AppImage replacement applies.
 typedef DownloadDestination = ({
@@ -137,16 +108,6 @@ class UpdatePlatformLauncher {
   }
 }
 
-class _DigestSink implements Sink<Digest> {
-  Digest? value;
-
-  @override
-  void add(Digest data) => value = data;
-
-  @override
-  void close() {}
-}
-
 class UpdateService {
   UpdateService({
     http.Client? client,
@@ -182,10 +143,6 @@ class UpdateService {
   final bool? _isWindowsOverride;
   final bool? _isLinuxOverride;
   InstallChannel? _cachedInstallChannel;
-
-  static final RegExp _sha256DigestPattern = RegExp(
-    r'^sha256:([0-9a-fA-F]{64})$',
-  );
 
   static String appImageStagingFileName(String assetName) =>
       '$assetName${AppConstants.updateAppImageStagingSuffix}';
@@ -283,25 +240,15 @@ class UpdateService {
   }
 
   /// Whether [uri] is a safe HTTPS GitHub release/download URL.
-  static bool isTrustedUpdateUri(Uri uri) {
-    if (uri.scheme.toLowerCase() != 'https') return false;
-    if (uri.userInfo.isNotEmpty) return false;
-    final host = uri.host.toLowerCase();
-    if (host.isEmpty) return false;
-    return AppConstants.trustedUpdateDownloadHostSuffixes.any(
-      (suffix) => host == suffix || host.endsWith('.$suffix'),
-    );
-  }
+  static bool isTrustedUpdateUri(Uri uri) =>
+      HttpDownloadSupport.isTrustedHttpsUri(
+        uri,
+        AppConstants.trustedUpdateDownloadHostSuffixes,
+      );
 
   /// Validates a release asset filename to prevent path traversal.
-  static String? sanitizeAssetFileName(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty || trimmed == '.' || trimmed == '..') return null;
-    if (trimmed.contains('/') || trimmed.contains(r'\')) return null;
-    if (p.basename(trimmed) != trimmed) return null;
-    if (AppConstants.invalidFilenameChars.hasMatch(trimmed)) return null;
-    return trimmed;
-  }
+  static String? sanitizeAssetFileName(String raw) =>
+      GitHubReleaseSupport.sanitizeAssetFileName(raw);
 
   /// Escapes [filePath] with POSIX single quotes for `sudo apt install`.
   static String buildDebInstallCommand(String filePath) {
@@ -343,62 +290,31 @@ class UpdateService {
 
   /// Parses GitHub's `/releases/latest` JSON payload into [AppUpdateRelease].
   static AppUpdateRelease? parseReleaseJson(Map<String, dynamic> json) {
-    if (json['draft'] == true) return null;
-    final tagName = json['tag_name'];
-    if (tagName is! String) return null;
-    final version = AppVersion.tryParse(tagName);
+    final release = GitHubReleaseSupport.parseReleaseJson(
+      json,
+      fallbackHtmlUrl: Uri.parse(AppConstants.githubReleasesLatestPageUrl),
+      isTrustedUri: isTrustedUpdateUri,
+    );
+    if (release == null) return null;
+    return _toAppUpdateRelease(release);
+  }
+
+  static AppUpdateRelease? _toAppUpdateRelease(GitHubRelease release) {
+    final version = AppVersion.tryParse(release.tagName);
     if (version == null) return null;
-
-    final rawHtmlUrl = json['html_url'];
-    final parsedHtmlUrl = rawHtmlUrl is String
-        ? Uri.tryParse(rawHtmlUrl)
-        : null;
-    final htmlUrl = parsedHtmlUrl != null && isTrustedUpdateUri(parsedHtmlUrl)
-        ? parsedHtmlUrl
-        : Uri.parse(AppConstants.githubReleasesLatestPageUrl);
-
-    final rawAssets = json['assets'];
-    final assets = <UpdateAsset>[];
-    if (rawAssets is List) {
-      for (final item in rawAssets) {
-        if (item is! Map<String, dynamic>) continue;
-        final state = item['state'];
-        if (state is String && state != 'uploaded') continue;
-        final rawName = item['name'];
-        final rawUrl = item['browser_download_url'];
-        final rawSize = item['size'];
-        if (rawName is! String || rawUrl is! String || rawSize is! int) {
-          continue;
-        }
-        if (rawSize <= 0) continue;
-        final safeName = sanitizeAssetFileName(rawName);
-        if (safeName == null) continue;
-        final uri = Uri.tryParse(rawUrl);
-        if (uri == null || !isTrustedUpdateUri(uri)) continue;
-
-        String? sha256Hex;
-        final digest = item['digest'];
-        if (digest is String) {
-          final match = _sha256DigestPattern.firstMatch(digest.trim());
-          sha256Hex = match?.group(1)?.toLowerCase();
-        }
-        assets.add(
-          UpdateAsset(
-            name: safeName,
-            downloadUrl: uri,
-            size: rawSize,
-            sha256: sha256Hex,
-          ),
-        );
-      }
-    }
-
-    final rawBody = json['body'];
     return AppUpdateRelease(
       version: version,
-      body: rawBody is String ? rawBody : '',
-      htmlUrl: htmlUrl,
-      assets: List.unmodifiable(assets),
+      body: release.body,
+      htmlUrl: release.htmlUrl,
+      assets: List.unmodifiable([
+        for (final asset in release.assets)
+          UpdateAsset(
+            name: asset.name,
+            downloadUrl: asset.downloadUrl,
+            size: asset.size,
+            sha256: asset.sha256,
+          ),
+      ]),
     );
   }
 
@@ -442,47 +358,27 @@ class UpdateService {
   /// Fetches metadata for the latest published GitHub Release.
   Future<AppUpdateRelease> fetchLatestRelease() async {
     await _proxyResolver?.refresh();
-    final uri = Uri.parse(AppConstants.githubLatestReleaseApiUrl);
-    final result = await HttpSourceSupport.fetchBoundedHttps(
-      _client,
-      uri,
-      maxBytes: AppConstants.updateApiMaxBytes,
-      timeout: AppConstants.updateApiTimeout,
-      clock: _clock,
-      maxRedirects: AppConstants.updateMaxRedirects,
-      headers: const {
-        'Accept': AppConstants.githubApiAcceptHeader,
-        'X-GitHub-Api-Version': AppConstants.githubApiVersionHeader,
-        'User-Agent': AppConstants.appUserAgent,
-      },
-      validateUri: (target, _, _) => isTrustedUpdateUri(target),
-      swallowStreamErrors: true,
-      swallowSendErrors: true,
-    );
-
-    switch (result) {
-      case BoundedFetchHttpError(
-        :final statusCode,
-        :final retryAfterHeader,
-        :final rateLimitRemainingHeader,
-      ):
-        throw _httpErrorToException(
-          statusCode,
-          retryAfterHeader: retryAfterHeader,
-          rateLimitRemainingHeader: rateLimitRemainingHeader,
-        );
-      case BoundedFetchRejected(:final reason):
-        throw _rejectedFailureToException(reason);
-      case BoundedFetchSuccess(:final bytes):
-        final json = HttpSourceSupport.tryDecodeJsonObject(bytes);
-        if (json == null) {
-          throw const UpdateException(UpdateErrorKind.invalidResponse);
-        }
-        final release = parseReleaseJson(json);
-        if (release == null) {
-          throw const UpdateException(UpdateErrorKind.invalidResponse);
-        }
-        return release;
+    try {
+      final release = await GitHubReleaseSupport.fetchLatestRelease(
+        client: _client,
+        apiUri: Uri.parse(AppConstants.githubLatestReleaseApiUrl),
+        fallbackHtmlUrl: Uri.parse(AppConstants.githubReleasesLatestPageUrl),
+        isTrustedUri: isTrustedUpdateUri,
+        timeout: AppConstants.updateApiTimeout,
+        maxBytes: AppConstants.updateApiMaxBytes,
+        maxRedirects: AppConstants.updateMaxRedirects,
+        clock: _clock,
+      );
+      if (release == null) {
+        throw const UpdateException(UpdateErrorKind.invalidResponse);
+      }
+      final parsed = _toAppUpdateRelease(release);
+      if (parsed == null) {
+        throw const UpdateException(UpdateErrorKind.invalidResponse);
+      }
+      return parsed;
+    } on DownloadException catch (e) {
+      throw _downloadErrorToUpdateException(e);
     }
   }
 
@@ -614,226 +510,29 @@ class UpdateService {
     }
 
     await _ensureDirectory(targetDirectory);
-
     final finalPath = p.join(targetDirectory.path, safeName);
-    final partFile = File('$finalPath${AppConstants.updatePartFileSuffix}');
-
     await _proxyResolver?.refresh();
-    if (cancelToken?.isCancelled == true) {
-      throw const UpdateException(UpdateErrorKind.cancelled);
-    }
-
-    final opened = await HttpSourceSupport.openBoundedHttpsStream(
-      _client,
-      asset.downloadUrl,
-      timeout: AppConstants.updateDownloadTimeout,
-      clock: _clock,
-      maxRedirects: AppConstants.updateMaxRedirects,
-      headers: const {'User-Agent': AppConstants.appUserAgent},
-      swallowSendErrors: true,
-      isCancelled: () => cancelToken?.isCancelled ?? false,
-      cancelFuture: cancelToken?.cancelled,
-      validateUri: (target, _, _) => isTrustedUpdateUri(target),
-    );
-    if (cancelToken?.isCancelled == true) {
-      if (opened case BoundedStreamSuccess(:final response)) {
-        await HttpSourceSupport.cancelStream(response.stream);
-      }
-      throw const UpdateException(UpdateErrorKind.cancelled);
-    }
-
-    final http.StreamedResponse response;
-    final DateTime deadline;
-    switch (opened) {
-      case BoundedStreamHttpError(
-        :final statusCode,
-        :final retryAfterHeader,
-        :final rateLimitRemainingHeader,
-      ):
-        throw _httpErrorToException(
-          statusCode,
-          retryAfterHeader: retryAfterHeader,
-          rateLimitRemainingHeader: rateLimitRemainingHeader,
-        );
-      case BoundedStreamRejected(:final reason):
-        throw _rejectedFailureToException(reason);
-      case BoundedStreamSuccess(
-        response: final res,
-        deadline: final streamDeadline,
-      ):
-        response = res;
-        deadline = streamDeadline;
-    }
-
-    final totalBytes =
-        response.contentLength != null && response.contentLength! > 0
-        ? response.contentLength!
-        : asset.size;
-    if (totalBytes > AppConstants.updateAssetMaxBytes) {
-      await HttpSourceSupport.cancelStream(response.stream);
-      throw const UpdateException(UpdateErrorKind.tooLarge);
-    }
-
-    final remaining = deadline.difference(_clock());
-    if (remaining <= Duration.zero) {
-      await HttpSourceSupport.cancelStream(response.stream);
-      throw const UpdateException(UpdateErrorKind.timeout);
-    }
-
-    IOSink? sink;
-    var received = 0;
-    final shouldVerifySha256 = asset.hasSha256;
-    final digestSink = shouldVerifySha256 ? _DigestSink() : null;
-    final hasher = shouldVerifySha256
-        ? sha256.startChunkedConversion(digestSink!)
-        : null;
-    var completed = false;
-    var streamSubscribed = false;
-    StreamSubscription<List<int>>? sub;
-    Timer? timer;
-    void Function()? detachCancel;
-
-    if (FileSystemEntity.isLinkSync(partFile.path)) {
-      await HttpSourceSupport.cancelStream(response.stream);
-      throw const UpdateException(
-        UpdateErrorKind.fileSystem,
-        'Refusing to write through symbolic link',
-      );
-    }
 
     try {
-      sink = partFile.openWrite();
-      final completer = Completer<void>();
-
-      void finishError(Object error, [StackTrace? stack]) {
-        if (completer.isCompleted) return;
-        timer?.cancel();
-        if (sub != null) {
-          unawaited(sub.cancel().catchError((Object _) {}));
-        }
-        completer.completeError(error, stack ?? StackTrace.current);
-      }
-
-      void finishOk() {
-        if (completer.isCompleted) return;
-        timer?.cancel();
-        completer.complete();
-      }
-
-      timer = Timer(remaining, () {
-        finishError(const UpdateException(UpdateErrorKind.timeout));
-      });
-
-      if (cancelToken != null) {
-        detachCancel = cancelToken.onCancel(() {
-          finishError(const UpdateException(UpdateErrorKind.cancelled));
-        });
-      }
-
-      unawaited(
-        sink.done.catchError((Object error, StackTrace stack) {
-          finishError(
-            error is FileSystemException
-                ? UpdateException(UpdateErrorKind.fileSystem, error.message)
-                : UpdateException(UpdateErrorKind.fileSystem, error.toString()),
-            stack,
-          );
-        }),
+      return await HttpDownloadSupport.downloadToFile(
+        client: _client,
+        uri: asset.downloadUrl,
+        targetPath: finalPath,
+        maxBytes: AppConstants.updateAssetMaxBytes,
+        timeout: AppConstants.updateDownloadTimeout,
+        isTrustedUri: isTrustedUpdateUri,
+        headers: const {'User-Agent': AppConstants.appUserAgent},
+        maxRedirects: AppConstants.updateMaxRedirects,
+        expectedSize: asset.size,
+        expectedSha256: asset.sha256,
+        partFileSuffix: AppConstants.updatePartFileSuffix,
+        clock: _clock,
+        cancelToken: cancelToken,
+        onProgress: onProgress,
+        onVerifying: onVerifying,
       );
-
-      if (!completer.isCompleted) {
-        streamSubscribed = true;
-        sub = response.stream.listen(
-          (chunk) {
-            if (completer.isCompleted) return;
-            if (cancelToken?.isCancelled == true) {
-              finishError(const UpdateException(UpdateErrorKind.cancelled));
-              return;
-            }
-            if (_clock().isAfter(deadline)) {
-              finishError(const UpdateException(UpdateErrorKind.timeout));
-              return;
-            }
-            received += chunk.length;
-            if (received > AppConstants.updateAssetMaxBytes) {
-              finishError(const UpdateException(UpdateErrorKind.tooLarge));
-              return;
-            }
-            hasher?.add(chunk);
-            sink!.add(chunk);
-            onProgress?.call(received, totalBytes);
-          },
-          onError: (Object error, StackTrace stack) {
-            if (error is UpdateException) {
-              finishError(error, stack);
-            } else {
-              finishError(
-                UpdateException(UpdateErrorKind.network, error.toString()),
-                stack,
-              );
-            }
-          },
-          onDone: finishOk,
-          cancelOnError: true,
-        );
-      }
-
-      await completer.future;
-      if (cancelToken?.isCancelled == true) {
-        throw const UpdateException(UpdateErrorKind.cancelled);
-      }
-      if (asset.size > 0 && received != asset.size) {
-        throw UpdateException(
-          UpdateErrorKind.network,
-          'Incomplete download ($received / ${asset.size})',
-        );
-      }
-      await sink.flush();
-      await sink.close();
-      sink = null;
-      if (cancelToken?.isCancelled == true) {
-        throw const UpdateException(UpdateErrorKind.cancelled);
-      }
-
-      if (shouldVerifySha256) {
-        onVerifying?.call();
-        hasher!.close();
-        final actualHex = digestSink!.value!.toString().toLowerCase();
-        if (actualHex != asset.sha256) {
-          throw const UpdateException(UpdateErrorKind.checksumMismatch);
-        }
-        if (cancelToken?.isCancelled == true) {
-          throw const UpdateException(UpdateErrorKind.cancelled);
-        }
-      }
-
-      await FileService.replaceFileAtomically(partFile.path, finalPath);
-      completed = true;
-      return finalPath;
-    } on UpdateException {
-      rethrow;
-    } on FileSystemException catch (e) {
-      throw UpdateException(UpdateErrorKind.fileSystem, e.message);
-    } on Object catch (e) {
-      throw UpdateException(UpdateErrorKind.network, e.toString());
-    } finally {
-      timer?.cancel();
-      detachCancel?.call();
-      if (sub != null) {
-        unawaited(sub.cancel().catchError((Object _) {}));
-      } else if (!streamSubscribed) {
-        unawaited(HttpSourceSupport.cancelStream(response.stream));
-      }
-      if (sink != null) {
-        try {
-          await sink.close();
-        } on Object {
-          // Best-effort close.
-        }
-      }
-      if (!completed) {
-        await _tryDelete(partFile);
-      }
+    } on DownloadException catch (e) {
+      throw _downloadErrorToUpdateException(e);
     }
   }
 
@@ -845,22 +544,11 @@ class UpdateService {
   Future<bool?> verifyCachedFileSha256(
     String filePath,
     String expectedSha256,
-  ) async {
-    if (FileSystemEntity.isLinkSync(filePath)) return false;
-    final file = File(filePath);
-    try {
-      if (!await file.exists()) return null;
-      final digest = await sha256.bind(file.openRead()).first;
-      final matches =
-          digest.toString().toLowerCase() == expectedSha256.toLowerCase();
-      if (!matches) {
-        await _tryDelete(file);
-      }
-      return matches;
-    } on FileSystemException {
-      return null;
-    }
-  }
+  ) => HttpDownloadSupport.verifyFileSha256(
+    filePath,
+    expectedSha256,
+    deleteOnMismatch: true,
+  );
 
   /// Atomically replaces the running AppImage with [downloadedPath].
   ///
@@ -911,44 +599,18 @@ class UpdateService {
     }
   }
 
-  static UpdateException _httpErrorToException(
-    int statusCode, {
-    String? retryAfterHeader,
-    String? rateLimitRemainingHeader,
-  }) {
-    final isRateLimited =
-        statusCode == 429 ||
-        (statusCode == 403 &&
-            (rateLimitRemainingHeader?.trim() == '0' ||
-                (retryAfterHeader != null &&
-                    retryAfterHeader.trim().isNotEmpty)));
-    if (isRateLimited) {
-      return UpdateException(UpdateErrorKind.rateLimited, '$statusCode');
-    }
-    return UpdateException(UpdateErrorKind.network, '$statusCode');
-  }
-
-  static UpdateException _rejectedFailureToException(
-    BoundedFetchFailure reason,
-  ) => switch (reason) {
-    BoundedFetchFailure.timeout => const UpdateException(
-      UpdateErrorKind.timeout,
-    ),
-    BoundedFetchFailure.unsafeUri => const UpdateException(
-      UpdateErrorKind.unsafeUrl,
-    ),
-    BoundedFetchFailure.tooManyRedirects => const UpdateException(
-      UpdateErrorKind.tooManyRedirects,
-    ),
-    BoundedFetchFailure.tooLarge => const UpdateException(
-      UpdateErrorKind.tooLarge,
-    ),
-    BoundedFetchFailure.cancelled => const UpdateException(
-      UpdateErrorKind.cancelled,
-    ),
-    BoundedFetchFailure.redirectFailed || BoundedFetchFailure.streamError =>
-      const UpdateException(UpdateErrorKind.network),
-  };
+  static UpdateException _downloadErrorToUpdateException(DownloadException e) =>
+      UpdateException(switch (e.kind) {
+        DownloadErrorKind.network => UpdateErrorKind.network,
+        DownloadErrorKind.rateLimited => UpdateErrorKind.rateLimited,
+        DownloadErrorKind.unsafeUrl => UpdateErrorKind.unsafeUrl,
+        DownloadErrorKind.tooManyRedirects => UpdateErrorKind.tooManyRedirects,
+        DownloadErrorKind.tooLarge => UpdateErrorKind.tooLarge,
+        DownloadErrorKind.timeout => UpdateErrorKind.timeout,
+        DownloadErrorKind.checksumMismatch => UpdateErrorKind.checksumMismatch,
+        DownloadErrorKind.fileSystem => UpdateErrorKind.fileSystem,
+        DownloadErrorKind.cancelled => UpdateErrorKind.cancelled,
+      }, e.detail);
 
   static Future<void> _tryDelete(File file) async {
     try {

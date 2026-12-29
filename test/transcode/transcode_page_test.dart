@@ -11,6 +11,7 @@ import 'package:bragimint/constants.dart';
 import 'package:bragimint/l10n/app_localizations.dart';
 import 'package:bragimint/main.dart';
 import 'package:bragimint/providers/audio_provider.dart';
+import 'package:bragimint/providers/ffmpeg_binary_provider.dart';
 import 'package:bragimint/providers/locale_provider.dart';
 import 'package:bragimint/providers/lyrics_provider.dart';
 import 'package:bragimint/providers/navigation_provider.dart';
@@ -42,6 +43,9 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: audioProvider),
+          ChangeNotifierProvider<FfmpegBinaryProvider>.value(
+            value: transcodeProvider.ffmpegProvider,
+          ),
           ChangeNotifierProvider.value(value: transcodeProvider),
           ChangeNotifierProvider.value(value: LyricsProvider()),
           ChangeNotifierProvider(
@@ -64,8 +68,8 @@ void main() {
     expect(
       find.text(
         Platform.isWindows
-            ? 'Install ffmpeg and ffprobe onto PATH, or place ffmpeg.exe and ffprobe.exe in the FFmpeg folder.'
-            : 'Install FFmpeg via your package manager (for example: sudo apt install ffmpeg), or place ffmpeg and ffprobe in the FFmpeg folder.',
+            ? 'Install ffmpeg and ffprobe onto PATH, download the built-in copy in FFmpeg settings, or place ffmpeg.exe and ffprobe.exe in the app tools folder.'
+            : 'Install FFmpeg via your package manager (for example: sudo apt install ffmpeg), or place ffmpeg and ffprobe in the app tools folder.',
       ),
       findsOneWidget,
     );
@@ -93,6 +97,9 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: AudioProvider()),
+          ChangeNotifierProvider<FfmpegBinaryProvider>.value(
+            value: transcodeProvider.ffmpegProvider,
+          ),
           ChangeNotifierProvider.value(value: transcodeProvider),
           ChangeNotifierProvider.value(value: LyricsProvider()),
           ChangeNotifierProvider(

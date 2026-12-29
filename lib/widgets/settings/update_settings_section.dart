@@ -10,6 +10,7 @@ import '../../services/error_message_mapper.dart';
 import '../../services/update_service.dart';
 import '../common/bragimint_snack_bar.dart';
 import '../common/setting_item_header.dart';
+import '../common/status_callout.dart';
 
 class UpdateSettingsSection extends StatelessWidget {
   const UpdateSettingsSection({super.key});
@@ -26,7 +27,8 @@ class UpdateSettingsSection extends StatelessWidget {
     final checkDisabled = provider.isChecking || provider.isActionBusy;
     final showDetails =
         provider.hasAvailableUpdate ||
-        provider.actionState != UpdateActionState.idle;
+        (provider.actionState != UpdateActionState.idle &&
+            provider.actionState != UpdateActionState.cancelled);
 
     Future<void> handleOpenReleasePage() async {
       final ok = await provider.openReleasePage();
@@ -256,7 +258,7 @@ class _InlineUpdateCard extends StatelessWidget {
             if (asset != null)
               _AssetSummary(asset: asset)
             else
-              _StatusCallout(
+              StatusCallout(
                 icon: Icons.info_outline,
                 color: scheme.tertiary,
                 text: l10n.updateNoCompatibleAsset,
@@ -294,7 +296,8 @@ class _InlineUpdateCard extends StatelessWidget {
               ),
             ),
           ],
-          if (actionState != UpdateActionState.idle) ...[
+          if (actionState != UpdateActionState.idle &&
+              actionState != UpdateActionState.cancelled) ...[
             if (release != null)
               const SizedBox(height: AppConstants.spacingMediumSmall),
             _ActionStatusSection(provider: provider),
@@ -308,7 +311,14 @@ class _InlineUpdateCard extends StatelessWidget {
               ..._buildPrimaryAction(context, l10n, provider),
               if (actionState == UpdateActionState.downloading)
                 OutlinedButton(
-                  onPressed: provider.cancelDownload,
+                  onPressed: () {
+                    if (provider.cancelDownload()) {
+                      BragiMintSnackBar.showFloating(
+                        context,
+                        message: l10n.updateDownloadCancelled,
+                      );
+                    }
+                  },
                   child: Text(l10n.cancel),
                 ),
               if (release != null &&
@@ -467,7 +477,8 @@ class _ActionStatusSection extends StatelessWidget {
     final scheme = theme.colorScheme;
 
     return switch (provider.actionState) {
-      UpdateActionState.idle => const SizedBox.shrink(),
+      UpdateActionState.idle ||
+      UpdateActionState.cancelled => const SizedBox.shrink(),
       UpdateActionState.downloading => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -489,13 +500,13 @@ class _ActionStatusSection extends StatelessWidget {
           ),
         ],
       ),
-      UpdateActionState.verifying => _StatusCallout(
+      UpdateActionState.verifying => StatusCallout(
         icon: Icons.verified_user_outlined,
         color: scheme.primary,
         text: l10n.updateVerifying,
         showSpinner: true,
       ),
-      UpdateActionState.installing => _StatusCallout(
+      UpdateActionState.installing => StatusCallout(
         icon: Icons.install_desktop_outlined,
         color: scheme.primary,
         text: provider.installChannel == InstallChannel.windowsInstaller
@@ -506,20 +517,22 @@ class _ActionStatusSection extends StatelessWidget {
       UpdateActionState.readyToRestart => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _StatusCallout(
+          StatusCallout(
             icon: Icons.check_circle_outline,
             color: scheme.primary,
             text: l10n.updateReadyToRestart,
           ),
           if (provider.errorKind != null) ...[
             const SizedBox(height: AppConstants.spacingSmall),
-            _StatusCallout(
+            StatusCallout(
               icon: Icons.error_outline,
               color: scheme.error,
               text: ErrorMessageMapper.formatUpdateError(
                 l10n,
                 provider.errorKind!,
               ),
+              onDismiss: provider.clearActionFeedback,
+              dismissTooltip: l10n.close,
             ),
           ],
         ],
@@ -529,18 +542,15 @@ class _ActionStatusSection extends StatelessWidget {
         l10n,
         scheme,
       ),
-      UpdateActionState.cancelled => _StatusCallout(
-        icon: Icons.cancel_outlined,
-        color: scheme.onSurfaceVariant,
-        text: l10n.updateDownloadCancelled,
-      ),
-      UpdateActionState.error => _StatusCallout(
+      UpdateActionState.error => StatusCallout(
         icon: Icons.error_outline,
         color: scheme.error,
         text: ErrorMessageMapper.formatUpdateError(
           l10n,
           provider.errorKind ?? UpdateErrorKind.network,
         ),
+        onDismiss: provider.clearActionFeedback,
+        dismissTooltip: l10n.close,
       ),
     };
   }
@@ -555,7 +565,7 @@ class _ActionStatusSection extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _StatusCallout(
+          StatusCallout(
             icon: Icons.check_circle_outline,
             color: scheme.primary,
             text: l10n.updateDownloadedDeb,
@@ -616,7 +626,7 @@ class _ActionStatusSection extends StatelessWidget {
       ),
       _ => l10n.updateDownloadedPortable(savedPath),
     };
-    return _StatusCallout(
+    return StatusCallout(
       icon: Icons.check_circle_outline,
       color: scheme.primary,
       text: text,
@@ -654,54 +664,6 @@ class _ChannelChip extends StatelessWidget {
           color: fg,
           fontWeight: highlighted ? FontWeight.w500 : FontWeight.normal,
         ),
-      ),
-    );
-  }
-}
-
-class _StatusCallout extends StatelessWidget {
-  const _StatusCallout({
-    required this.icon,
-    required this.color,
-    required this.text,
-    this.showSpinner = false,
-  });
-
-  final IconData icon;
-  final Color color;
-  final String text;
-  final bool showSpinner;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(AppConstants.spacingMediumSmall),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(AppConstants.borderRadiusMedium),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        children: [
-          if (showSpinner)
-            SizedBox(
-              width: AppConstants.iconSizeSmall,
-              height: AppConstants.iconSizeSmall,
-              child: CircularProgressIndicator(strokeWidth: 2, color: color),
-            )
-          else
-            Icon(icon, size: AppConstants.iconSizeNotice, color: color),
-          const SizedBox(width: AppConstants.spacingSmall),
-          Expanded(
-            child: Text(
-              text,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: color),
-            ),
-          ),
-        ],
       ),
     );
   }

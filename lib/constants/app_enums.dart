@@ -11,7 +11,7 @@ enum ProcessingStatus { pending, success, error }
 enum AppPage { home, transcode, lyrics, spectrogram, settings }
 
 /// 设置页分类枚举
-enum SettingsCategory { general, appearance, rename, transcode, lyrics }
+enum SettingsCategory { general, appearance, rename, transcode, lyrics, ffmpeg }
 
 /// 列表内容状态
 enum ListState { empty, noMatch, ready }
@@ -168,6 +168,22 @@ enum SpectrogramColorPalette { magma, fire, viridis, rainbow, intensity }
 
 /// Upper frequency bound preset for spectrogram display.
 enum SpectrogramFrequencyRange { full, upTo24k, upTo20k, upTo16k }
+
+/// Preferred source resolution mode when no custom FFmpeg path is configured.
+enum FfmpegSourceMode { auto, systemPath }
+
+/// Lifecycle state for downloading and installing FFmpeg binaries.
+enum FfmpegInstallState {
+  idle,
+  fetchingChecksum,
+  downloading,
+  verifying,
+  extracting,
+  validating,
+  installed,
+  cancelled,
+  error,
+}
 
 /// Categorized error kinds produced during spectrogram generation.
 enum SpectrogramErrorKind {

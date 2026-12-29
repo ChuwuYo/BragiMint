@@ -22,7 +22,7 @@ class AudioProvider extends ChangeNotifier {
     FileTaskCoordinator? coordinator,
     MetadataRepository? metadataRepository,
     Future<at.Tag?> Function(String path)? readExistingTag,
-    String? Function()? customFfmpegPathResolver,
+    Future<String?> Function()? ffmpegPathResolver,
     @visibleForTesting Future<List<String>> Function()? pickFiles,
     @visibleForTesting Future<String?> Function()? pickDirectory,
     @visibleForTesting
@@ -37,7 +37,7 @@ class AudioProvider extends ChangeNotifier {
        _metadataRepository = metadataRepository,
        _ownsMetadataRepository = metadataRepository == null,
        _readExistingTag = readExistingTag ?? MetadataService.readTagForWrite,
-       _customFfmpegPathResolver = customFfmpegPathResolver,
+       _ffmpegPathResolver = ffmpegPathResolver,
        _pickFiles = pickFiles ?? FileService.pickFiles,
        _pickDirectory = pickDirectory ?? FileService.pickDirectory,
        _scanDirectory = scanDirectory ?? FileService.scanDirectory,
@@ -79,7 +79,7 @@ class AudioProvider extends ChangeNotifier {
   MetadataRepository? _metadataRepository;
   final bool _ownsMetadataRepository;
   final Future<at.Tag?> Function(String path) _readExistingTag;
-  final String? Function()? _customFfmpegPathResolver;
+  final Future<String?> Function()? _ffmpegPathResolver;
 
   MetadataRepository get _onlineMetadataRepository =>
       _metadataRepository ??= MetadataRepository();
@@ -362,17 +362,21 @@ class AudioProvider extends ChangeNotifier {
     _safeNotifyListeners();
   }
 
-  Future<CoverImageData?> loadEmbeddedCover(AudioFile file) {
+  Future<CoverImageData?> loadEmbeddedCover(AudioFile file) async {
+    final ffmpegPath = await _ffmpegPathResolver?.call();
     return CoverImageService.readEmbeddedCover(
       file.path,
-      customFfmpegPath: _customFfmpegPathResolver?.call(),
+      ffmpegPath: ffmpegPath,
+      resolveFfmpegIfMissing: _ffmpegPathResolver == null,
     );
   }
 
-  Future<SidecarCoverInfo?> loadSidecarCover(AudioFile file) {
+  Future<SidecarCoverInfo?> loadSidecarCover(AudioFile file) async {
+    final ffmpegPath = await _ffmpegPathResolver?.call();
     return CoverImageService.detectSidecarCover(
       file.path,
-      customFfmpegPath: _customFfmpegPathResolver?.call(),
+      ffmpegPath: ffmpegPath,
+      resolveFfmpegIfMissing: _ffmpegPathResolver == null,
     );
   }
 
@@ -439,9 +443,11 @@ class AudioProvider extends ChangeNotifier {
   Future<CoverImageData?> pickReplacementCover({String? dialogTitle}) async {
     final path = await FileService.pickImageFile(dialogTitle: dialogTitle);
     if (path == null) return null;
+    final ffmpegPath = await _ffmpegPathResolver?.call();
     return CoverImageService.loadCoverFromFile(
       path,
-      customFfmpegPath: _customFfmpegPathResolver?.call(),
+      ffmpegPath: ffmpegPath,
+      resolveFfmpegIfMissing: _ffmpegPathResolver == null,
     );
   }
 
@@ -449,12 +455,14 @@ class AudioProvider extends ChangeNotifier {
     CoverImageData cover, {
     int? quality,
     int? maxDimension,
-  }) {
+  }) async {
+    final ffmpegPath = await _ffmpegPathResolver?.call();
     return CoverImageService.compressToJpeg(
       cover.bytes,
       quality: quality ?? _coverCompressionQuality,
       maxDimension: maxDimension ?? _coverCompressionMaxDimension,
-      customFfmpegPath: _customFfmpegPathResolver?.call(),
+      ffmpegPath: ffmpegPath,
+      resolveFfmpegIfMissing: _ffmpegPathResolver == null,
     );
   }
 

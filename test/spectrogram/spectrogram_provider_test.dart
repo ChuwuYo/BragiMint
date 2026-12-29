@@ -22,9 +22,13 @@ class _MutableBinaryService extends FfmpegBinaryService {
   Future<FfmpegBinaryResolution> resolveDetailed({
     String? customFfmpegPath,
     String? customFfprobePath,
+    FfmpegSourceMode sourceMode = AppConstants.defaultFfmpegSourceMode,
     Future<Process> Function(String executable, List<String> arguments)?
     startProcess,
     Duration pathLookupTimeout = AppConstants.ffmpegPathLookupTimeout,
+    bool validateExecutables = false,
+    bool probeCapabilities = false,
+    bool bypassValidationCache = false,
   }) async {
     if (isFound()) {
       return const FakeBinaryService.found().resolveDetailed();

@@ -141,10 +141,14 @@ extension SpectrogramProviderRender on SpectrogramProvider {
     _safeNotifyListeners();
 
     try {
-      if (_binaryPaths == null) {
+      if (_ffmpegProvider.hasActiveBinaryOperation) {
+        await _ffmpegProvider.waitForBinaryMutation();
+        if (_isRenderStale(generation, cancelToken)) return;
+      }
+      if (binaryPaths == null) {
         await refreshBinaryStatus();
         if (_isRenderStale(generation, cancelToken)) return;
-        if (_binaryPaths == null) {
+        if (binaryPaths == null) {
           _failActiveRender(
             generation,
             SpectrogramErrorKind.binaryMissing,
@@ -206,14 +210,14 @@ extension SpectrogramProviderRender on SpectrogramProvider {
         return;
       }
 
-      final binaryPaths = _binaryPaths;
-      if (binaryPaths == null) {
+      final resolvedBinaryPaths = binaryPaths;
+      if (resolvedBinaryPaths == null) {
         _failActiveRender(generation, SpectrogramErrorKind.binaryMissing);
         return;
       }
 
       final pngBytes = await _spectrogramService.generateSpectrogram(
-        ffmpegExecutablePath: binaryPaths.ffmpegPath,
+        ffmpegExecutablePath: resolvedBinaryPaths.ffmpegPath,
         filePath: trackPath,
         options: options,
         sampleRate: probeInfo?.sampleRate,

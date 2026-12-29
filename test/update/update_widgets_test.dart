@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -359,4 +360,94 @@ void main() {
     await tester.pumpAndSettle();
     expect(settingsBadge, findsNothing);
   });
+
+  testWidgets(
+    'UpdateSettingsSection shows toast on cancel without persistent callout and dismisses error callout',
+    (tester) async {
+      final gate = Completer<void>();
+      var failDownload = false;
+      final provider = UpdateProvider(
+        service: _ControllableUpdateService(
+          InstallChannel.windowsInstaller,
+          _release(),
+          onDownload: (cancelToken) async {
+            if (!gate.isCompleted) {
+              await gate.future;
+            }
+            if (cancelToken?.isCancelled ?? false) {
+              throw const UpdateException(UpdateErrorKind.cancelled);
+            }
+            if (failDownload) {
+              throw const UpdateException(UpdateErrorKind.network);
+            }
+            return '/tmp/setup.exe';
+          },
+        ),
+        currentVersion: '0.3.3',
+      );
+      await provider.checkForUpdates(manual: true);
+
+      await tester.pumpWidget(_wrap(provider, const UpdateSettingsSection()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('下载并安装'));
+      await tester.pump();
+      expect(find.text('取消'), findsOneWidget);
+
+      await tester.tap(find.text('取消'));
+      gate.complete();
+      await tester.pump();
+      expect(find.text('已取消下载'), findsOneWidget);
+
+      await tester.pump(
+        AppConstants.snackBarDefaultDuration +
+            const Duration(milliseconds: 300),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('已取消下载'), findsNothing);
+
+      // Error callout is dismissible via close button.
+      failDownload = true;
+      await tester.tap(find.text('下载并安装'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('关闭'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(provider.actionState, UpdateActionState.idle);
+      expect(find.byTooltip('关闭'), findsNothing);
+    },
+  );
+}
+
+class _ControllableUpdateService extends UpdateService {
+  _ControllableUpdateService(
+    this.channel,
+    this.release, {
+    required this.onDownload,
+  }) : super(launcher: _WidgetFakeLauncher(), channelOverride: channel);
+
+  final InstallChannel channel;
+  final AppUpdateRelease release;
+  final Future<String> Function(UpdateCancelToken? cancelToken) onDownload;
+
+  @override
+  Future<AppUpdateRelease> fetchLatestRelease() async => release;
+
+  @override
+  Future<DownloadDestination> resolveDownloadDirectory({
+    required InstallChannel channel,
+    String? appImagePath,
+  }) async => (directory: Directory.systemTemp, canDirectApplyAppImage: false);
+
+  @override
+  Future<String> downloadAsset(
+    UpdateAsset asset, {
+    required Directory targetDirectory,
+    required bool requireSha256,
+    String? targetFileName,
+    void Function(int receivedBytes, int totalBytes)? onProgress,
+    void Function()? onVerifying,
+    UpdateCancelToken? cancelToken,
+  }) => onDownload(cancelToken);
 }

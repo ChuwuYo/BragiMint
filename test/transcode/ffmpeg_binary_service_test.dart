@@ -134,6 +134,32 @@ void main() {
         ProcessSignal.sigkill,
       ]);
     });
+
+    test('bypasses probe cache even when file size and mtime match', () async {
+      FfmpegBinaryService.clearProbeCache();
+      final cached = await service.probeBinary(
+        fakeFfmpeg.path,
+        expectedTool: 'ffmpeg',
+        useCache: true,
+        startProcess: (_, _) async => FakeProcess(
+          exitCode: 0,
+          stdoutBytes: utf8.encode('ffmpeg version 7.1.0\n'),
+        ),
+      );
+      expect(cached.isValid, isTrue);
+
+      var called = false;
+      final ok = await service.validateBinary(
+        fakeFfmpeg.path,
+        expectedTool: 'ffmpeg',
+        startProcess: (_, _) async {
+          called = true;
+          return FakeProcess(exitCode: 1);
+        },
+      );
+      expect(called, isTrue);
+      expect(ok, isFalse);
+    });
   });
 
   group('system PATH lookup and shared timeout helper', () {
@@ -328,5 +354,146 @@ void main() {
         expect(Directory(fallback).existsSync(), isTrue);
       },
     );
+  });
+
+  group('version parsing, capabilities, and probe cache', () {
+    setUp(FfmpegBinaryService.clearProbeCache);
+
+    test('parseVersionOutput extracts version for matching tool only', () {
+      expect(
+        FfmpegBinaryService.parseVersionOutput(
+          'ffmpeg version 7.1.1-essentials_build-www.gyan.dev Copyright (c) 2000-2024',
+          expectedTool: 'ffmpeg',
+        ),
+        '7.1.1-essentials_build-www.gyan.dev',
+      );
+      expect(
+        FfmpegBinaryService.parseVersionOutput(
+          'ffprobe version 6.1.2-0ubuntu0.24.04.1',
+          expectedTool: 'ffprobe',
+        ),
+        '6.1.2-0ubuntu0.24.04.1',
+      );
+      expect(
+        FfmpegBinaryService.parseVersionOutput(
+          'ffprobe version 6.1.2',
+          expectedTool: 'ffmpeg',
+        ),
+        isNull,
+      );
+    });
+
+    test('parseCapabilitySupport detects exact token presence', () {
+      const filters =
+          'Filters:\n  ... showspectrumpic  V->V  Convert input audio to a spectrum video output.\n';
+      expect(
+        FfmpegBinaryService.parseCapabilitySupport(filters, 'showspectrumpic'),
+        isTrue,
+      );
+      expect(
+        FfmpegBinaryService.parseCapabilitySupport(filters, 'showspectrum'),
+        isFalse,
+      );
+      const encoders = 'Encoders:\n A..... libmp3lame   libmp3lame MP3\n';
+      expect(
+        FfmpegBinaryService.parseCapabilitySupport(encoders, 'libmp3lame'),
+        isTrue,
+      );
+      expect(
+        FfmpegBinaryService.parseCapabilitySupport(encoders, 'libopus'),
+        isFalse,
+      );
+    });
+
+    test(
+      'probeBinary returns version and capabilities and caches by file stat',
+      () async {
+        var calls = 0;
+        Future<Process> starter(String exe, List<String> args) async {
+          calls++;
+          if (args.contains('-version')) {
+            return FakeProcess(
+              exitCode: 0,
+              stdoutBytes: utf8.encode('ffmpeg version 7.1.0\n'),
+            );
+          }
+          if (args.contains('-filters')) {
+            return FakeProcess(
+              exitCode: 0,
+              stdoutBytes: utf8.encode(' ... showspectrumpic A->V\n'),
+            );
+          }
+          if (args.contains('-encoders')) {
+            return FakeProcess(
+              exitCode: 0,
+              stdoutBytes: utf8.encode(' A..... libmp3lame MP3\n'),
+            );
+          }
+          return FakeProcess(exitCode: 1);
+        }
+
+        final first = await service.probeBinary(
+          fakeFfmpeg.path,
+          expectedTool: 'ffmpeg',
+          includeCapabilities: true,
+          useCache: true,
+          startProcess: starter,
+        );
+        expect(first.isValid, isTrue);
+        expect(first.version, '7.1.0');
+        expect(first.capabilities?.hasShowSpectrumPic, isTrue);
+        expect(first.capabilities?.hasLibMp3Lame, isTrue);
+        expect(calls, 3);
+
+        final cached = await service.probeBinary(
+          fakeFfmpeg.path,
+          expectedTool: 'ffmpeg',
+          includeCapabilities: true,
+          useCache: true,
+          startProcess: starter,
+        );
+        expect(cached.isValid, isTrue);
+        expect(cached.version, '7.1.0');
+        expect(calls, 3);
+
+        fakeFfmpeg.writeAsStringSync('modified');
+        final invalidated = await service.probeBinary(
+          fakeFfmpeg.path,
+          expectedTool: 'ffmpeg',
+          includeCapabilities: true,
+          useCache: true,
+          startProcess: starter,
+        );
+        expect(invalidated.isValid, isTrue);
+        expect(calls, 6);
+
+        await service.probeBinary(
+          fakeFfmpeg.path,
+          expectedTool: 'ffmpeg',
+          includeCapabilities: true,
+          useCache: true,
+          bypassCache: true,
+          startProcess: starter,
+        );
+        expect(calls, 9);
+      },
+    );
+
+    test('resolveDetailed validates executables when requested', () async {
+      final result = await service.resolveDetailed(
+        customFfmpegPath: fakeFfmpeg.path,
+        customFfprobePath: fakeFfprobe.path,
+        validateExecutables: true,
+        startProcess: (exe, args) async => FakeProcess(
+          exitCode: exe == fakeFfmpeg.path ? 1 : 0,
+          stdoutBytes: utf8.encode(
+            exe == fakeFfmpeg.path ? 'not ffmpeg' : 'ffprobe version 7.1.0',
+          ),
+        ),
+      );
+      expect(result.isFound, isFalse);
+      expect(result.errorKind, FfmpegBinaryErrorKind.customFfmpegInvalid);
+      expect(result.errorPath, fakeFfmpeg.path);
+    });
   });
 }

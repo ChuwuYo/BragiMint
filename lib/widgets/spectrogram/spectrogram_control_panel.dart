@@ -54,29 +54,29 @@ class SpectrogramControlPanel extends StatelessWidget {
     }
 
     Future<void> handleOpenDownloadPage() async {
-      final ok = await provider.openBinaryDownloadPage();
+      final ok = await provider.ffmpegProvider.openBinaryDownloadPage();
       if (!context.mounted) return;
       BragiMintSnackBar.showFloating(
         context,
         message: ok
-            ? l10n.transcodeOpenDownloadPageSuccess
-            : l10n.transcodeOpenDownloadPageFailed,
+            ? l10n.ffmpegOpenDownloadPageSuccess
+            : l10n.ffmpegOpenDownloadPageFailed,
       );
     }
 
     Future<void> handleOpenBinaryFolder() async {
-      final ok = await provider.openBinaryFolder();
+      final ok = await provider.ffmpegProvider.openBinaryFolder();
       if (!context.mounted) return;
       BragiMintSnackBar.showFloating(
         context,
         message: ok
-            ? l10n.transcodeOpenBinaryFolderSuccess
-            : l10n.transcodeOpenBinaryFolderFailed,
+            ? l10n.ffmpegOpenBinaryFolderSuccess
+            : l10n.ffmpegOpenBinaryFolderFailed,
       );
     }
 
     Future<void> handleRefreshBinaryStatus() async {
-      await provider.refreshBinaryStatus(validateCustom: true);
+      await provider.refreshBinaryStatus(force: true);
       if (!context.mounted) return;
       final message = ErrorMessageMapper.formatBinaryRefreshMessage(
         l10n,
@@ -97,7 +97,7 @@ class SpectrogramControlPanel extends StatelessWidget {
               onRefresh: handleRefreshBinaryStatus,
               onConfigurePath: () => context
                   .read<NavigationController>()
-                  .navigateToSettings(SettingsCategory.transcode),
+                  .navigateToSettings(SettingsCategory.ffmpeg),
               onOpenDownloadPage: handleOpenDownloadPage,
               onOpenBinaryFolder: handleOpenBinaryFolder,
             ),

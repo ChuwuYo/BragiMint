@@ -1064,185 +1064,407 @@ abstract class AppLocalizations {
   /// **'Output folder is required for this output mode'**
   String get transcodeSkipNoOutputDirectory;
 
-  /// No description provided for @transcodeSkipBinaryMissing.
+  /// No description provided for @ffmpegSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'FFmpeg toolchain'**
+  String get ffmpegSettings;
+
+  /// No description provided for @ffmpegBinaryMissing.
   ///
   /// In en, this message translates to:
   /// **'FFmpeg binaries are missing'**
-  String get transcodeSkipBinaryMissing;
+  String get ffmpegBinaryMissing;
 
-  /// No description provided for @transcodeBinaryMissingHintWindows.
+  /// No description provided for @ffmpegBinaryMissingHintWindows.
   ///
   /// In en, this message translates to:
-  /// **'Install ffmpeg and ffprobe onto PATH, or place ffmpeg.exe and ffprobe.exe in the FFmpeg folder.'**
-  String get transcodeBinaryMissingHintWindows;
+  /// **'Install ffmpeg and ffprobe onto PATH, download the built-in copy in FFmpeg settings, or place ffmpeg.exe and ffprobe.exe in the app tools folder.'**
+  String get ffmpegBinaryMissingHintWindows;
 
-  /// No description provided for @transcodeBinaryMissingHintLinux.
+  /// No description provided for @ffmpegBinaryMissingHintLinux.
   ///
   /// In en, this message translates to:
-  /// **'Install FFmpeg via your package manager (for example: sudo apt install ffmpeg), or place ffmpeg and ffprobe in the FFmpeg folder.'**
-  String get transcodeBinaryMissingHintLinux;
+  /// **'Install FFmpeg via your package manager (for example: sudo apt install ffmpeg), or place ffmpeg and ffprobe in the app tools folder.'**
+  String get ffmpegBinaryMissingHintLinux;
 
-  /// No description provided for @transcodeCustomFfmpegInvalid.
+  /// No description provided for @ffmpegCustomFfmpegInvalid.
   ///
   /// In en, this message translates to:
   /// **'Custom FFmpeg path is invalid or missing'**
-  String get transcodeCustomFfmpegInvalid;
+  String get ffmpegCustomFfmpegInvalid;
 
-  /// No description provided for @transcodeCustomFfprobeInvalid.
+  /// No description provided for @ffmpegCustomFfprobeInvalid.
   ///
   /// In en, this message translates to:
   /// **'Custom FFprobe path is invalid or missing'**
-  String get transcodeCustomFfprobeInvalid;
+  String get ffmpegCustomFfprobeInvalid;
 
-  /// No description provided for @transcodeConfigureBinaryPath.
+  /// No description provided for @ffmpegBinaryInvalid.
   ///
   /// In en, this message translates to:
-  /// **'Configure path'**
-  String get transcodeConfigureBinaryPath;
+  /// **'Detected FFmpeg executable failed validation'**
+  String get ffmpegBinaryInvalid;
 
-  /// No description provided for @transcodeBinaryPathsTitle.
+  /// No description provided for @ffprobeBinaryInvalid.
   ///
   /// In en, this message translates to:
-  /// **'FFmpeg & FFprobe paths'**
-  String get transcodeBinaryPathsTitle;
+  /// **'Detected FFprobe executable failed validation'**
+  String get ffprobeBinaryInvalid;
 
-  /// No description provided for @transcodeBinaryPathsHelp.
+  /// No description provided for @ffmpegConfigureBinaryPath.
   ///
   /// In en, this message translates to:
-  /// **'Leave unset to detect automatically from system PATH or the local tools folder. Invalid custom paths report an error instead of falling back silently.'**
-  String get transcodeBinaryPathsHelp;
+  /// **'Configure FFmpeg'**
+  String get ffmpegConfigureBinaryPath;
 
-  /// No description provided for @transcodeBinarySourceCustom.
+  /// No description provided for @ffmpegToolchainTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'FFmpeg & FFprobe toolchain'**
+  String get ffmpegToolchainTitle;
+
+  /// No description provided for @ffmpegToolchainHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared across all FFmpeg-powered features. Switch between auto-detect (app tools folder first, then system PATH) or system PATH only; custom paths override the source mode and report an error if invalid.'**
+  String get ffmpegToolchainHelp;
+
+  /// No description provided for @ffmpegBinarySourceCustom.
   ///
   /// In en, this message translates to:
   /// **'Custom'**
-  String get transcodeBinarySourceCustom;
+  String get ffmpegBinarySourceCustom;
 
-  /// No description provided for @transcodeBinarySourceBundled.
+  /// No description provided for @ffmpegBinarySourceBundled.
   ///
   /// In en, this message translates to:
-  /// **'Tools folder'**
-  String get transcodeBinarySourceBundled;
+  /// **'App tools folder'**
+  String get ffmpegBinarySourceBundled;
 
-  /// No description provided for @transcodeBinarySourceSystemPath.
+  /// No description provided for @ffmpegBinarySourceSystemPath.
   ///
   /// In en, this message translates to:
   /// **'System PATH'**
-  String get transcodeBinarySourceSystemPath;
+  String get ffmpegBinarySourceSystemPath;
 
-  /// No description provided for @transcodeBinarySourceMissing.
+  /// No description provided for @ffmpegBinarySourceMissing.
   ///
   /// In en, this message translates to:
   /// **'Not found'**
-  String get transcodeBinarySourceMissing;
+  String get ffmpegBinarySourceMissing;
 
-  /// No description provided for @transcodeBinarySourceInvalid.
+  /// No description provided for @ffmpegBinarySourceInvalid.
   ///
   /// In en, this message translates to:
   /// **'Invalid path'**
-  String get transcodeBinarySourceInvalid;
+  String get ffmpegBinarySourceInvalid;
 
-  /// No description provided for @transcodePickBinaryFolder.
+  /// No description provided for @ffmpegVersionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'v{version}'**
+  String ffmpegVersionLabel(String version);
+
+  /// No description provided for @ffmpegCapabilitiesMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing capabilities: {capabilities}. Some features may not work with this build.'**
+  String ffmpegCapabilitiesMissing(String capabilities);
+
+  /// No description provided for @ffmpegPickBinaryFolder.
   ///
   /// In en, this message translates to:
   /// **'Choose folder'**
-  String get transcodePickBinaryFolder;
+  String get ffmpegPickBinaryFolder;
 
-  /// No description provided for @transcodePickFfmpeg.
+  /// No description provided for @ffmpegPickFfmpeg.
   ///
   /// In en, this message translates to:
   /// **'Choose ffmpeg'**
-  String get transcodePickFfmpeg;
+  String get ffmpegPickFfmpeg;
 
-  /// No description provided for @transcodePickFfprobe.
+  /// No description provided for @ffmpegPickFfprobe.
   ///
   /// In en, this message translates to:
   /// **'Choose ffprobe'**
-  String get transcodePickFfprobe;
+  String get ffmpegPickFfprobe;
 
-  /// No description provided for @transcodeResetBinaryPaths.
+  /// No description provided for @ffmpegResetBinaryPaths.
   ///
   /// In en, this message translates to:
   /// **'Reset to auto-detect'**
-  String get transcodeResetBinaryPaths;
+  String get ffmpegResetBinaryPaths;
 
-  /// No description provided for @transcodeCustomBinaryApplied.
+  /// No description provided for @ffmpegCustomBinaryApplied.
   ///
   /// In en, this message translates to:
   /// **'Custom binary path updated'**
-  String get transcodeCustomBinaryApplied;
+  String get ffmpegCustomBinaryApplied;
 
-  /// No description provided for @transcodeCustomBinaryInvalid.
+  /// No description provided for @ffmpegCustomBinaryInvalid.
   ///
   /// In en, this message translates to:
   /// **'Selected file is not a valid FFmpeg/FFprobe executable'**
-  String get transcodeCustomBinaryInvalid;
+  String get ffmpegCustomBinaryInvalid;
 
-  /// No description provided for @transcodeCustomBinaryNotFoundInFolder.
+  /// No description provided for @ffmpegCustomBinaryNotFoundInFolder.
   ///
   /// In en, this message translates to:
   /// **'No ffmpeg or ffprobe executable found in this folder'**
-  String get transcodeCustomBinaryNotFoundInFolder;
+  String get ffmpegCustomBinaryNotFoundInFolder;
 
-  /// No description provided for @transcodeCustomBinaryIncompleteFolder.
+  /// No description provided for @ffmpegCustomBinaryIncompleteFolder.
   ///
   /// In en, this message translates to:
   /// **'This folder must contain both ffmpeg and ffprobe executables'**
-  String get transcodeCustomBinaryIncompleteFolder;
+  String get ffmpegCustomBinaryIncompleteFolder;
 
-  /// No description provided for @transcodeOpenDownloadPage.
+  /// No description provided for @ffmpegOpenDownloadPage.
   ///
   /// In en, this message translates to:
   /// **'Open FFmpeg download page'**
-  String get transcodeOpenDownloadPage;
+  String get ffmpegOpenDownloadPage;
 
-  /// No description provided for @transcodeOpenDownloadPageSuccess.
+  /// No description provided for @ffmpegOpenDownloadPageSuccess.
   ///
   /// In en, this message translates to:
   /// **'FFmpeg download page opened'**
-  String get transcodeOpenDownloadPageSuccess;
+  String get ffmpegOpenDownloadPageSuccess;
 
-  /// No description provided for @transcodeOpenDownloadPageFailed.
+  /// No description provided for @ffmpegOpenDownloadPageFailed.
   ///
   /// In en, this message translates to:
   /// **'Failed to open FFmpeg download page'**
-  String get transcodeOpenDownloadPageFailed;
+  String get ffmpegOpenDownloadPageFailed;
 
-  /// No description provided for @transcodeOpenBinaryFolder.
+  /// No description provided for @ffmpegOpenBinaryFolder.
   ///
   /// In en, this message translates to:
-  /// **'Open FFmpeg folder'**
-  String get transcodeOpenBinaryFolder;
+  /// **'Open app tools folder'**
+  String get ffmpegOpenBinaryFolder;
 
-  /// No description provided for @transcodeOpenBinaryFolderSuccess.
+  /// No description provided for @ffmpegOpenBinaryFolderSuccess.
   ///
   /// In en, this message translates to:
-  /// **'FFmpeg folder opened'**
-  String get transcodeOpenBinaryFolderSuccess;
+  /// **'App tools folder opened'**
+  String get ffmpegOpenBinaryFolderSuccess;
 
-  /// No description provided for @transcodeOpenBinaryFolderFailed.
+  /// No description provided for @ffmpegOpenBinaryFolderFailed.
   ///
   /// In en, this message translates to:
-  /// **'Failed to open FFmpeg folder'**
-  String get transcodeOpenBinaryFolderFailed;
+  /// **'Failed to open app tools folder'**
+  String get ffmpegOpenBinaryFolderFailed;
 
-  /// No description provided for @transcodeRefreshBinary.
+  /// No description provided for @ffmpegOpenContainingFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Open containing folder'**
+  String get ffmpegOpenContainingFolder;
+
+  /// No description provided for @ffmpegOpenContainingFolderSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Containing folder opened'**
+  String get ffmpegOpenContainingFolderSuccess;
+
+  /// No description provided for @ffmpegOpenContainingFolderFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to open containing folder'**
+  String get ffmpegOpenContainingFolderFailed;
+
+  /// No description provided for @ffmpegRefreshBinary.
   ///
   /// In en, this message translates to:
   /// **'Refresh check'**
-  String get transcodeRefreshBinary;
+  String get ffmpegRefreshBinary;
 
-  /// No description provided for @transcodeRefreshBinarySuccess.
+  /// No description provided for @ffmpegRefreshBinarySuccess.
   ///
   /// In en, this message translates to:
   /// **'FFmpeg binaries detected'**
-  String get transcodeRefreshBinarySuccess;
+  String get ffmpegRefreshBinarySuccess;
 
-  /// No description provided for @transcodeRefreshBinaryStillMissing.
+  /// No description provided for @ffmpegRefreshBinaryStillMissing.
   ///
   /// In en, this message translates to:
   /// **'FFmpeg binaries are still missing'**
-  String get transcodeRefreshBinaryStillMissing;
+  String get ffmpegRefreshBinaryStillMissing;
+
+  /// No description provided for @ffmpegInstallButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Download & install built-in FFmpeg'**
+  String get ffmpegInstallButton;
+
+  /// No description provided for @ffmpegDownloadBundledButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Download built-in FFmpeg'**
+  String get ffmpegDownloadBundledButton;
+
+  /// No description provided for @ffmpegReinstallButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Reinstall / update built-in FFmpeg'**
+  String get ffmpegReinstallButton;
+
+  /// No description provided for @ffmpegSourceModeAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto (built-in first)'**
+  String get ffmpegSourceModeAuto;
+
+  /// No description provided for @ffmpegSourceModeSystemPath.
+  ///
+  /// In en, this message translates to:
+  /// **'System PATH'**
+  String get ffmpegSourceModeSystemPath;
+
+  /// No description provided for @ffmpegRemoveBundledButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove built-in FFmpeg'**
+  String get ffmpegRemoveBundledButton;
+
+  /// No description provided for @ffmpegRemoveBundledSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed built-in FFmpeg'**
+  String get ffmpegRemoveBundledSuccess;
+
+  /// No description provided for @ffmpegRemoveBundledFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to remove built-in FFmpeg'**
+  String get ffmpegRemoveBundledFailed;
+
+  /// No description provided for @ffmpegInstallFetchingChecksum.
+  ///
+  /// In en, this message translates to:
+  /// **'Fetching official SHA-256 checksum...'**
+  String get ffmpegInstallFetchingChecksum;
+
+  /// No description provided for @ffmpegInstallDownloadingProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading FFmpeg... {downloaded} / {total}'**
+  String ffmpegInstallDownloadingProgress(String downloaded, String total);
+
+  /// No description provided for @ffmpegInstallVerifying.
+  ///
+  /// In en, this message translates to:
+  /// **'Verifying SHA-256 checksum...'**
+  String get ffmpegInstallVerifying;
+
+  /// No description provided for @ffmpegInstallExtracting.
+  ///
+  /// In en, this message translates to:
+  /// **'Extracting ffmpeg and ffprobe...'**
+  String get ffmpegInstallExtracting;
+
+  /// No description provided for @ffmpegInstallValidating.
+  ///
+  /// In en, this message translates to:
+  /// **'Validating executables...'**
+  String get ffmpegInstallValidating;
+
+  /// No description provided for @ffmpegInstallSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'FFmpeg installed and verified successfully'**
+  String get ffmpegInstallSuccess;
+
+  /// No description provided for @ffmpegInstallCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'FFmpeg download cancelled'**
+  String get ffmpegInstallCancelled;
+
+  /// No description provided for @ffmpegInstallLinuxHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Install FFmpeg with your system package manager:'**
+  String get ffmpegInstallLinuxHint;
+
+  /// No description provided for @ffmpegInstallErrorNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to download FFmpeg. Check your network or proxy settings.'**
+  String get ffmpegInstallErrorNetwork;
+
+  /// No description provided for @ffmpegInstallErrorRateLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Download server rate limit reached. Try again later.'**
+  String get ffmpegInstallErrorRateLimited;
+
+  /// No description provided for @ffmpegInstallErrorUnsafeUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked an untrusted download URL.'**
+  String get ffmpegInstallErrorUnsafeUrl;
+
+  /// No description provided for @ffmpegInstallErrorTooManyRedirects.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many redirects while downloading FFmpeg.'**
+  String get ffmpegInstallErrorTooManyRedirects;
+
+  /// No description provided for @ffmpegInstallErrorTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloaded archive exceeded the safety size limit.'**
+  String get ffmpegInstallErrorTooLarge;
+
+  /// No description provided for @ffmpegInstallErrorTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'FFmpeg installation timed out.'**
+  String get ffmpegInstallErrorTimeout;
+
+  /// No description provided for @ffmpegInstallErrorChecksumMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Official SHA-256 checksum could not be retrieved.'**
+  String get ffmpegInstallErrorChecksumMissing;
+
+  /// No description provided for @ffmpegInstallErrorChecksumMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'SHA-256 checksum verification failed. The archive was discarded.'**
+  String get ffmpegInstallErrorChecksumMismatch;
+
+  /// No description provided for @ffmpegInstallErrorExtractFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to extract FFmpeg binaries from the archive.'**
+  String get ffmpegInstallErrorExtractFailed;
+
+  /// No description provided for @ffmpegInstallErrorValidationFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloaded FFmpeg binaries failed validation.'**
+  String get ffmpegInstallErrorValidationFailed;
+
+  /// No description provided for @ffmpegInstallErrorFileSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to write FFmpeg binaries to disk.'**
+  String get ffmpegInstallErrorFileSystem;
+
+  /// No description provided for @ffmpegInstallErrorBusyTasks.
+  ///
+  /// In en, this message translates to:
+  /// **'Finish active audio tasks before installing FFmpeg.'**
+  String get ffmpegInstallErrorBusyTasks;
+
+  /// No description provided for @ffmpegInstallErrorUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'One-click installation is not supported on this platform.'**
+  String get ffmpegInstallErrorUnsupported;
 
   /// No description provided for @transcodeShowAll.
   ///
@@ -2261,7 +2483,7 @@ abstract class AppLocalizations {
   /// No description provided for @fileAddModeScopeHelp.
   ///
   /// In en, this message translates to:
-  /// **'Applies when adding files or scanning folders across Home, Transcode, Lyrics, and Spectrogram pages.'**
+  /// **'Applies when adding files or scanning folders across all feature pages.'**
   String get fileAddModeScopeHelp;
 
   /// No description provided for @shareFileListLabel.
@@ -2273,7 +2495,7 @@ abstract class AppLocalizations {
   /// No description provided for @shareFileListHelp.
   ///
   /// In en, this message translates to:
-  /// **'Share one file list across Home, Transcode, Lyrics, and Spectrogram. Each page lazily syncs only formats it supports when opened without removing unsupported files from the shared list.'**
+  /// **'Share one file list across all feature pages. Each page lazily syncs only formats it supports when opened without removing unsupported files from the shared list.'**
   String get shareFileListHelp;
 
   /// No description provided for @clearListBusyTooltip.
@@ -3125,7 +3347,7 @@ abstract class AppLocalizations {
   /// No description provided for @updateErrorBusyTasks.
   ///
   /// In en, this message translates to:
-  /// **'Finish or cancel ongoing audio, lyrics, transcode, or spectrogram tasks before installing or restarting.'**
+  /// **'Finish or cancel ongoing tasks before installing or restarting.'**
   String get updateErrorBusyTasks;
 
   /// No description provided for @navSpectrogram.

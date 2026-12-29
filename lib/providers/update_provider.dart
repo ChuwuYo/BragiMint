@@ -475,9 +475,28 @@ class UpdateProvider extends ChangeNotifier {
     }
   }
 
-  void cancelDownload() {
-    if (_actionState == UpdateActionState.downloading) {
-      _activeCancelToken?.cancel();
+  bool cancelDownload() {
+    final token = _activeCancelToken;
+    if (_actionState != UpdateActionState.downloading ||
+        token == null ||
+        token.isCancelled) {
+      return false;
+    }
+    token.cancel();
+    return true;
+  }
+
+  void clearActionFeedback() {
+    if (_disposed || isActionBusy) return;
+    if (_actionState == UpdateActionState.cancelled ||
+        _actionState == UpdateActionState.error) {
+      _actionState = UpdateActionState.idle;
+      _errorKind = null;
+      _notifySafely();
+    } else if (_actionState == UpdateActionState.readyToRestart &&
+        _errorKind != null) {
+      _errorKind = null;
+      _notifySafely();
     }
   }
 

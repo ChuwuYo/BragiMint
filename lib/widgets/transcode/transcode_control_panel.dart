@@ -83,31 +83,33 @@ class TranscodeControlPanel extends StatelessWidget {
     Future<void> handleOpenDownloadPage() async {
       final ok = await context
           .read<TranscodeProvider>()
+          .ffmpegProvider
           .openBinaryDownloadPage();
       if (!context.mounted) return;
       BragiMintSnackBar.showFloating(
         context,
         message: ok
-            ? l10n.transcodeOpenDownloadPageSuccess
-            : l10n.transcodeOpenDownloadPageFailed,
+            ? l10n.ffmpegOpenDownloadPageSuccess
+            : l10n.ffmpegOpenDownloadPageFailed,
       );
     }
 
     Future<void> handleOpenBinaryFolder() async {
-      final ok = await context.read<TranscodeProvider>().openBinaryFolder();
+      final ok = await context
+          .read<TranscodeProvider>()
+          .ffmpegProvider
+          .openBinaryFolder();
       if (!context.mounted) return;
       BragiMintSnackBar.showFloating(
         context,
         message: ok
-            ? l10n.transcodeOpenBinaryFolderSuccess
-            : l10n.transcodeOpenBinaryFolderFailed,
+            ? l10n.ffmpegOpenBinaryFolderSuccess
+            : l10n.ffmpegOpenBinaryFolderFailed,
       );
     }
 
     Future<void> handleRefreshBinaryStatus() async {
-      await context.read<TranscodeProvider>().refreshBinaryStatus(
-        validateCustom: true,
-      );
+      await context.read<TranscodeProvider>().refreshBinaryStatus(force: true);
       if (!context.mounted) return;
       final message = ErrorMessageMapper.formatBinaryRefreshMessage(
         l10n,
@@ -128,7 +130,7 @@ class TranscodeControlPanel extends StatelessWidget {
               onRefresh: handleRefreshBinaryStatus,
               onConfigurePath: () => context
                   .read<NavigationController>()
-                  .navigateToSettings(SettingsCategory.transcode),
+                  .navigateToSettings(SettingsCategory.ffmpeg),
               onOpenDownloadPage: handleOpenDownloadPage,
               onOpenBinaryFolder: handleOpenBinaryFolder,
             ),

@@ -547,6 +547,7 @@ class AppConstants {
   static const bool defaultEnableTranscodeDither = false;
   static const TranscodeOutputMode defaultTranscodeOutputMode =
       TranscodeOutputMode.keepOriginal;
+  static const FfmpegSourceMode defaultFfmpegSourceMode = FfmpegSourceMode.auto;
   static const int transcodeConcurrencyMin = 1;
   static const int transcodeConcurrencyMax = 5;
   static const int defaultTranscodeConcurrency = 2;
@@ -566,6 +567,17 @@ class AppConstants {
       isWindows ? '$baseName.exe' : baseName;
   static const Duration ffmpegValidationTimeout = Duration(seconds: 5);
   static const Duration ffmpegPathLookupTimeout = Duration(seconds: 5);
+  static const Duration ffmpegChecksumTimeout = Duration(seconds: 10);
+  static const int ffmpegChecksumMaxBytes = 64 * 1024;
+  static const Duration ffmpegDownloadTimeout = Duration(minutes: 10);
+  static const int ffmpegDownloadMaxBytes = 256 * 1024 * 1024;
+  static const Duration httpDownloadConnectTimeout = Duration(seconds: 8);
+  static const Duration httpDownloadIdleTimeout = Duration(seconds: 15);
+  static const int httpDownloadMaxRetries = 3;
+  static const Duration ffmpegExtractTimeout = Duration(seconds: 60);
+  static const int ffmpegProbeCacheMaxEntries = 32;
+  static const String ffmpegCapabilityShowSpectrumPic = 'showspectrumpic';
+  static const String ffmpegCapabilityLibMp3Lame = 'libmp3lame';
   static const Duration processKillGracePeriod = Duration(seconds: 2);
   static const Duration shortProcessKillGracePeriod = Duration(
     milliseconds: 500,
@@ -576,12 +588,42 @@ class AppConstants {
   static const Duration transcodeMaxTimeout = Duration(minutes: 30);
   static const String replaceTempFileMarker = '.bragimint-transcoding';
   static const String ffmpegWindowsDownloadUrl =
-      'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z';
+      'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip';
+  static const String ffmpegWindowsSha256Url =
+      'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256';
+  static const String ffmpegWindowsDownloadPageUrl =
+      'https://www.gyan.dev/ffmpeg/builds/';
+  static const String ffmpegWindowsGithubReleaseApiUrl =
+      'https://api.github.com/repos/GyanD/codexffmpeg/releases/latest';
+  static const String ffmpegWindowsGithubReleasesPageUrl =
+      'https://github.com/GyanD/codexffmpeg/releases/latest';
+  static const String ffmpegWindowsEssentialsAssetSuffix =
+      '-essentials_build.zip';
+  static const String ffmpegWindowsNpmMirrorIndexUrl =
+      'https://registry.npmmirror.com/-/binary/ffmpeg-builds/';
+  static const String ffmpegWindowsNpmMirrorAssetSuffix =
+      '-win32-x64-gpl.tar.xz';
+  static const String ffmpegWindowsNpmMirrorSha256Suffix = '.sha256.txt';
+  static const Duration ffmpegReleaseApiTimeout = Duration(seconds: 8);
+  static const int ffmpegReleaseApiMaxBytes = 2 * 1024 * 1024;
+  static const List<String> trustedFfmpegDownloadHostSuffixes = [
+    'gyan.dev',
+    'github.com',
+    'githubusercontent.com',
+    'npmmirror.com',
+  ];
   static const String ffmpegOfficialDownloadUrl =
       'https://ffmpeg.org/download.html';
   static const String logsDirectoryName = 'logs';
   static const String probeErrorLogFileName = 'probe_errors.log';
   static const String transcodeErrorLogFileName = 'transcode_errors.log';
+
+  /// FFmpeg 工具链错误 key
+  static const String ffmpegBinaryMissing = 'ffmpegBinaryMissing';
+  static const String ffmpegCustomFfmpegInvalid = 'ffmpegCustomFfmpegInvalid';
+  static const String ffmpegCustomFfprobeInvalid = 'ffmpegCustomFfprobeInvalid';
+  static const String ffmpegBinaryInvalid = 'ffmpegBinaryInvalid';
+  static const String ffprobeBinaryInvalid = 'ffprobeBinaryInvalid';
 
   /// 转码跳过原因 key
   static const String transcodeSkipLossyToLossless =
@@ -596,11 +638,6 @@ class AppConstants {
       'transcodeSkipNoOutputDirectory';
   static const String transcodeSkipOutputDirectoryMissing =
       'transcodeSkipOutputDirectoryMissing';
-  static const String transcodeSkipBinaryMissing = 'transcodeSkipBinaryMissing';
-  static const String transcodeCustomFfmpegInvalid =
-      'transcodeCustomFfmpegInvalid';
-  static const String transcodeCustomFfprobeInvalid =
-      'transcodeCustomFfprobeInvalid';
 
   /// 窗口配置
   static const double defaultWindowWidth = 1440;
@@ -649,6 +686,7 @@ class AppConstants {
   /// 水平分类标签栏滚动常量
   static const double categoryTabScrollStep = 200.0;
   static const double categoryTabEdgeFadeWidth = 24.0;
+  static const double categoryTabScrollButtonSize = 32.0;
 
   /// 元数据并发读取数量上限
   static const int metadataConcurrency = 8;

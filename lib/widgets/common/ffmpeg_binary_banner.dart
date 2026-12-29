@@ -69,7 +69,7 @@ class FfmpegBinaryBanner extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    if (binaryError == AppConstants.transcodeSkipBinaryMissing)
+                    if (binaryError == AppConstants.ffmpegBinaryMissing)
                       Text(
                         ErrorMessageMapper.formatBinaryMissingHint(l10n),
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -98,20 +98,20 @@ class FfmpegBinaryBanner extends StatelessWidget {
             runSpacing: AppConstants.spacingSmall,
             children: [
               for (final (icon, label, action) in [
-                (Icons.refresh, l10n.transcodeRefreshBinary, onRefresh),
+                (Icons.refresh, l10n.ffmpegRefreshBinary, onRefresh),
                 (
                   Icons.settings_outlined,
-                  l10n.transcodeConfigureBinaryPath,
+                  l10n.ffmpegConfigureBinaryPath,
                   onConfigurePath,
                 ),
                 (
                   Icons.open_in_new,
-                  l10n.transcodeOpenDownloadPage,
+                  l10n.ffmpegOpenDownloadPage,
                   onOpenDownloadPage,
                 ),
                 (
                   Icons.folder_open,
-                  l10n.transcodeOpenBinaryFolder,
+                  l10n.ffmpegOpenBinaryFolder,
                   onOpenBinaryFolder,
                 ),
               ])

@@ -517,99 +517,216 @@ class AppLocalizationsZh extends AppLocalizations {
   String get transcodeSkipNoOutputDirectory => '当前输出模式必须先选择输出文件夹';
 
   @override
-  String get transcodeSkipBinaryMissing => '缺少 FFmpeg 二进制文件';
+  String get ffmpegSettings => 'FFmpeg 工具链';
 
   @override
-  String get transcodeBinaryMissingHintWindows =>
-      '请将 ffmpeg.exe 与 ffprobe.exe 添加到系统 PATH，或放入 FFmpeg 文件夹中。';
+  String get ffmpegBinaryMissing => '缺少 FFmpeg 二进制文件';
 
   @override
-  String get transcodeBinaryMissingHintLinux =>
-      '请通过包管理器安装 FFmpeg（如 sudo apt install ffmpeg），或将 ffmpeg 与 ffprobe 放入 FFmpeg 文件夹中。';
+  String get ffmpegBinaryMissingHintWindows =>
+      '请将 ffmpeg.exe 与 ffprobe.exe 添加到系统 PATH，在 FFmpeg 设置中一键下载内置版本，或放入应用工具目录中。';
 
   @override
-  String get transcodeCustomFfmpegInvalid => '自定义的 FFmpeg 路径无效或文件不存在';
+  String get ffmpegBinaryMissingHintLinux =>
+      '请通过包管理器安装 FFmpeg（如 sudo apt install ffmpeg），或将 ffmpeg 与 ffprobe 放入应用工具目录中。';
 
   @override
-  String get transcodeCustomFfprobeInvalid => '自定义的 FFprobe 路径无效或文件不存在';
+  String get ffmpegCustomFfmpegInvalid => '自定义的 FFmpeg 路径无效或文件不存在';
 
   @override
-  String get transcodeConfigureBinaryPath => '指定路径';
+  String get ffmpegCustomFfprobeInvalid => '自定义的 FFprobe 路径无效或文件不存在';
 
   @override
-  String get transcodeBinaryPathsTitle => 'FFmpeg 与 FFprobe 路径';
+  String get ffmpegBinaryInvalid => '检测到的 FFmpeg 可执行文件校验失败';
 
   @override
-  String get transcodeBinaryPathsHelp =>
-      '留空时将自动从系统 PATH 或本地工具目录查找。若自定义路径无效会直接报错，不会静默回退到其他版本。';
+  String get ffprobeBinaryInvalid => '检测到的 FFprobe 可执行文件校验失败';
 
   @override
-  String get transcodeBinarySourceCustom => '自定义';
+  String get ffmpegConfigureBinaryPath => '配置 FFmpeg';
 
   @override
-  String get transcodeBinarySourceBundled => '工具目录';
+  String get ffmpegToolchainTitle => 'FFmpeg 与 FFprobe 工具链';
 
   @override
-  String get transcodeBinarySourceSystemPath => '系统 PATH';
+  String get ffmpegToolchainHelp =>
+      '所有需要 FFmpeg 的功能共用同一套工具链。可切换自动检测（应用工具目录优先，其次系统 PATH）或仅使用系统 PATH；指定自定义路径时会覆盖当前来源，路径无效将直接报错。';
 
   @override
-  String get transcodeBinarySourceMissing => '未找到';
+  String get ffmpegBinarySourceCustom => '自定义';
 
   @override
-  String get transcodeBinarySourceInvalid => '路径无效';
+  String get ffmpegBinarySourceBundled => '应用工具目录';
 
   @override
-  String get transcodePickBinaryFolder => '选择文件夹';
+  String get ffmpegBinarySourceSystemPath => '系统 PATH';
 
   @override
-  String get transcodePickFfmpeg => '选择 ffmpeg';
+  String get ffmpegBinarySourceMissing => '未找到';
 
   @override
-  String get transcodePickFfprobe => '选择 ffprobe';
+  String get ffmpegBinarySourceInvalid => '路径无效';
 
   @override
-  String get transcodeResetBinaryPaths => '恢复自动检测';
+  String ffmpegVersionLabel(String version) {
+    return 'v$version';
+  }
 
   @override
-  String get transcodeCustomBinaryApplied => '已更新自定义工具路径';
+  String ffmpegCapabilitiesMissing(String capabilities) {
+    return '缺少组件：$capabilities，部分功能可能无法正常工作。';
+  }
 
   @override
-  String get transcodeCustomBinaryInvalid => '所选文件不是有效的 FFmpeg/FFprobe 可执行文件';
+  String get ffmpegPickBinaryFolder => '选择文件夹';
 
   @override
-  String get transcodeCustomBinaryNotFoundInFolder =>
+  String get ffmpegPickFfmpeg => '选择 ffmpeg';
+
+  @override
+  String get ffmpegPickFfprobe => '选择 ffprobe';
+
+  @override
+  String get ffmpegResetBinaryPaths => '恢复自动检测';
+
+  @override
+  String get ffmpegCustomBinaryApplied => '已更新自定义工具路径';
+
+  @override
+  String get ffmpegCustomBinaryInvalid => '所选文件不是有效的 FFmpeg/FFprobe 可执行文件';
+
+  @override
+  String get ffmpegCustomBinaryNotFoundInFolder =>
       '该文件夹中未找到 ffmpeg 或 ffprobe 可执行文件';
 
   @override
-  String get transcodeCustomBinaryIncompleteFolder =>
+  String get ffmpegCustomBinaryIncompleteFolder =>
       '该文件夹必须同时包含 ffmpeg 和 ffprobe 可执行文件';
 
   @override
-  String get transcodeOpenDownloadPage => '打开 FFmpeg 下载页面';
+  String get ffmpegOpenDownloadPage => '打开 FFmpeg 下载页面';
 
   @override
-  String get transcodeOpenDownloadPageSuccess => '已打开 FFmpeg 下载页面';
+  String get ffmpegOpenDownloadPageSuccess => '已打开 FFmpeg 下载页面';
 
   @override
-  String get transcodeOpenDownloadPageFailed => '打开 FFmpeg 下载页面失败';
+  String get ffmpegOpenDownloadPageFailed => '打开 FFmpeg 下载页面失败';
 
   @override
-  String get transcodeOpenBinaryFolder => '打开 FFmpeg 文件夹';
+  String get ffmpegOpenBinaryFolder => '打开应用工具目录';
 
   @override
-  String get transcodeOpenBinaryFolderSuccess => '已打开 FFmpeg 文件夹';
+  String get ffmpegOpenBinaryFolderSuccess => '已打开应用工具目录';
 
   @override
-  String get transcodeOpenBinaryFolderFailed => '打开 FFmpeg 文件夹失败';
+  String get ffmpegOpenBinaryFolderFailed => '打开应用工具目录失败';
 
   @override
-  String get transcodeRefreshBinary => '重新检测';
+  String get ffmpegOpenContainingFolder => '打开所在文件夹';
 
   @override
-  String get transcodeRefreshBinarySuccess => '已检测到 FFmpeg 二进制文件';
+  String get ffmpegOpenContainingFolderSuccess => '已打开所在文件夹';
 
   @override
-  String get transcodeRefreshBinaryStillMissing => '仍未找到 FFmpeg 二进制文件';
+  String get ffmpegOpenContainingFolderFailed => '打开所在文件夹失败';
+
+  @override
+  String get ffmpegRefreshBinary => '重新检测';
+
+  @override
+  String get ffmpegRefreshBinarySuccess => '已检测到 FFmpeg 二进制文件';
+
+  @override
+  String get ffmpegRefreshBinaryStillMissing => '仍未找到 FFmpeg 二进制文件';
+
+  @override
+  String get ffmpegInstallButton => '一键下载并安装内置 FFmpeg';
+
+  @override
+  String get ffmpegDownloadBundledButton => '下载内置 FFmpeg';
+
+  @override
+  String get ffmpegReinstallButton => '重新下载 / 更新内置 FFmpeg';
+
+  @override
+  String get ffmpegSourceModeAuto => '自动（内置优先）';
+
+  @override
+  String get ffmpegSourceModeSystemPath => '系统 PATH';
+
+  @override
+  String get ffmpegRemoveBundledButton => '移除内置 FFmpeg';
+
+  @override
+  String get ffmpegRemoveBundledSuccess => '已移除内置 FFmpeg';
+
+  @override
+  String get ffmpegRemoveBundledFailed => '移除内置 FFmpeg 失败';
+
+  @override
+  String get ffmpegInstallFetchingChecksum => '正在获取官方 SHA-256 校验值...';
+
+  @override
+  String ffmpegInstallDownloadingProgress(String downloaded, String total) {
+    return '正在下载 FFmpeg... $downloaded / $total';
+  }
+
+  @override
+  String get ffmpegInstallVerifying => '正在校验 SHA-256...';
+
+  @override
+  String get ffmpegInstallExtracting => '正在解压 ffmpeg 与 ffprobe...';
+
+  @override
+  String get ffmpegInstallValidating => '正在验证可执行文件...';
+
+  @override
+  String get ffmpegInstallSuccess => 'FFmpeg 已安装并通过校验';
+
+  @override
+  String get ffmpegInstallCancelled => '已取消 FFmpeg 下载';
+
+  @override
+  String get ffmpegInstallLinuxHint => '请使用系统包管理器安装 FFmpeg：';
+
+  @override
+  String get ffmpegInstallErrorNetwork => '下载 FFmpeg 失败，请检查网络或代理设置。';
+
+  @override
+  String get ffmpegInstallErrorRateLimited => '下载服务器请求过于频繁，请稍后再试。';
+
+  @override
+  String get ffmpegInstallErrorUnsafeUrl => '已拦截不安全的下载链接。';
+
+  @override
+  String get ffmpegInstallErrorTooManyRedirects => '下载 FFmpeg 时重定向次数过多。';
+
+  @override
+  String get ffmpegInstallErrorTooLarge => '下载的文件超过安全大小限制。';
+
+  @override
+  String get ffmpegInstallErrorTimeout => 'FFmpeg 安装超时。';
+
+  @override
+  String get ffmpegInstallErrorChecksumMissing => '无法获取官方 SHA-256 校验值。';
+
+  @override
+  String get ffmpegInstallErrorChecksumMismatch => 'SHA-256 校验失败，已丢弃该压缩包。';
+
+  @override
+  String get ffmpegInstallErrorExtractFailed => '从压缩包解压 FFmpeg 失败。';
+
+  @override
+  String get ffmpegInstallErrorValidationFailed => '下载的 FFmpeg 可执行文件校验失败。';
+
+  @override
+  String get ffmpegInstallErrorFileSystem => '写入 FFmpeg 文件失败。';
+
+  @override
+  String get ffmpegInstallErrorBusyTasks => '请等待当前音频任务完成后再安装 FFmpeg。';
+
+  @override
+  String get ffmpegInstallErrorUnsupported => '当前平台暂不支持一键安装。';
 
   @override
   String get transcodeShowAll => '显示全部';
@@ -1170,14 +1287,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fileAddModeSection => '文件导入方式';
 
   @override
-  String get fileAddModeScopeHelp => '同时作用于主页重命名、音频转码、歌词获取与频谱分析的文件与文件夹导入。';
+  String get fileAddModeScopeHelp => '同时作用于所有功能页的文件与文件夹导入。';
 
   @override
   String get shareFileListLabel => '跨工作台共享文件列表';
 
   @override
   String get shareFileListHelp =>
-      '开启后，主页、转码、歌词与频谱分析共享同一份文件列表；切换页面时仅按需同步当前页支持的音频格式，不会移除不支持格式的共享记录。';
+      '开启后，所有功能页共享同一份文件列表；切换页面时仅按需同步当前页支持的音频格式，不会移除不支持格式的共享记录。';
 
   @override
   String get clearListBusyTooltip => '有工作台正在处理任务，暂不可清空共享列表';
@@ -1646,7 +1763,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateErrorLaunchFailed => '无法启动安装程序或新版应用，请手动打开下载的文件。';
 
   @override
-  String get updateErrorBusyTasks => '请等待当前音频、歌词、转码或频谱分析任务完成或取消后再安装或重启。';
+  String get updateErrorBusyTasks => '请等待当前进行中的任务完成或取消后再安装或重启。';
 
   @override
   String get navSpectrogram => '频谱分析';

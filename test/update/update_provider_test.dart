@@ -651,4 +651,46 @@ void main() {
       expect(tamperLauncher.exited, isTrue);
     },
   );
+
+  test(
+    'cancelDownload returns false when idle and clearActionFeedback handles cancelled and error states',
+    () async {
+      final service = _FakeUpdateService(
+        channel: InstallChannel.windowsInstaller,
+        launcherFake: _FakeLauncher(),
+        releaseToReturn: AppUpdateRelease(
+          version: AppVersion.tryParse('0.4.0')!,
+          body: 'Notes',
+          htmlUrl: Uri.parse(
+            'https://github.com/ChuwuYo/BragiMint/releases/tag/v0.4.0',
+          ),
+          assets: [
+            UpdateAsset(
+              name: 'BragiMint-windows-x64-0.4.0-setup.exe',
+              downloadUrl: Uri.parse(
+                'https://github.com/ChuwuYo/BragiMint/releases/download/v0.4.0/BragiMint-windows-x64-0.4.0-setup.exe',
+              ),
+              size: 10,
+              sha256: 'a' * 64,
+            ),
+          ],
+        ),
+      );
+      final provider = UpdateProvider(
+        service: service,
+        currentVersion: '0.3.3',
+        hasActiveTasks: () => true,
+      );
+      expect(provider.cancelDownload(), isFalse);
+
+      await provider.checkForUpdates(manual: true);
+      await provider.startDownloadAndApply();
+      expect(provider.actionState, UpdateActionState.error);
+      expect(provider.errorKind, UpdateErrorKind.busyTasks);
+
+      provider.clearActionFeedback();
+      expect(provider.actionState, UpdateActionState.idle);
+      expect(provider.errorKind, isNull);
+    },
+  );
 }
