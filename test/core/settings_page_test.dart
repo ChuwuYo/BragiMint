@@ -24,6 +24,7 @@ import 'package:bragimint/widgets/common/category_tab_bar.dart';
 import 'package:bragimint/widgets/common/selectable_card.dart';
 import 'package:bragimint/widgets/common/setting_item_header.dart';
 import 'package:bragimint/widgets/settings/ffmpeg_settings.dart';
+import 'package:bragimint/widgets/settings/theme_color_selector.dart';
 
 import '../support/process_fakes.dart';
 
@@ -144,7 +145,10 @@ void main() {
     final hueField = find.byType(TextField);
     await tester.tap(hueField);
     await tester.pump();
-    final slider = find.byType(Slider);
+    final slider = find.descendant(
+      of: find.byType(ThemeColorSelector),
+      matching: find.byType(Slider),
+    );
     final sliderCenter = tester.getCenter(slider);
     final gesture = await tester.startGesture(sliderCenter);
     await gesture.moveBy(const Offset(80, 0));

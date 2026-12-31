@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../constants.dart';
@@ -73,7 +75,8 @@ class MetadataCoverSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 600;
+        final isWide =
+            constraints.maxWidth >= AppConstants.metadataCoverWideMinWidth;
         if (isWide) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -87,7 +90,9 @@ class MetadataCoverSection extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(child: _buildPreviewBox(context)),
+            Center(
+              child: _buildPreviewBox(context, maxSize: constraints.maxWidth),
+            ),
             const SizedBox(height: AppConstants.spacingMedium),
             _buildDetailsColumn(context),
           ],
@@ -96,12 +101,15 @@ class MetadataCoverSection extends StatelessWidget {
     );
   }
 
-  Widget _buildPreviewBox(BuildContext context) {
+  Widget _buildPreviewBox(BuildContext context, {double? maxSize}) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final isSidecar = activeCarrier == CoverCarrier.sidecar;
+    final previewSize = maxSize == null || !maxSize.isFinite
+        ? AppConstants.coverPreviewSize
+        : math.min(AppConstants.coverPreviewSize, maxSize);
 
     Widget content;
     if (isLoading) {
@@ -166,8 +174,8 @@ class MetadataCoverSection extends StatelessWidget {
         ),
         child: Image.memory(
           cover!.bytes,
-          width: AppConstants.coverPreviewSize,
-          height: AppConstants.coverPreviewSize,
+          width: previewSize,
+          height: previewSize,
           fit: BoxFit.contain,
           gaplessPlayback: true,
           errorBuilder: (_, _, _) => Center(
@@ -182,8 +190,8 @@ class MetadataCoverSection extends StatelessWidget {
     }
 
     return Container(
-      width: AppConstants.coverPreviewSize,
-      height: AppConstants.coverPreviewSize,
+      width: previewSize,
+      height: previewSize,
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(AppConstants.borderRadiusMedium),

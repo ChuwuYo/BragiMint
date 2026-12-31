@@ -295,6 +295,25 @@ class AppLocalizationsEn extends AppLocalizations {
       'The quick brown fox jumps over the lazy dog · 0123456789';
 
   @override
+  String get fontScale => 'Font size';
+
+  @override
+  String get fontScaleHelp =>
+      'Drag the slider to preview text scaling below, then click Apply to update the entire interface.';
+
+  @override
+  String get fontScalePreviewTitle => 'Live preview';
+
+  @override
+  String get fontScalePending => 'Unapplied';
+
+  @override
+  String get fontScalePreviewHeading => 'Metadata & Tag Preview';
+
+  @override
+  String get fontScalePreviewCaption => 'FLAC · 24-bit / 96 kHz · Track 01';
+
+  @override
   String get renameSettings => 'Tags & rename';
 
   @override

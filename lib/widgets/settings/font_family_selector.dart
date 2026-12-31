@@ -36,63 +36,85 @@ class FontFamilySelector extends StatelessWidget {
             context: context,
             builder: (_) => const _FontPickerDialog(),
           ),
-          child: Row(
-            children: [
-              Container(
-                width: AppConstants.fontPreviewTileSize,
-                height: AppConstants.fontPreviewTileSize,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: scheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(
-                    AppConstants.borderRadiusMedium,
-                  ),
-                ),
-                child: ExcludeSemantics(
-                  child: Text(
-                    'Aa',
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      color: scheme.onPrimaryContainer,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isNarrow =
+                  constraints.maxWidth < AppConstants.fontFamilyCardRowMinWidth;
+              final restoreButton = fontFamily != null
+                  ? TextButton(
+                      onPressed: () =>
+                          context.read<ThemeController>().setFontFamily(null),
+                      child: Text(l10n.restoreDefaultFont),
+                    )
+                  : null;
+              final mainRow = Row(
+                children: [
+                  Container(
+                    width: AppConstants.fontPreviewTileSize,
+                    height: AppConstants.fontPreviewTileSize,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: scheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(
+                        AppConstants.borderRadiusMedium,
+                      ),
+                    ),
+                    child: ExcludeSemantics(
+                      child: Text(
+                        'Aa',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(width: AppConstants.spacingMedium),
-              Expanded(
-                child: Column(
+                  const SizedBox(width: AppConstants.spacingMedium),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          fontFamily ?? l10n.defaultFont,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: AppConstants.spacingExtraSmall),
+                        Text(
+                          l10n.fontPreviewSample,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!isNarrow && restoreButton != null) ...[
+                    const SizedBox(width: AppConstants.spacingSmall),
+                    restoreButton,
+                  ],
+                  const SizedBox(width: AppConstants.spacingSmall),
+                  Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+                ],
+              );
+              if (isNarrow && restoreButton != null) {
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      fontFamily ?? l10n.defaultFont,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: AppConstants.spacingExtraSmall),
-                    Text(
-                      l10n.fontPreviewSample,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                    mainRow,
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: restoreButton,
                     ),
                   ],
-                ),
-              ),
-              if (fontFamily != null) ...[
-                const SizedBox(width: AppConstants.spacingSmall),
-                TextButton(
-                  onPressed: () =>
-                      context.read<ThemeController>().setFontFamily(null),
-                  child: Text(l10n.restoreDefaultFont),
-                ),
-              ],
-              const SizedBox(width: AppConstants.spacingSmall),
-              Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
-            ],
+                );
+              }
+              return mainRow;
+            },
           ),
         ),
       ],
@@ -132,66 +154,71 @@ class _FontPickerDialogState extends State<_FontPickerDialog> {
 
     return AlertDialog(
       title: Text(l10n.chooseFont),
-      content: SizedBox(
-        width: AppConstants.fontPickerDialogWidth,
-        height: AppConstants.fontPickerDialogHeight,
-        child: Column(
-          children: [
-            TextField(
-              autofocus: true,
-              decoration: InputDecoration(
-                isDense: true,
-                prefixIcon: const Icon(Icons.search),
-                hintText: l10n.searchFonts,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(
-                    AppConstants.borderRadiusMedium,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: AppConstants.fontPickerDialogWidth,
+          maxHeight: AppConstants.fontPickerDialogHeight,
+        ),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            children: [
+              TextField(
+                autofocus: true,
+                decoration: InputDecoration(
+                  isDense: true,
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: l10n.searchFonts,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(
+                      AppConstants.borderRadiusMedium,
+                    ),
                   ),
                 ),
+                onChanged: (value) => setState(() => _query = value),
               ),
-              onChanged: (value) => setState(() => _query = value),
-            ),
-            const SizedBox(height: AppConstants.spacingSmall),
-            Expanded(
-              child: FutureBuilder<List<String>>(
-                future: _fontsFuture,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState != ConnectionState.done) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  final fonts = controller.filterFonts(
-                    snapshot.data ?? const [],
-                    _query,
-                  );
-                  final showDefault = _query.trim().isEmpty;
-                  final offset = showDefault ? 1 : 0;
-                  if (fonts.isEmpty && !showDefault) {
-                    return Center(child: Text(l10n.noFontsFound));
-                  }
-                  return ListView.builder(
-                    itemCount: fonts.length + offset,
-                    itemBuilder: (context, index) {
-                      if (showDefault && index == 0) {
+              const SizedBox(height: AppConstants.spacingSmall),
+              Expanded(
+                child: FutureBuilder<List<String>>(
+                  future: _fontsFuture,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    final fonts = controller.filterFonts(
+                      snapshot.data ?? const [],
+                      _query,
+                    );
+                    final showDefault = _query.trim().isEmpty;
+                    final offset = showDefault ? 1 : 0;
+                    if (fonts.isEmpty && !showDefault) {
+                      return Center(child: Text(l10n.noFontsFound));
+                    }
+                    return ListView.builder(
+                      itemCount: fonts.length + offset,
+                      itemBuilder: (context, index) {
+                        if (showDefault && index == 0) {
+                          return _FontTile(
+                            label: l10n.defaultFont,
+                            family: AppConstants.defaultFontFamily,
+                            selected: selected == null,
+                            onTap: () => _select(null),
+                          );
+                        }
+                        final family = fonts[index - offset];
                         return _FontTile(
-                          label: l10n.defaultFont,
-                          family: AppConstants.defaultFontFamily,
-                          selected: selected == null,
-                          onTap: () => _select(null),
+                          label: family,
+                          family: family,
+                          selected: selected == family,
+                          onTap: () => _select(family),
                         );
-                      }
-                      final family = fonts[index - offset];
-                      return _FontTile(
-                        label: family,
-                        family: family,
-                        selected: selected == family,
-                        onTap: () => _select(family),
-                      );
-                    },
-                  );
-                },
+                      },
+                    );
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
       actions: [

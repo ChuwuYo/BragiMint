@@ -361,35 +361,46 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
                 },
               ),
         previewPane: _buildPreviewPane(context, l10n, formatOptions),
-        footer: Row(
-          children: [
-            OutlinedButton.icon(
-              onPressed:
-                  _previewDocument != null &&
-                      _previewDocument!.isNotEmpty &&
-                      !_isSaving
-                  ? _downloadSelected
-                  : null,
-              icon: const Icon(Icons.download_outlined),
-              label: Text(l10n.lyricsDownloadFile),
-            ),
-            const Spacer(),
-            TextButton(
-              onPressed: _isSaving ? null : _confirmClose,
-              child: Text(l10n.cancel),
-            ),
-            const SizedBox(width: AppConstants.spacingSmall),
-            FilledButton.icon(
-              onPressed:
-                  _previewDocument != null &&
-                      _previewDocument!.isNotEmpty &&
-                      !_isSaving
-                  ? _applySelected
-                  : null,
-              icon: const Icon(Icons.check),
-              label: Text(l10n.lyricsApplyAndSave),
-            ),
-          ],
+        footer: SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppConstants.spacingSmall,
+            runSpacing: AppConstants.spacingSmall,
+            children: [
+              OutlinedButton.icon(
+                onPressed:
+                    _previewDocument != null &&
+                        _previewDocument!.isNotEmpty &&
+                        !_isSaving
+                    ? _downloadSelected
+                    : null,
+                icon: const Icon(Icons.download_outlined),
+                label: Text(l10n.lyricsDownloadFile),
+              ),
+              Wrap(
+                spacing: AppConstants.spacingSmall,
+                runSpacing: AppConstants.spacingSmall,
+                children: [
+                  TextButton(
+                    onPressed: _isSaving ? null : _confirmClose,
+                    child: Text(l10n.cancel),
+                  ),
+                  FilledButton.icon(
+                    onPressed:
+                        _previewDocument != null &&
+                            _previewDocument!.isNotEmpty &&
+                            !_isSaving
+                        ? _applySelected
+                        : null,
+                    icon: const Icon(Icons.check),
+                    label: Text(l10n.lyricsApplyAndSave),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -114,11 +114,13 @@ class _BragiMintTitleBarState extends State<BragiMintTitleBar>
                             const SizedBox(
                               width: AppConstants.titleBarIconSpacing,
                             ),
-                            Text(
-                              widget.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textStyle,
+                            Flexible(
+                              child: Text(
+                                widget.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textStyle,
+                              ),
                             ),
                           ],
                         ),

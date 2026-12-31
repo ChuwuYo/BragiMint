@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../constants.dart';
 import '../../l10n/app_localizations.dart';
 
 class _UnsignedDecimalFormatter extends TextInputFormatter {
@@ -206,17 +207,22 @@ class _PopoutEditorDialogState extends State<_PopoutEditorDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(widget.label),
-      content: SizedBox(
-        width: 480,
-        child: TextField(
-          controller: _controller,
-          autofocus: true,
-          maxLines: 8,
-          minLines: 4,
-          decoration: InputDecoration(
-            hintText: widget.hintText,
-            filled: true,
-            border: const OutlineInputBorder(),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: AppConstants.popoutEditorDialogMaxWidth,
+        ),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: TextField(
+            controller: _controller,
+            autofocus: true,
+            maxLines: 8,
+            minLines: 4,
+            decoration: InputDecoration(
+              hintText: widget.hintText,
+              filled: true,
+              border: const OutlineInputBorder(),
+            ),
           ),
         ),
       ),

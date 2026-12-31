@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/l10n/app_localizations.dart';
 import 'package:bragimint/providers/theme_provider.dart';
+import 'package:bragimint/widgets/settings/font_scale_selector.dart';
 import 'package:bragimint/widgets/settings/theme_color_selector.dart';
 
 Widget _buildThemeSelectorApp(ThemeController controller) {
@@ -218,4 +219,131 @@ void main() {
     );
     expect(tester.widget<TextField>(field).controller!.text, '120');
   });
+
+  group('ThemeController fontScale behavior', () {
+    test('defaults to 1.0 and reports isDefaultFontScale', () {
+      final controller = ThemeController();
+      expect(controller.fontScale, AppConstants.defaultFontScale);
+      expect(controller.isDefaultFontScale, isTrue);
+
+      controller.setFontScale(1.1);
+      expect(controller.fontScale, 1.1);
+      expect(controller.isDefaultFontScale, isFalse);
+
+      controller.resetFontScale();
+      expect(controller.fontScale, AppConstants.defaultFontScale);
+      expect(controller.isDefaultFontScale, isTrue);
+    });
+
+    test('clamps, snaps to 5% steps, and ignores non-finite values', () {
+      final controller = ThemeController();
+
+      controller.setFontScale(0.5);
+      expect(controller.fontScale, AppConstants.fontScaleMin);
+
+      controller.setFontScale(2.0);
+      expect(controller.fontScale, AppConstants.fontScaleMax);
+
+      controller.setFontScale(1.13);
+      expect(controller.fontScale, 1.15);
+
+      controller.setFontScale(1.12);
+      expect(controller.fontScale, 1.1);
+
+      controller.setFontScale(double.nan);
+      expect(controller.fontScale, AppConstants.defaultFontScale);
+
+      controller.setFontScale(double.infinity);
+      expect(controller.fontScale, AppConstants.defaultFontScale);
+    });
+
+    test('notifies listeners only on actual fontScale change', () {
+      final controller = ThemeController();
+      var notifyCount = 0;
+      controller.addListener(() => notifyCount++);
+
+      controller.setFontScale(1.0);
+      expect(notifyCount, 0);
+
+      controller.setFontScale(1.02);
+      expect(notifyCount, 0);
+
+      controller.setFontScale(1.05);
+      expect(notifyCount, 1);
+
+      controller.setFontScale(1.05);
+      expect(notifyCount, 1);
+    });
+  });
+
+  testWidgets(
+    'FontScaleSelector previews locally, commits on Apply, restores default, and syncs external changes',
+    (tester) async {
+      final controller = ThemeController();
+      addTearDown(controller.dispose);
+      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<ThemeController>.value(
+          value: controller,
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(
+              body: SingleChildScrollView(child: FontScaleSelector()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Slider slider() => tester.widget<Slider>(find.byType(Slider));
+      FilledButton applyButton() =>
+          tester.widget<FilledButton>(find.byType(FilledButton));
+
+      expect(slider().value, 1.0);
+      expect(find.text('100%'), findsOneWidget);
+      expect(find.text(l10n.fontScalePending), findsNothing);
+      expect(applyButton().onPressed, isNull);
+      expect(find.text(l10n.restoreDefaultFont), findsNothing);
+
+      slider().onChanged!(1.2);
+      await tester.pumpAndSettle();
+
+      expect(controller.fontScale, 1.0);
+      expect(find.text('120%'), findsOneWidget);
+      expect(find.text(l10n.fontScalePending), findsOneWidget);
+      expect(applyButton().onPressed, isNotNull);
+      expect(find.text(l10n.restoreDefaultFont), findsOneWidget);
+
+      final previewContext = tester.element(
+        find.text(l10n.fontScalePreviewHeading),
+      );
+      expect(MediaQuery.textScalerOf(previewContext).scale(16), 19.2);
+
+      await tester.tap(find.text(l10n.apply));
+      await tester.pumpAndSettle();
+
+      expect(controller.fontScale, 1.2);
+      expect(find.text(l10n.fontScalePending), findsNothing);
+      expect(applyButton().onPressed, isNull);
+      expect(find.text(l10n.restoreDefaultFont), findsOneWidget);
+
+      await tester.tap(find.text(l10n.restoreDefaultFont));
+      await tester.pumpAndSettle();
+
+      expect(controller.fontScale, 1.0);
+      expect(slider().value, 1.0);
+      expect(find.text('100%'), findsOneWidget);
+      expect(find.text(l10n.restoreDefaultFont), findsNothing);
+
+      controller.setFontScale(1.15);
+      await tester.pumpAndSettle();
+
+      expect(slider().value, 1.15);
+      expect(find.text('115%'), findsOneWidget);
+      expect(find.text(l10n.fontScalePending), findsNothing);
+    },
+  );
 }

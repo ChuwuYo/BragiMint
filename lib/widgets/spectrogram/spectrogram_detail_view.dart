@@ -585,77 +585,113 @@ class _SpectrogramDetailHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              IconButton(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final backButton = IconButton(
                 tooltip: l10n.spectrogramBackToList,
                 icon: const Icon(Icons.arrow_back),
                 onPressed: onBack,
-              ),
-              const SizedBox(width: AppConstants.spacingExtraSmall),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Tooltip(
-                      message: trackName,
-                      child: Text(
-                        trackName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                    Text(
-                      specs,
+              );
+              final titleColumn = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Tooltip(
+                    message: trackName,
+                    child: Text(
+                      trackName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: theme.textTheme.titleMedium,
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppConstants.spacingSmall),
-              IconButton(
-                tooltip: l10n.spectrogramPreviousTrack,
-                icon: const Icon(Icons.chevron_left),
-                visualDensity: VisualDensity.compact,
-                onPressed: hasPrevious ? onPrevious : null,
-              ),
-              Text(
-                '${selectedIndex + 1} / $totalCount',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              IconButton(
-                tooltip: l10n.spectrogramNextTrack,
-                icon: const Icon(Icons.chevron_right),
-                visualDensity: VisualDensity.compact,
-                onPressed: hasNext ? onNext : null,
-              ),
-              const SizedBox(
-                height: 20,
-                child: VerticalDivider(width: AppConstants.spacingMedium),
-              ),
-              IconButton(
+                  ),
+                  Text(
+                    specs,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              );
+              final trackNavCluster = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: l10n.spectrogramPreviousTrack,
+                    icon: const Icon(Icons.chevron_left),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: hasPrevious ? onPrevious : null,
+                  ),
+                  Text(
+                    '${selectedIndex + 1} / $totalCount',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: l10n.spectrogramNextTrack,
+                    icon: const Icon(Icons.chevron_right),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: hasNext ? onNext : null,
+                  ),
+                ],
+              );
+              final refreshButton = IconButton(
                 tooltip: l10n.spectrogramRegenerate,
                 icon: const Icon(Icons.refresh),
                 onPressed: isRendering ? null : onRegenerate,
-              ),
-              const SizedBox(width: AppConstants.spacingExtraSmall),
-              FilledButton.tonalIcon(
+              );
+              final exportButton = FilledButton.tonalIcon(
                 onPressed: canExport ? onExport : null,
                 icon: const Icon(
                   Icons.download_outlined,
                   size: AppConstants.iconSizeMedium,
                 ),
                 label: Text(l10n.spectrogramExportPng),
-              ),
-            ],
+              );
+              final isCompact =
+                  constraints.maxWidth <
+                  AppConstants.spectrogramHeaderCompactMaxWidth;
+              if (!isCompact) {
+                return Row(
+                  children: [
+                    backButton,
+                    const SizedBox(width: AppConstants.spacingExtraSmall),
+                    Expanded(child: titleColumn),
+                    const SizedBox(width: AppConstants.spacingSmall),
+                    trackNavCluster,
+                    const SizedBox(
+                      height: 20,
+                      child: VerticalDivider(width: AppConstants.spacingMedium),
+                    ),
+                    refreshButton,
+                    const SizedBox(width: AppConstants.spacingExtraSmall),
+                    exportButton,
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      backButton,
+                      const SizedBox(width: AppConstants.spacingExtraSmall),
+                      Expanded(child: titleColumn),
+                    ],
+                  ),
+                  const SizedBox(height: AppConstants.spacingSmall),
+                  Wrap(
+                    spacing: AppConstants.spacingSmall,
+                    runSpacing: AppConstants.spacingExtraSmall,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [trackNavCluster, refreshButton, exportButton],
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: AppConstants.spacingSmall),
           Wrap(

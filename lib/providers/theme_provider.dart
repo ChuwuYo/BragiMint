@@ -20,6 +20,7 @@ class ThemeController extends ChangeNotifier {
 
   final SystemFontService _fontService;
   String? _fontFamily;
+  double _fontScale = AppConstants.defaultFontScale;
   Future<List<String>>? _systemFontsFuture;
   ThemeMode _themeMode = AppConstants.defaultThemeMode;
   int _themeHue = AppConstants.defaultThemeHue;
@@ -38,6 +39,8 @@ class ThemeController extends ChangeNotifier {
   String? get fontFamily => _fontFamily;
   String get effectiveFontFamily =>
       _fontFamily ?? AppConstants.defaultFontFamily;
+  double get fontScale => _fontScale;
+  bool get isDefaultFontScale => _fontScale == AppConstants.defaultFontScale;
 
   void setThemeMode(ThemeMode themeMode) {
     if (_themeMode == themeMode) return;
@@ -57,6 +60,15 @@ class ThemeController extends ChangeNotifier {
     _fontFamily = next;
     notifyListeners();
   }
+
+  void setFontScale(double scale) {
+    final normalized = AppConstants.normalizeFontScale(scale);
+    if (_fontScale == normalized) return;
+    _fontScale = normalized;
+    notifyListeners();
+  }
+
+  void resetFontScale() => setFontScale(AppConstants.defaultFontScale);
 
   /// 懒加载并缓存系统字体列表；结果为空（失败）时允许下次重试。
   Future<List<String>> loadSystemFonts() {

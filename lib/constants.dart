@@ -396,6 +396,20 @@ class AppConstants {
   static const double fontPickerDialogHeight = 480;
   static const double fontPreviewTileSize = 48;
 
+  static const double defaultFontScale = 1.0;
+  static const double fontScaleMin = 0.85;
+  static const double fontScaleMax = 1.25;
+  static const double fontScaleStep = 0.05;
+  static const int fontScaleDivisions = 8;
+  static const double fontScalePreviewMinHeight = 104.0;
+
+  static double normalizeFontScale(double value) {
+    if (!value.isFinite) return defaultFontScale;
+    final clamped = value.clamp(fontScaleMin, fontScaleMax).toDouble();
+    final snappedPercent = ((clamped * 100) / 5).round() * 5;
+    return snappedPercent / 100.0;
+  }
+
   /// 封面载体切换卡最大宽度
   static const double coverCarrierOptionMaxWidth = 260;
 
@@ -772,6 +786,15 @@ class AppConstants {
   static const double menuPaddingAndIconSpace = 76.0;
   static const double renameSettingsNarrowWidth = 480.0;
   static const double artistSeparatorOptionWidth = 40.0;
+  static const double metadataCoverWideMinWidth = 600.0;
+  static const double searchSplitDialogHorizontalMinWidth = 640.0;
+  static const double metadataPreviewCoverRowMinWidth = 300.0;
+  static const double spectrogramHeaderCompactMaxWidth = 640.0;
+  static const double ffmpegBinaryRowCompactMaxWidth = 520.0;
+  static const double themeModeRowMinWidth = 360.0;
+  static const double fontFamilyCardRowMinWidth = 360.0;
+  static const double sidebarItemMinHeight = 48.0;
+  static const double popoutEditorDialogMaxWidth = 480.0;
 
   /// 主题色选择器尺寸常量
   static const double themeHueSliderTrackHeight = 24.0;

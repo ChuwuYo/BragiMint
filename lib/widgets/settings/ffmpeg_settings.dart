@@ -92,88 +92,127 @@ class FfmpegSettings extends StatelessWidget {
     }) {
       final isError = !status.isFound;
       final effectivePath = status.path;
+      final labelWidget = ConstrainedBox(
+        constraints: const BoxConstraints(
+          minWidth: AppConstants.binaryToolLabelWidth,
+        ),
+        child: Text(
+          toolLabel,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+      final pathWidget = Tooltip(
+        message: effectivePath ?? '',
+        child: Text(
+          effectivePath ?? '',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: isError ? scheme.error : scheme.onSurfaceVariant,
+          ),
+        ),
+      );
+      final versionBadge = status.isFound && status.version != null
+          ? Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppConstants.spacingSmall,
+                vertical: AppConstants.spacingTiny,
+              ),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(
+                  AppConstants.borderRadiusSmall,
+                ),
+              ),
+              child: Text(
+                l10n.ffmpegVersionLabel(status.version!),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontFamily: AppConstants.monospaceFontFamily,
+                ),
+              ),
+            )
+          : null;
+      final statusWidget = Text(
+        statusLabelFor(status),
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: isError ? scheme.error : scheme.primary,
+          fontWeight: FontWeight.w600,
+        ),
+      );
+      final openFolderButton = status.isFound && effectivePath != null
+          ? IconButton(
+              tooltip: l10n.ffmpegOpenContainingFolder,
+              icon: const Icon(
+                Icons.folder_open_outlined,
+                size: AppConstants.iconSizeSmall,
+              ),
+              visualDensity: VisualDensity.compact,
+              style: IconButton.styleFrom(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: controlsLocked
+                  ? null
+                  : () => runBooleanAction(
+                      () => readProvider.openBinaryContainingFolder(
+                        effectivePath,
+                      ),
+                      successMessage: l10n.ffmpegOpenContainingFolderSuccess,
+                      failureMessage: l10n.ffmpegOpenContainingFolderFailed,
+                    ),
+            )
+          : null;
+
       return Padding(
         padding: const EdgeInsets.only(top: AppConstants.spacingSmall),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            SizedBox(
-              width: AppConstants.binaryToolLabelWidth,
-              child: Text(
-                toolLabel,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isCompact =
+                constraints.maxWidth <
+                AppConstants.ffmpegBinaryRowCompactMaxWidth;
+            if (!isCompact) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  labelWidget,
+                  const SizedBox(width: AppConstants.spacingSmall),
+                  Expanded(child: pathWidget),
+                  if (versionBadge != null) ...[
+                    const SizedBox(width: AppConstants.spacingSmall),
+                    versionBadge,
+                  ],
+                  const SizedBox(width: AppConstants.spacingSmall),
+                  statusWidget,
+                  if (openFolderButton != null) ...[
+                    const SizedBox(width: AppConstants.spacingExtraSmall),
+                    openFolderButton,
+                  ],
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: AppConstants.spacingSmall,
+                  runSpacing: AppConstants.spacingExtraSmall,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    labelWidget,
+                    ?versionBadge,
+                    statusWidget,
+                    ?openFolderButton,
+                  ],
                 ),
-              ),
-            ),
-            const SizedBox(width: AppConstants.spacingSmall),
-            Expanded(
-              child: Tooltip(
-                message: effectivePath ?? '',
-                child: Text(
-                  effectivePath ?? '',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: isError ? scheme.error : scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-            if (status.isFound && status.version != null) ...[
-              const SizedBox(width: AppConstants.spacingSmall),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppConstants.spacingSmall,
-                  vertical: AppConstants.spacingTiny,
-                ),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(
-                    AppConstants.borderRadiusSmall,
-                  ),
-                ),
-                child: Text(
-                  l10n.ffmpegVersionLabel(status.version!),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontFamily: AppConstants.monospaceFontFamily,
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(width: AppConstants.spacingSmall),
-            Text(
-              statusLabelFor(status),
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: isError ? scheme.error : scheme.primary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            if (status.isFound && effectivePath != null) ...[
-              const SizedBox(width: AppConstants.spacingExtraSmall),
-              IconButton(
-                tooltip: l10n.ffmpegOpenContainingFolder,
-                icon: const Icon(
-                  Icons.folder_open_outlined,
-                  size: AppConstants.iconSizeSmall,
-                ),
-                visualDensity: VisualDensity.compact,
-                style: IconButton.styleFrom(
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                onPressed: controlsLocked
-                    ? null
-                    : () => runBooleanAction(
-                        () => readProvider.openBinaryContainingFolder(
-                          effectivePath,
-                        ),
-                        successMessage: l10n.ffmpegOpenContainingFolderSuccess,
-                        failureMessage: l10n.ffmpegOpenContainingFolderFailed,
-                      ),
-              ),
-            ],
-          ],
+                if (effectivePath != null && effectivePath.isNotEmpty) ...[
+                  const SizedBox(height: AppConstants.spacingTiny),
+                  pathWidget,
+                ],
+              ],
+            );
+          },
         ),
       );
     }

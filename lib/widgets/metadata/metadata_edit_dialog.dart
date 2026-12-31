@@ -624,33 +624,47 @@ class _MetadataEditDialogState extends State<MetadataEditDialog>
               enabled: !_isBusy,
             ),
             const SizedBox(height: AppConstants.spacingMedium),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: MetadataPrimarySection(
-                    trackArtistController: _trackArtistController,
-                    albumArtistController: _albumArtistController,
-                    albumController: _albumController,
-                    trackNumberController: _trackNumberController,
-                    trackTotalController: _trackTotalController,
-                    yearController: _yearController,
-                    genreController: _genreController,
-                    enabled: !_isBusy,
-                  ),
-                ),
-                const SizedBox(width: AppConstants.spacingLarge),
-
-                Expanded(
-                  child: MetadataExtendedSection(
-                    commentController: _commentController,
-                    discNumberController: _discNumberController,
-                    discTotalController: _discTotalController,
-                    bpmController: _bpmController,
-                    enabled: !_isBusy,
-                  ),
-                ),
-              ],
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final primarySection = MetadataPrimarySection(
+                  trackArtistController: _trackArtistController,
+                  albumArtistController: _albumArtistController,
+                  albumController: _albumController,
+                  trackNumberController: _trackNumberController,
+                  trackTotalController: _trackTotalController,
+                  yearController: _yearController,
+                  genreController: _genreController,
+                  enabled: !_isBusy,
+                );
+                final extendedSection = MetadataExtendedSection(
+                  commentController: _commentController,
+                  discNumberController: _discNumberController,
+                  discTotalController: _discTotalController,
+                  bpmController: _bpmController,
+                  enabled: !_isBusy,
+                );
+                final isWide =
+                    constraints.maxWidth >=
+                    AppConstants.metadataCoverWideMinWidth;
+                if (isWide) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: primarySection),
+                      const SizedBox(width: AppConstants.spacingLarge),
+                      Expanded(child: extendedSection),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    primarySection,
+                    const SizedBox(height: AppConstants.spacingLarge),
+                    extendedSection,
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -864,28 +878,31 @@ class _MetadataEditDialogState extends State<MetadataEditDialog>
                 ),
                 const SizedBox(height: AppConstants.spacingMedium),
 
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: _isBusy ? null : _confirmClose,
-                      child: Text(l10n.cancel),
-                    ),
-                    const SizedBox(width: AppConstants.spacingSmall),
-                    OutlinedButton(
-                      onPressed: (_isBusy || !_hasUnsavedChanges)
-                          ? null
-                          : () => _applyChanges(close: false),
-                      child: Text(l10n.apply),
-                    ),
-                    const SizedBox(width: AppConstants.spacingSmall),
-                    FilledButton(
-                      onPressed: _isBusy
-                          ? null
-                          : () => _applyChanges(close: true),
-                      child: Text(l10n.confirm),
-                    ),
-                  ],
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    spacing: AppConstants.spacingSmall,
+                    runSpacing: AppConstants.spacingSmall,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: _isBusy ? null : _confirmClose,
+                        child: Text(l10n.cancel),
+                      ),
+                      OutlinedButton(
+                        onPressed: (_isBusy || !_hasUnsavedChanges)
+                            ? null
+                            : () => _applyChanges(close: false),
+                        child: Text(l10n.apply),
+                      ),
+                      FilledButton(
+                        onPressed: _isBusy
+                            ? null
+                            : () => _applyChanges(close: true),
+                        child: Text(l10n.confirm),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

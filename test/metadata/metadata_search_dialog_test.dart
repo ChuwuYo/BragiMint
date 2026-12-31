@@ -562,7 +562,7 @@ void main() {
         coverCompleter.complete(CoverImageService.inspectBytes(samplePngBytes));
         await tester.pumpAndSettle();
         expect(
-          tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+          tester.widget<Checkbox>(_fieldCheckbox('同时写入封面')).value,
           isFalse,
         );
 
@@ -848,7 +848,7 @@ void main() {
 
         await _openDialog(tester, file, provider);
 
-        await tester.tap(find.widgetWithText(CheckboxListTile, '同时写入封面'));
+        await tester.tap(find.text('同时写入封面'));
         await tester.pump();
         await tester.tap(find.widgetWithText(ChoiceChip, '仅外挂'));
         await tester.pump();
@@ -1220,11 +1220,7 @@ void main() {
         await _openDialog(tester, file, provider);
 
         expect(
-          tester
-              .widget<CheckboxListTile>(
-                find.widgetWithText(CheckboxListTile, '同时写入封面'),
-              )
-              .value,
+          tester.widget<Checkbox>(_fieldCheckbox('同时写入封面')).value,
           isFalse,
         );
 

@@ -180,7 +180,14 @@ class FileListItem extends StatelessWidget {
             color: colorScheme.primary,
           ),
           const SizedBox(width: 4),
-          Text(l10n.nameMatches, style: TextStyle(color: colorScheme.primary)),
+          Flexible(
+            child: Text(
+              l10n.nameMatches,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: colorScheme.primary),
+            ),
+          ),
         ],
       );
     }

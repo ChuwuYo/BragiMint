@@ -644,6 +644,42 @@ abstract class AppLocalizations {
   /// **'The quick brown fox jumps over the lazy dog · 0123456789'**
   String get fontPreviewSample;
 
+  /// No description provided for @fontScale.
+  ///
+  /// In en, this message translates to:
+  /// **'Font size'**
+  String get fontScale;
+
+  /// No description provided for @fontScaleHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag the slider to preview text scaling below, then click Apply to update the entire interface.'**
+  String get fontScaleHelp;
+
+  /// No description provided for @fontScalePreviewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Live preview'**
+  String get fontScalePreviewTitle;
+
+  /// No description provided for @fontScalePending.
+  ///
+  /// In en, this message translates to:
+  /// **'Unapplied'**
+  String get fontScalePending;
+
+  /// No description provided for @fontScalePreviewHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Metadata & Tag Preview'**
+  String get fontScalePreviewHeading;
+
+  /// No description provided for @fontScalePreviewCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'FLAC · 24-bit / 96 kHz · Track 01'**
+  String get fontScalePreviewCaption;
+
   /// No description provided for @renameSettings.
   ///
   /// In en, this message translates to:

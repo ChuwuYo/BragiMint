@@ -9,6 +9,7 @@ import '../widgets/common/category_tab_bar.dart';
 import '../widgets/common/selectable_card.dart';
 import '../widgets/settings/ffmpeg_settings.dart';
 import '../widgets/settings/font_family_selector.dart';
+import '../widgets/settings/font_scale_selector.dart';
 import '../widgets/settings/general_settings.dart';
 import '../widgets/settings/lyrics_settings.dart';
 import '../widgets/settings/theme_color_selector.dart';
@@ -216,6 +217,8 @@ class _SettingsPageState extends State<SettingsPage> {
           ThemeColorSelector(),
           SizedBox(height: AppConstants.spacingLarge),
           FontFamilySelector(),
+          SizedBox(height: AppConstants.spacingLarge),
+          FontScaleSelector(),
         ],
       ),
       SettingsCategory.rename => _SettingsCard(
@@ -294,10 +297,10 @@ class _ThemeModeSelector extends StatelessWidget {
           ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: AppConstants.spacingMediumSmall),
-        Row(
-          children: [
-            Expanded(
-              child: _ThemeModeOption(
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final options = [
+              _ThemeModeOption(
                 icon: Icons.light_mode,
                 label: l10n.switchToLight,
                 isSelected: themeController.themeMode == ThemeMode.light,
@@ -305,10 +308,7 @@ class _ThemeModeSelector extends StatelessWidget {
                   ThemeMode.light,
                 ),
               ),
-            ),
-            const SizedBox(width: AppConstants.spacingSmall),
-            Expanded(
-              child: _ThemeModeOption(
+              _ThemeModeOption(
                 icon: Icons.dark_mode,
                 label: l10n.switchToDark,
                 isSelected: themeController.themeMode == ThemeMode.dark,
@@ -316,10 +316,7 @@ class _ThemeModeSelector extends StatelessWidget {
                   ThemeMode.dark,
                 ),
               ),
-            ),
-            const SizedBox(width: AppConstants.spacingSmall),
-            Expanded(
-              child: _ThemeModeOption(
+              _ThemeModeOption(
                 icon: Icons.brightness_auto,
                 label: l10n.followSystem,
                 isSelected: themeController.themeMode == ThemeMode.system,
@@ -327,8 +324,29 @@ class _ThemeModeSelector extends StatelessWidget {
                   ThemeMode.system,
                 ),
               ),
-            ),
-          ],
+            ];
+            if (constraints.maxWidth >= AppConstants.themeModeRowMinWidth) {
+              return Row(
+                children: [
+                  Expanded(child: options[0]),
+                  const SizedBox(width: AppConstants.spacingSmall),
+                  Expanded(child: options[1]),
+                  const SizedBox(width: AppConstants.spacingSmall),
+                  Expanded(child: options[2]),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                options[0],
+                const SizedBox(height: AppConstants.spacingSmall),
+                options[1],
+                const SizedBox(height: AppConstants.spacingSmall),
+                options[2],
+              ],
+            );
+          },
         ),
       ],
     );

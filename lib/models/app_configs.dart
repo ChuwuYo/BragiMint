@@ -12,6 +12,7 @@ class AppConfigs {
   final ThemeMode themeMode;
   final int themeHue;
   final String? fontFamily;
+  final double fontScale;
   final String sortCriteria;
   final bool sortAscending;
   final String pattern;
@@ -68,6 +69,7 @@ class AppConfigs {
     this.themeMode = AppConstants.defaultThemeMode,
     this.themeHue = AppConstants.defaultThemeHue,
     this.fontFamily,
+    this.fontScale = AppConstants.defaultFontScale,
     this.sortCriteria = AppConstants.defaultSortCriteria,
     this.sortAscending = AppConstants.defaultSortAscending,
     this.pattern = AppConstants.defaultNamingPattern,
@@ -166,6 +168,7 @@ class AppConfigs {
         legacySeedColor: json['seedColor'],
       ),
       fontFamily: _parseFontFamily(json['fontFamily']),
+      fontScale: _parseFontScale(json['fontScale']),
       sortCriteria: _parseAllowedString(json['sortCriteria'], const {
         'name',
         'artist',
@@ -387,6 +390,7 @@ class AppConfigs {
     'themeMode': themeMode.name,
     'themeHue': themeHue,
     'fontFamily': fontFamily,
+    'fontScale': fontScale,
     'sortCriteria': sortCriteria,
     'sortAscending': sortAscending,
     'pattern': pattern,
@@ -468,6 +472,18 @@ class AppConfigs {
   static String? _parseFontFamily(Object? raw) {
     final trimmed = _parseOptionalPath(raw);
     return trimmed == AppConstants.defaultFontFamily ? null : trimmed;
+  }
+
+  static double _parseFontScale(Object? raw) {
+    final parsed = switch (raw) {
+      num value => value.toDouble(),
+      String value => double.tryParse(value.trim()),
+      _ => null,
+    };
+    if (parsed == null || !parsed.isFinite) {
+      return AppConstants.defaultFontScale;
+    }
+    return AppConstants.normalizeFontScale(parsed);
   }
 
   static int? _parseInt(Object? raw) => switch (raw) {
@@ -561,6 +577,7 @@ class AppConfigs {
         other.themeMode == themeMode &&
         other.themeHue == themeHue &&
         other.fontFamily == fontFamily &&
+        other.fontScale == fontScale &&
         other.sortCriteria == sortCriteria &&
         other.sortAscending == sortAscending &&
         other.pattern == pattern &&
@@ -619,6 +636,7 @@ class AppConfigs {
     themeMode,
     themeHue,
     fontFamily,
+    fontScale,
     sortCriteria,
     sortAscending,
     pattern,

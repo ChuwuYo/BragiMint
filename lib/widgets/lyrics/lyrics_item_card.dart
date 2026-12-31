@@ -92,43 +92,43 @@ class LyricsItemCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: AppConstants.spacingExtraSmall,
+                    runSpacing: AppConstants.spacingExtraSmall,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Flexible(
+                      Padding(
+                        padding: const EdgeInsets.only(
+                          right: AppConstants.spacingExtraSmall,
+                        ),
                         child: Text(
                           item.displayTitle,
                           style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const SizedBox(width: AppConstants.spacingSmall),
                       _StatusBadge(
                         label: _syncLabel(l10n, syncType),
                         color: syncColor,
                       ),
-                      if (item.hasEmbeddedLyric) ...[
-                        const SizedBox(width: AppConstants.spacingExtraSmall),
+                      if (item.hasEmbeddedLyric)
                         _StatusBadge(
                           label: l10n.lyricsTagEmbedded,
                           color: scheme.onSurfaceVariant,
                         ),
-                      ],
-                      if (item.sidecarPath != null) ...[
-                        const SizedBox(width: AppConstants.spacingExtraSmall),
+                      if (item.sidecarPath != null)
                         _StatusBadge(
                           label: l10n.lyricsTagSidecar,
                           color: scheme.onSurfaceVariant,
                         ),
-                      ],
-                      if (statusLabel != null) ...[
-                        const SizedBox(width: AppConstants.spacingExtraSmall),
+                      if (statusLabel != null)
                         _StatusBadge(
                           label: statusLabel,
                           color: isError ? scheme.error : scheme.primary,
                         ),
-                      ],
                     ],
                   ),
                   const SizedBox(height: AppConstants.spacingExtraSmall),

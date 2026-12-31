@@ -328,9 +328,11 @@ class _SidebarItem extends StatelessWidget {
     }
 
     if (!showText) {
-      return SizedBox(
-        height: 48,
-        width: double.infinity,
+      return ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: AppConstants.sidebarItemMinHeight,
+          minWidth: double.infinity,
+        ),
         child: IconButton(
           tooltip: tooltipOverride ?? label,
           icon: iconWidget,
@@ -344,9 +346,11 @@ class _SidebarItem extends StatelessWidget {
       );
     }
 
-    final button = SizedBox(
-      height: 48,
-      width: double.infinity,
+    final button = ConstrainedBox(
+      constraints: const BoxConstraints(
+        minHeight: AppConstants.sidebarItemMinHeight,
+        minWidth: double.infinity,
+      ),
       child: TextButton(
         onPressed: onPressed,
         style: TextButton.styleFrom(
@@ -411,9 +415,11 @@ class _SidebarMenuAnchorState extends State<_SidebarMenuAnchor> {
       style: MenuStyle(alignment: widget.menuAnchorAlignment),
       builder: (context, controller, child) {
         if (!widget.expanded) {
-          return SizedBox(
-            height: 48,
-            width: double.infinity,
+          return ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: AppConstants.sidebarItemMinHeight,
+              minWidth: double.infinity,
+            ),
             child: IconButton(
               tooltip: widget.label,
               icon: Icon(widget.icon),
@@ -425,9 +431,11 @@ class _SidebarMenuAnchorState extends State<_SidebarMenuAnchor> {
           );
         }
 
-        return SizedBox(
-          height: 48,
-          width: double.infinity,
+        return ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: AppConstants.sidebarItemMinHeight,
+            minWidth: double.infinity,
+          ),
           child: TextButton(
             onPressed: onTap,
             style: TextButton.styleFrom(
