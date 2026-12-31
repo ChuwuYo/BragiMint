@@ -15,6 +15,7 @@ void main() {
         'ffprobePath': 123,
         'ffmpegSourceMode': 'invalid',
         'fontFamily': AppConstants.defaultFontFamily,
+        'fontScale': 'invalid',
         'themeHue': 'invalid',
         'themeMode': 'neon',
         'sortCriteria': 'invalid',
@@ -69,6 +70,14 @@ void main() {
       expect(AppConfigs.fromJson({'fontFamily': 42}).fontFamily, isNull);
       expect(AppConfigs.fromJson({'fontFamily': '   '}).fontFamily, isNull);
       expect(
+        AppConfigs.fromJson({'fontScale': double.nan}).fontScale,
+        AppConstants.defaultFontScale,
+      );
+      expect(
+        AppConfigs.fromJson({'fontScale': double.infinity}).fontScale,
+        AppConstants.defaultFontScale,
+      );
+      expect(
         AppConfigs.fromJson({
           'allowedArtistSeparators': <String>[],
         }).allowedArtistSeparators,
@@ -85,6 +94,7 @@ void main() {
         'themeMode': 'dark',
         'themeHue': 250,
         'fontFamily': '  Segoe UI ',
+        'fontScale': 1.15,
         'sortCriteria': 'artist',
         'sortAscending': false,
         'pattern': '{title}',
@@ -136,6 +146,7 @@ void main() {
       };
       final config = AppConfigs.fromJson(input);
       expect(config.fontFamily, 'Segoe UI');
+      expect(config.fontScale, 1.15);
       expect(config.ffmpegPath, 'C:/tools/ffmpeg.exe');
       expect(config.ffprobePath, isNull);
       expect(config.ffmpegSourceMode, FfmpegSourceMode.systemPath);
@@ -168,6 +179,7 @@ void main() {
 
       final json = config.toJson();
       expect(json.containsKey('seedColor'), isFalse);
+      expect(json['fontScale'], 1.15);
       expect(json['artistSeparator'], ';');
       expect(json['ffmpegSourceMode'], 'systemPath');
       expect(json['metadataEnabledSources'], ['deezer', 'itunes']);
@@ -196,6 +208,7 @@ void main() {
         config,
         isNot(AppConfigs.fromJson({...json, 'fontFamily': 'Arial'})),
       );
+      expect(config, isNot(AppConfigs.fromJson({...json, 'fontScale': 1.2})));
       expect(
         config,
         isNot(AppConfigs.fromJson({...json, 'shareFileList': false})),
@@ -329,6 +342,17 @@ void main() {
         AppConfigs.fromJson({'themeHue': double.infinity}).themeHue,
         AppConstants.defaultThemeHue,
       );
+      expect(
+        AppConfigs.fromJson({'fontScale': 0.2}).fontScale,
+        AppConstants.fontScaleMin,
+      );
+      expect(
+        AppConfigs.fromJson({'fontScale': 2.5}).fontScale,
+        AppConstants.fontScaleMax,
+      );
+      expect(AppConfigs.fromJson({'fontScale': 1.13}).fontScale, 1.15);
+      expect(AppConfigs.fromJson({'fontScale': 1.12}).fontScale, 1.1);
+      expect(AppConfigs.fromJson({'fontScale': '1.1'}).fontScale, 1.1);
     },
   );
 }

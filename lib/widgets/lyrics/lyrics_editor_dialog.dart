@@ -655,24 +655,37 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
                         ),
                 ),
                 const SizedBox(height: AppConstants.spacingMedium),
-                Row(
-                  children: [
-                    Chip(
-                      label: Text(_syncLabel(l10n, syncType)),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    const Spacer(),
-                    TextButton(
-                      onPressed: _isBusy ? null : _confirmClose,
-                      child: Text(l10n.cancel),
-                    ),
-                    const SizedBox(width: AppConstants.spacingSmall),
-                    FilledButton.icon(
-                      onPressed: canSave ? _save : null,
-                      icon: const Icon(Icons.save_outlined),
-                      label: Text(l10n.lyricsEditorSaveToTarget(targetLabel)),
-                    ),
-                  ],
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: AppConstants.spacingSmall,
+                    runSpacing: AppConstants.spacingSmall,
+                    children: [
+                      Chip(
+                        label: Text(_syncLabel(l10n, syncType)),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      Wrap(
+                        spacing: AppConstants.spacingSmall,
+                        runSpacing: AppConstants.spacingSmall,
+                        children: [
+                          TextButton(
+                            onPressed: _isBusy ? null : _confirmClose,
+                            child: Text(l10n.cancel),
+                          ),
+                          FilledButton.icon(
+                            onPressed: canSave ? _save : null,
+                            icon: const Icon(Icons.save_outlined),
+                            label: Text(
+                              l10n.lyricsEditorSaveToTarget(targetLabel),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

@@ -85,101 +85,114 @@ class _BragiMintTitleBarState extends State<BragiMintTitleBar>
             ),
           ),
         ),
-        child: SizedBox(
-          height: AppConstants.titleBarHeight,
-          child: Row(
-            children: [
-              Expanded(
-                child: _OptionalDragArea(
-                  enabled: canUseWindowControls,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onDoubleTap: canUseWindowControls ? _toggleMaximize : null,
-                    child: Padding(
-                      padding: const EdgeInsets.only(
-                        left: AppConstants.titleBarLeftPadding,
-                        right: AppConstants.titleBarRightPadding,
-                      ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Image.asset(
-                              'assets/images/Logos/1024.png',
-                              width: AppConstants.titleBarLogoWidth,
-                              height: AppConstants.titleBarLogoHeight,
-                              filterQuality: FilterQuality.medium,
-                            ),
-                            const SizedBox(
-                              width: AppConstants.titleBarIconSpacing,
-                            ),
-                            Text(
-                              widget.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textStyle,
-                            ),
-                          ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: AppConstants.titleBarHeight,
+          ),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _OptionalDragArea(
+                    enabled: canUseWindowControls,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onDoubleTap: canUseWindowControls
+                          ? _toggleMaximize
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.only(
+                          left: AppConstants.titleBarLeftPadding,
+                          right: AppConstants.titleBarRightPadding,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Image.asset(
+                                'assets/images/Logos/1024.png',
+                                width: AppConstants.titleBarLogoWidth,
+                                height: AppConstants.titleBarLogoHeight,
+                                filterQuality: FilterQuality.medium,
+                              ),
+                              const SizedBox(
+                                width: AppConstants.titleBarIconSpacing,
+                              ),
+                              Flexible(
+                                child: Text(
+                                  widget.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textStyle,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              if (canUseWindowControls) ...[
-                IconButton(
-                  tooltip: l10n?.windowMinimize,
-                  onPressed: () => windowManager.minimize(),
-                  icon: const Icon(
-                    Icons.remove,
-                    size: AppConstants.iconSizeMedium,
-                  ),
-                ),
-                IconButton(
-                  tooltip: _isMaximized
-                      ? l10n?.windowRestore
-                      : l10n?.windowMaximize,
-                  onPressed: _toggleMaximize,
-                  icon: Icon(
-                    _isMaximized ? Icons.filter_none : Icons.crop_square,
-                    size: AppConstants.iconSizeSmall,
-                  ),
-                ),
-                IconButton(
-                  tooltip: l10n?.close,
-                  onPressed: () => windowManager.close(),
-                  style: ButtonStyle(
-                    shape: const WidgetStatePropertyAll(
-                      RoundedRectangleBorder(),
+                if (canUseWindowControls) ...[
+                  IconButton(
+                    tooltip: l10n?.windowMinimize,
+                    onPressed: () => windowManager.minimize(),
+                    icon: const Icon(
+                      Icons.remove,
+                      size: AppConstants.iconSizeMedium,
                     ),
-                    backgroundColor: WidgetStateProperty.resolveWith((states) {
-                      if (states.contains(WidgetState.disabled)) return null;
-                      if (states.contains(WidgetState.pressed)) {
-                        return AppConstants.titleBarClosePressedColor;
-                      }
-                      if (states.contains(WidgetState.hovered)) {
-                        return AppConstants.titleBarCloseHoverColor;
-                      }
-                      return null;
-                    }),
-                    foregroundColor: WidgetStateProperty.resolveWith((states) {
-                      if (states.contains(WidgetState.disabled)) return null;
-                      if (states.contains(WidgetState.hovered) ||
-                          states.contains(WidgetState.pressed)) {
-                        return Colors.white;
-                      }
-                      return null;
-                    }),
                   ),
-                  icon: const Icon(
-                    Icons.close,
-                    size: AppConstants.iconSizeMedium,
+                  IconButton(
+                    tooltip: _isMaximized
+                        ? l10n?.windowRestore
+                        : l10n?.windowMaximize,
+                    onPressed: _toggleMaximize,
+                    icon: Icon(
+                      _isMaximized ? Icons.filter_none : Icons.crop_square,
+                      size: AppConstants.iconSizeSmall,
+                    ),
                   ),
-                ),
-                const SizedBox(width: AppConstants.titleBarRightMargin),
+                  IconButton(
+                    tooltip: l10n?.close,
+                    onPressed: () => windowManager.close(),
+                    style: ButtonStyle(
+                      shape: const WidgetStatePropertyAll(
+                        RoundedRectangleBorder(),
+                      ),
+                      backgroundColor: WidgetStateProperty.resolveWith((
+                        states,
+                      ) {
+                        if (states.contains(WidgetState.disabled)) return null;
+                        if (states.contains(WidgetState.pressed)) {
+                          return AppConstants.titleBarClosePressedColor;
+                        }
+                        if (states.contains(WidgetState.hovered)) {
+                          return AppConstants.titleBarCloseHoverColor;
+                        }
+                        return null;
+                      }),
+                      foregroundColor: WidgetStateProperty.resolveWith((
+                        states,
+                      ) {
+                        if (states.contains(WidgetState.disabled)) return null;
+                        if (states.contains(WidgetState.hovered) ||
+                            states.contains(WidgetState.pressed)) {
+                          return Colors.white;
+                        }
+                        return null;
+                      }),
+                    ),
+                    icon: const Icon(
+                      Icons.close,
+                      size: AppConstants.iconSizeMedium,
+                    ),
+                  ),
+                  const SizedBox(width: AppConstants.titleBarRightMargin),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

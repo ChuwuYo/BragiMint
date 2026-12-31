@@ -237,10 +237,9 @@ class MetadataSearchPreviewPane extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppConstants.borderRadiusMedium),
       child: Padding(
         padding: const EdgeInsets.all(AppConstants.spacingSmall),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final coverArt = ClipRRect(
               borderRadius: BorderRadius.circular(
                 AppConstants.borderRadiusMedium,
               ),
@@ -265,88 +264,137 @@ class MetadataSearchPreviewPane extends StatelessWidget {
                       )
                     : _coverPlaceholder(context),
               ),
-            ),
-            const SizedBox(width: AppConstants.spacingSmall),
-            Expanded(
-              child: Column(
+            );
+            final details = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (coverState == MetadataCoverLoadState.loading)
+                  Text(l10n.metadataSearchCoverLoading)
+                else if (currentCover != null)
+                  Text(
+                    '${currentCover.formatLabel} · ${currentCover.dimensionsLabel ?? l10n.coverDimensionsUnknown} · ${CoverImageService.formatByteSize(currentCover.sizeBytes)}',
+                    style: theme.textTheme.bodySmall,
+                  )
+                else ...[
+                  Text(
+                    coverState == MetadataCoverLoadState.failed
+                        ? l10n.metadataSearchCoverLoadFailed
+                        : l10n.metadataSearchCoverUnavailable,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  if (coverState == MetadataCoverLoadState.failed)
+                    TextButton(
+                      onPressed: isSaving ? null : onRetryCover,
+                      child: Text(l10n.metadataSearchCoverRetry),
+                    ),
+                ],
+                Semantics(
+                  container: true,
+                  checked: isCoverChecked,
+                  enabled: canSelectCover && !isSaving,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(
+                      AppConstants.borderRadiusSmall,
+                    ),
+                    onTap: !canSelectCover || isSaving
+                        ? null
+                        : () => onToggleCover(!isCoverChecked),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppConstants.spacingExtraSmall,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          ExcludeFocus(
+                            child: ExcludeSemantics(
+                              child: Checkbox(
+                                value: isCoverChecked,
+                                onChanged: !canSelectCover || isSaving
+                                    ? null
+                                    : onToggleCover,
+                                visualDensity: VisualDensity.compact,
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: AppConstants.spacingSmall),
+                          Expanded(
+                            child: Text(
+                              l10n.metadataSearchApplyCover,
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (isCoverChecked) ...[
+                  const SizedBox(height: AppConstants.spacingExtraSmall),
+                  Wrap(
+                    spacing: AppConstants.spacingExtraSmall,
+                    runSpacing: AppConstants.spacingExtraSmall,
+                    children: [
+                      for (final target in CoverSaveTarget.values)
+                        ChoiceChip(
+                          label: Text(_coverSaveTargetLabel(target, l10n)),
+                          selected: coverSaveTarget == target,
+                          onSelected: isSaving
+                              ? null
+                              : (_) => onCoverSaveTargetChanged(target),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                        ),
+                    ],
+                  ),
+                  if (coverSaveTarget != CoverSaveTarget.embedded)
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        top: AppConstants.spacingTiny,
+                      ),
+                      child: Text(
+                        l10n.coverSidecarEmptySubtitle(
+                          context
+                              .read<AudioProvider>()
+                              .previewSidecarCoverTarget(
+                                file,
+                                cover: currentCover,
+                              )
+                              .fileName,
+                        ),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            );
+            final isRow =
+                constraints.maxWidth >=
+                AppConstants.metadataPreviewCoverRowMinWidth;
+            if (isRow) {
+              return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (coverState == MetadataCoverLoadState.loading)
-                    Text(l10n.metadataSearchCoverLoading)
-                  else if (currentCover != null)
-                    Text(
-                      '${currentCover.formatLabel} · ${currentCover.dimensionsLabel ?? l10n.coverDimensionsUnknown} · ${CoverImageService.formatByteSize(currentCover.sizeBytes)}',
-                      style: theme.textTheme.bodySmall,
-                    )
-                  else ...[
-                    Text(
-                      coverState == MetadataCoverLoadState.failed
-                          ? l10n.metadataSearchCoverLoadFailed
-                          : l10n.metadataSearchCoverUnavailable,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    if (coverState == MetadataCoverLoadState.failed)
-                      TextButton(
-                        onPressed: isSaving ? null : onRetryCover,
-                        child: Text(l10n.metadataSearchCoverRetry),
-                      ),
-                  ],
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    dense: true,
-                    value: isCoverChecked,
-                    onChanged: !canSelectCover || isSaving
-                        ? null
-                        : onToggleCover,
-                    title: Text(l10n.metadataSearchApplyCover),
-                  ),
-                  if (isCoverChecked) ...[
-                    const SizedBox(height: AppConstants.spacingExtraSmall),
-                    Wrap(
-                      spacing: AppConstants.spacingExtraSmall,
-                      runSpacing: AppConstants.spacingExtraSmall,
-                      children: [
-                        for (final target in CoverSaveTarget.values)
-                          ChoiceChip(
-                            label: Text(_coverSaveTargetLabel(target, l10n)),
-                            selected: coverSaveTarget == target,
-                            onSelected: isSaving
-                                ? null
-                                : (_) => onCoverSaveTargetChanged(target),
-                            visualDensity: VisualDensity.compact,
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                          ),
-                      ],
-                    ),
-                    if (coverSaveTarget != CoverSaveTarget.embedded)
-                      Padding(
-                        padding: const EdgeInsets.only(
-                          top: AppConstants.spacingTiny,
-                        ),
-                        child: Text(
-                          l10n.coverSidecarEmptySubtitle(
-                            context
-                                .read<AudioProvider>()
-                                .previewSidecarCoverTarget(
-                                  file,
-                                  cover: currentCover,
-                                )
-                                .fileName,
-                          ),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                  ],
+                  coverArt,
+                  const SizedBox(width: AppConstants.spacingMediumSmall),
+                  Expanded(child: details),
                 ],
-              ),
-            ),
-          ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(child: coverArt),
+                const SizedBox(height: AppConstants.spacingSmall),
+                details,
+              ],
+            );
+          },
         ),
       ),
     );
@@ -423,37 +471,46 @@ class MetadataSearchPreviewPane extends StatelessWidget {
   }) {
     final l10n = AppLocalizations.of(context)!;
     final hasCandidate = candidateValue.trim().isNotEmpty;
-    return InkWell(
-      onTap: hasCandidate && !isSaving ? () => onChanged(!value) : null,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Checkbox(
-              value: hasCandidate && value,
-              onChanged: hasCandidate && !isSaving
-                  ? (checked) => onChanged(checked ?? false)
-                  : null,
-              visualDensity: VisualDensity.compact,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            const SizedBox(width: AppConstants.spacingSmall),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: Theme.of(context).textTheme.bodySmall),
-                  Text(
-                    '${currentValue.trim().isEmpty ? l10n.metadataSearchFieldEmpty : currentValue} → ${hasCandidate ? candidateValue : l10n.metadataSearchFieldEmpty}',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+    return Semantics(
+      container: true,
+      checked: hasCandidate && value,
+      enabled: hasCandidate && !isSaving,
+      child: InkWell(
+        onTap: hasCandidate && !isSaving ? () => onChanged(!value) : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ExcludeFocus(
+                child: ExcludeSemantics(
+                  child: Checkbox(
+                    value: hasCandidate && value,
+                    onChanged: hasCandidate && !isSaving
+                        ? (checked) => onChanged(checked ?? false)
+                        : null,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                ],
+                ),
               ),
-            ),
-          ],
+              const SizedBox(width: AppConstants.spacingSmall),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: Theme.of(context).textTheme.bodySmall),
+                    Text(
+                      '${currentValue.trim().isEmpty ? l10n.metadataSearchFieldEmpty : currentValue} → ${hasCandidate ? candidateValue : l10n.metadataSearchFieldEmpty}',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

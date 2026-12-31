@@ -73,7 +73,8 @@ class MetadataCoverSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 600;
+        final isWide =
+            constraints.maxWidth >= AppConstants.metadataCoverWideMinWidth;
         if (isWide) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -87,7 +88,9 @@ class MetadataCoverSection extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(child: _buildPreviewBox(context)),
+            Center(
+              child: _buildPreviewBox(context, maxSize: constraints.maxWidth),
+            ),
             const SizedBox(height: AppConstants.spacingMedium),
             _buildDetailsColumn(context),
           ],
@@ -96,64 +99,76 @@ class MetadataCoverSection extends StatelessWidget {
     );
   }
 
-  Widget _buildPreviewBox(BuildContext context) {
+  Widget _buildPreviewBox(BuildContext context, {double? maxSize}) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final isSidecar = activeCarrier == CoverCarrier.sidecar;
+    final previewSize = maxSize == null || !maxSize.isFinite
+        ? AppConstants.coverPreviewSize
+        : maxSize.clamp(0.0, AppConstants.coverPreviewSize).toDouble();
 
     Widget content;
     if (isLoading) {
-      content = Column(
+      content = Center(
         key: const ValueKey('cover_loading'),
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const SizedBox(
-            width: 28,
-            height: 28,
-            child: CircularProgressIndicator(strokeWidth: 2.5),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              ),
+              const SizedBox(height: AppConstants.spacingMediumSmall),
+              Text(
+                l10n.coverLoading,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ],
           ),
-          const SizedBox(height: AppConstants.spacingMediumSmall),
-          Text(
-            l10n.coverLoading,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-        ],
+        ),
       );
     } else if (cover == null) {
-      content = Padding(
+      content = Center(
         key: ValueKey('cover_empty_${activeCarrier.name}'),
-        padding: const EdgeInsets.all(AppConstants.spacingMedium),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.image_not_supported_outlined,
-              size: 44,
-              color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
-            ),
-            const SizedBox(height: AppConstants.spacingSmall),
-            Text(
-              isSidecar ? l10n.coverSidecarEmptyTitle : l10n.coverEmptyTitle,
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: scheme.onSurfaceVariant,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppConstants.spacingMedium),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.image_not_supported_outlined,
+                size: 44,
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
               ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppConstants.spacingExtraSmall),
-            Text(
-              isSidecar
-                  ? l10n.coverSidecarEmptySubtitle(sidecarTargetFileName)
-                  : l10n.coverEmptySubtitle,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+              const SizedBox(height: AppConstants.spacingSmall),
+              Text(
+                isSidecar ? l10n.coverSidecarEmptyTitle : l10n.coverEmptyTitle,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
-            ),
-          ],
+              const SizedBox(height: AppConstants.spacingExtraSmall),
+              Text(
+                isSidecar
+                    ? l10n.coverSidecarEmptySubtitle(sidecarTargetFileName)
+                    : l10n.coverEmptySubtitle,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
         ),
       );
     } else {
@@ -166,8 +181,8 @@ class MetadataCoverSection extends StatelessWidget {
         ),
         child: Image.memory(
           cover!.bytes,
-          width: AppConstants.coverPreviewSize,
-          height: AppConstants.coverPreviewSize,
+          width: previewSize,
+          height: previewSize,
           fit: BoxFit.contain,
           gaplessPlayback: true,
           errorBuilder: (_, _, _) => Center(
@@ -182,8 +197,8 @@ class MetadataCoverSection extends StatelessWidget {
     }
 
     return Container(
-      width: AppConstants.coverPreviewSize,
-      height: AppConstants.coverPreviewSize,
+      width: previewSize,
+      height: previewSize,
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(AppConstants.borderRadiusMedium),

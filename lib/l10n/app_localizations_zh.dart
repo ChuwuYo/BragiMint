@@ -294,6 +294,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fontPreviewSample => '落霞与孤鹜齐飞，秋水共长天一色 · Aa 0123456789';
 
   @override
+  String get fontScale => '字体大小';
+
+  @override
+  String get fontScaleHelp => '拖动滑块可在下方实时预览文字效果，点击“应用”后生效到整个界面。';
+
+  @override
+  String get fontScalePreviewTitle => '实时预览';
+
+  @override
+  String get fontScalePending => '未应用';
+
+  @override
+  String get fontScalePreviewHeading => '音频标签与标题预览';
+
+  @override
+  String get fontScalePreviewCaption => 'FLAC · 24-bit / 96 kHz · 音轨 01';
+
+  @override
   String get renameSettings => '标签与重命名';
 
   @override

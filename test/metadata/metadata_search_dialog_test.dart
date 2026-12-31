@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:audiotags/audiotags.dart' as at;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
@@ -555,14 +557,30 @@ void main() {
         }
 
         expect(_isApplyEnabled(tester), isFalse);
+        SemanticsNode getCoverRowSemantics() => tester.getSemantics(
+          find
+              .ancestor(
+                of: find.text('同时写入封面'),
+                matching: find.byType(Semantics),
+              )
+              .first,
+        );
+        expect(
+          getCoverRowSemantics().flagsCollection.isChecked,
+          CheckedState.isTrue,
+        );
         await tester.tap(find.text('同时写入封面'));
         await tester.pump();
+        expect(
+          getCoverRowSemantics().flagsCollection.isChecked,
+          CheckedState.isFalse,
+        );
         expect(_isApplyEnabled(tester), isTrue);
 
         coverCompleter.complete(CoverImageService.inspectBytes(samplePngBytes));
         await tester.pumpAndSettle();
         expect(
-          tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+          tester.widget<Checkbox>(_fieldCheckbox('同时写入封面')).value,
           isFalse,
         );
 
@@ -848,7 +866,7 @@ void main() {
 
         await _openDialog(tester, file, provider);
 
-        await tester.tap(find.widgetWithText(CheckboxListTile, '同时写入封面'));
+        await tester.tap(find.text('同时写入封面'));
         await tester.pump();
         await tester.tap(find.widgetWithText(ChoiceChip, '仅外挂'));
         await tester.pump();
@@ -1220,11 +1238,7 @@ void main() {
         await _openDialog(tester, file, provider);
 
         expect(
-          tester
-              .widget<CheckboxListTile>(
-                find.widgetWithText(CheckboxListTile, '同时写入封面'),
-              )
-              .value,
+          tester.widget<Checkbox>(_fieldCheckbox('同时写入封面')).value,
           isFalse,
         );
 

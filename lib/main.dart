@@ -88,6 +88,7 @@ void main() async {
     themeController.setThemeMode(settings.themeMode);
     themeController.setThemeHue(settings.themeHue);
     themeController.setFontFamily(settings.fontFamily);
+    themeController.setFontScale(settings.fontScale);
     audioProvider.setSortCriteria(settings.sortCriteria);
     audioProvider.setSortAscending(settings.sortAscending);
     audioProvider.setPattern(settings.pattern);
@@ -164,6 +165,7 @@ void main() async {
       themeMode: themeController.themeMode,
       themeHue: themeController.themeHue,
       fontFamily: themeController.fontFamily,
+      fontScale: themeController.fontScale,
       sortCriteria: audioProvider.sortCriteria,
       sortAscending: audioProvider.sortAscending,
       pattern: audioProvider.pattern,
@@ -351,6 +353,9 @@ class MyApp extends StatelessWidget {
     final fontFamily = context.select<ThemeController, String>(
       (controller) => controller.effectiveFontFamily,
     );
+    final fontScale = context.select<ThemeController, double>(
+      (controller) => controller.fontScale,
+    );
     const fontFamilyFallback = [AppConstants.defaultFontFamily];
     ThemeData buildTheme(Brightness brightness) => ThemeData(
       useMaterial3: true,
@@ -376,8 +381,15 @@ class MyApp extends StatelessWidget {
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
       themeMode: themeMode,
-      builder: (context, child) =>
-          _LocalizationBridge(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) {
+        final mediaQuery = MediaQuery.of(context);
+        return MediaQuery(
+          data: mediaQuery.copyWith(
+            textScaler: AppTextScaler.compose(mediaQuery.textScaler, fontScale),
+          ),
+          child: _LocalizationBridge(child: child ?? const SizedBox.shrink()),
+        );
+      },
       home: const HomePage(),
     );
   }

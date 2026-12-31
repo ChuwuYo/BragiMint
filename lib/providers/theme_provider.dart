@@ -5,6 +5,43 @@ import '../constants.dart';
 import '../services/system_font_service.dart';
 import '../services/theme_color_service.dart';
 
+@immutable
+final class AppTextScaler extends TextScaler {
+  const AppTextScaler({required this.base, required this.factor})
+    : assert(factor >= 0);
+
+  final TextScaler base;
+  final double factor;
+
+  static TextScaler compose(TextScaler base, double factor) {
+    final rootBase = base is AppTextScaler ? base.base : base;
+    if (factor == AppConstants.defaultFontScale) return rootBase;
+    return AppTextScaler(base: rootBase, factor: factor);
+  }
+
+  @override
+  double scale(double fontSize) {
+    assert(fontSize >= 0);
+    assert(fontSize.isFinite);
+    return base.scale(fontSize) * factor;
+  }
+
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => base.scale(1.0) * factor;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is AppTextScaler &&
+        other.base == base &&
+        other.factor == factor;
+  }
+
+  @override
+  int get hashCode => Object.hash(base, factor);
+}
+
 enum HueInputStatus { valid, invalidNumber, outOfRange }
 
 class HueParseResult {
@@ -20,6 +57,7 @@ class ThemeController extends ChangeNotifier {
 
   final SystemFontService _fontService;
   String? _fontFamily;
+  double _fontScale = AppConstants.defaultFontScale;
   Future<List<String>>? _systemFontsFuture;
   ThemeMode _themeMode = AppConstants.defaultThemeMode;
   int _themeHue = AppConstants.defaultThemeHue;
@@ -38,6 +76,8 @@ class ThemeController extends ChangeNotifier {
   String? get fontFamily => _fontFamily;
   String get effectiveFontFamily =>
       _fontFamily ?? AppConstants.defaultFontFamily;
+  double get fontScale => _fontScale;
+  bool get isDefaultFontScale => _fontScale == AppConstants.defaultFontScale;
 
   void setThemeMode(ThemeMode themeMode) {
     if (_themeMode == themeMode) return;
@@ -57,6 +97,15 @@ class ThemeController extends ChangeNotifier {
     _fontFamily = next;
     notifyListeners();
   }
+
+  void setFontScale(double scale) {
+    final normalized = AppConstants.normalizeFontScale(scale);
+    if (_fontScale == normalized) return;
+    _fontScale = normalized;
+    notifyListeners();
+  }
+
+  void resetFontScale() => setFontScale(AppConstants.defaultFontScale);
 
   /// 懒加载并缓存系统字体列表；结果为空（失败）时允许下次重试。
   Future<List<String>> loadSystemFonts() {

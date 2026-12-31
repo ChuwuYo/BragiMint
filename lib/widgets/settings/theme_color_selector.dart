@@ -130,8 +130,10 @@ class _ThemeColorSelectorState extends State<ThemeColorSelector> {
           ),
         ),
         const SizedBox(height: AppConstants.spacingMediumSmall),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+        Wrap(
+          spacing: AppConstants.spacingSmall,
+          runSpacing: AppConstants.spacingSmall,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Transform.translate(
               offset: const Offset(0, -1),
@@ -143,41 +145,48 @@ class _ThemeColorSelectorState extends State<ThemeColorSelector> {
                 ),
               ),
             ),
-            const SizedBox(width: AppConstants.spacingMedium),
             SizedBox(
               width: AppConstants.themeHueInputWidth,
-              height: AppConstants.themeHueControlHeight,
-              child: MergeSemantics(
-                child: Semantics(
-                  label: l10n.themeHueLabel,
-                  child: TextField(
-                    controller: _hueController,
-                    focusNode: _hueFocusNode,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(3),
-                    ],
-                    textInputAction: TextInputAction.done,
-                    textAlign: TextAlign.center,
-                    textAlignVertical: TextAlignVertical.center,
-                    style: theme.textTheme.bodyMedium,
-                    onSubmitted: (_) => _applyHueInput(l10n),
-                    decoration: InputDecoration(
-                      contentPadding: EdgeInsets.zero,
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(
-                          AppConstants.borderRadiusMedium,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: AppConstants.themeHueControlHeight,
+                ),
+                child: MergeSemantics(
+                  child: Semantics(
+                    label: l10n.themeHueLabel,
+                    child: TextField(
+                      controller: _hueController,
+                      focusNode: _hueFocusNode,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(3),
+                      ],
+                      textInputAction: TextInputAction.done,
+                      textAlign: TextAlign.center,
+                      textAlignVertical: TextAlignVertical.center,
+                      style: theme.textTheme.bodyMedium,
+                      onSubmitted: (_) => _applyHueInput(l10n),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: AppConstants.spacingSmall,
+                          vertical: AppConstants.spacingExtraSmall + 2,
                         ),
-                        borderSide: BorderSide(color: scheme.outlineVariant),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(
-                          AppConstants.borderRadiusMedium,
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(
+                            AppConstants.borderRadiusMedium,
+                          ),
+                          borderSide: BorderSide(color: scheme.outlineVariant),
                         ),
-                        borderSide: BorderSide(
-                          color: scheme.primary,
-                          width: 1.5,
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(
+                            AppConstants.borderRadiusMedium,
+                          ),
+                          borderSide: BorderSide(
+                            color: scheme.primary,
+                            width: 1.5,
+                          ),
                         ),
                       ),
                     ),
@@ -185,26 +194,24 @@ class _ThemeColorSelectorState extends State<ThemeColorSelector> {
                 ),
               ),
             ),
-            const SizedBox(width: AppConstants.spacingSmall),
-            SizedBox(
-              height: AppConstants.themeHueControlHeight,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: scheme.primary,
-                  foregroundColor: scheme.onPrimary,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppConstants.spacingMedium,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(
-                      AppConstants.borderRadiusMedium,
-                    ),
-                  ),
-                  textStyle: theme.textTheme.bodyMedium,
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: scheme.primary,
+                foregroundColor: scheme.onPrimary,
+                minimumSize: const Size(0, AppConstants.themeHueControlHeight),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppConstants.spacingMedium,
+                  vertical: AppConstants.spacingExtraSmall + 2,
                 ),
-                onPressed: () => _applyHueInput(l10n),
-                child: Text(l10n.apply),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(
+                    AppConstants.borderRadiusMedium,
+                  ),
+                ),
+                textStyle: theme.textTheme.bodyMedium,
               ),
+              onPressed: () => _applyHueInput(l10n),
+              child: Text(l10n.apply),
             ),
           ],
         ),
