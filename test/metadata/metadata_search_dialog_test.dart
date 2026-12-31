@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:audiotags/audiotags.dart' as at;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
@@ -555,7 +557,7 @@ void main() {
         }
 
         expect(_isApplyEnabled(tester), isFalse);
-        final coverRowSemantics = tester.getSemantics(
+        SemanticsNode getCoverRowSemantics() => tester.getSemantics(
           find
               .ancestor(
                 of: find.text('同时写入封面'),
@@ -563,9 +565,16 @@ void main() {
               )
               .first,
         );
-        expect(coverRowSemantics.flagsCollection.isChecked, isNotNull);
+        expect(
+          getCoverRowSemantics().flagsCollection.isChecked,
+          CheckedState.isTrue,
+        );
         await tester.tap(find.text('同时写入封面'));
         await tester.pump();
+        expect(
+          getCoverRowSemantics().flagsCollection.isChecked,
+          CheckedState.isFalse,
+        );
         expect(_isApplyEnabled(tester), isTrue);
 
         coverCompleter.complete(CoverImageService.inspectBytes(samplePngBytes));

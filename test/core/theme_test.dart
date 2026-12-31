@@ -351,8 +351,16 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             builder: (context, child) {
               final mq = MediaQuery.of(context);
+              final appliedScale = context.select<ThemeController, double>(
+                (c) => c.fontScale,
+              );
               return MediaQuery(
-                data: mq.copyWith(textScaler: const TextScaler.linear(1.25)),
+                data: mq.copyWith(
+                  textScaler: AppTextScaler.compose(
+                    const TextScaler.linear(1.25),
+                    appliedScale,
+                  ),
+                ),
                 child: child!,
               );
             },
@@ -422,6 +430,10 @@ void main() {
 
       await tapSliderFraction(1.0);
       expect(find.text(l10n.fontScalePending), findsOneWidget);
+      final stackedPreviewContext = tester.element(
+        find.text(l10n.fontScalePreviewHeading),
+      );
+      expect(MediaQuery.textScalerOf(stackedPreviewContext).scale(16), 25.0);
       await tapSliderFraction(7 / 8);
       expect(find.text(l10n.fontScalePending), findsNothing);
       expect(applyButton().onPressed, isNull);

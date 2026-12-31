@@ -177,48 +177,56 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(
-        ChangeNotifierProvider.value(
-          value: audioProvider,
-          child: _wrapScaled(
-            child: StatefulBuilder(
-              builder: (context, setState) => SizedBox(
-                width: 240,
-                child: MetadataSearchPreviewPane(
-                  file: makeAudioFile(),
-                  selected: makeMatchResult(),
-                  cover: cover,
-                  coverState: MetadataCoverLoadState.loaded,
-                  coverSaveTarget: CoverSaveTarget.embedded,
-                  isSaving: false,
-                  userUncheckedCover: unchecked,
-                  effectiveApplyTitle: true,
-                  effectiveApplyArtist: true,
-                  effectiveApplyAlbum: true,
-                  onRetryCover: () {},
-                  onToggleCover: (value) =>
-                      setState(() => unchecked = value == false),
-                  onCoverSaveTargetChanged: (_) {},
-                  onToggleTitle: (_) {},
-                  onToggleArtist: (_) {},
-                  onToggleAlbum: (_) {},
-                ),
+      Widget buildPreview(double width) => ChangeNotifierProvider.value(
+        value: audioProvider,
+        child: _wrapScaled(
+          child: StatefulBuilder(
+            builder: (context, setState) => SizedBox(
+              width: width,
+              child: MetadataSearchPreviewPane(
+                file: makeAudioFile(),
+                selected: makeMatchResult(),
+                cover: cover,
+                coverState: MetadataCoverLoadState.loaded,
+                coverSaveTarget: CoverSaveTarget.embedded,
+                isSaving: false,
+                userUncheckedCover: unchecked,
+                effectiveApplyTitle: true,
+                effectiveApplyArtist: true,
+                effectiveApplyAlbum: true,
+                onRetryCover: () {},
+                onToggleCover: (value) =>
+                    setState(() => unchecked = value == false),
+                onCoverSaveTargetChanged: (_) {},
+                onToggleTitle: (_) {},
+                onToggleArtist: (_) {},
+                onToggleAlbum: (_) {},
               ),
             ),
           ),
         ),
       );
+
+      await tester.pumpWidget(buildPreview(240));
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      final imageTop = tester.getTopLeft(find.byType(Image)).dy;
+      final imageBottom = tester.getBottomLeft(find.byType(Image)).dy;
       final checkboxTop = tester.getTopLeft(find.text('同时写入封面')).dy;
-      expect(checkboxTop, greaterThan(imageTop));
+      expect(checkboxTop, greaterThanOrEqualTo(imageBottom));
 
       await tester.tap(find.text('同时写入封面'));
       await tester.pump();
       expect(unchecked, isFalse);
       expect(tester.takeException(), isNull);
+
+      tester.view.physicalSize = const Size(520, 800);
+      await tester.pumpWidget(buildPreview(400));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final wideImageRight = tester.getTopRight(find.byType(Image)).dx;
+      final wideCheckboxLeft = tester.getTopLeft(find.text('同时写入封面')).dx;
+      expect(wideCheckboxLeft, greaterThanOrEqualTo(wideImageRight));
     },
   );
 
@@ -748,6 +756,18 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      final titleBarRect = tester.getRect(find.byType(BragiMintTitleBar));
+      final gestureRect = tester.getRect(
+        find.descendant(
+          of: find.byType(BragiMintTitleBar),
+          matching: find.byType(GestureDetector),
+        ),
+      );
+      expect(
+        titleBarRect.height,
+        greaterThanOrEqualTo(AppConstants.titleBarHeight),
+      );
+      expect(gestureRect.height, titleBarRect.height);
     },
   );
 }
