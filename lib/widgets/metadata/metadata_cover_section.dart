@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../../constants.dart';
@@ -109,59 +107,68 @@ class MetadataCoverSection extends StatelessWidget {
     final isSidecar = activeCarrier == CoverCarrier.sidecar;
     final previewSize = maxSize == null || !maxSize.isFinite
         ? AppConstants.coverPreviewSize
-        : math.min(AppConstants.coverPreviewSize, maxSize);
+        : maxSize.clamp(0.0, AppConstants.coverPreviewSize).toDouble();
 
     Widget content;
     if (isLoading) {
-      content = Column(
+      content = Center(
         key: const ValueKey('cover_loading'),
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const SizedBox(
-            width: 28,
-            height: 28,
-            child: CircularProgressIndicator(strokeWidth: 2.5),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              ),
+              const SizedBox(height: AppConstants.spacingMediumSmall),
+              Text(
+                l10n.coverLoading,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ],
           ),
-          const SizedBox(height: AppConstants.spacingMediumSmall),
-          Text(
-            l10n.coverLoading,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-        ],
+        ),
       );
     } else if (cover == null) {
-      content = Padding(
+      content = Center(
         key: ValueKey('cover_empty_${activeCarrier.name}'),
-        padding: const EdgeInsets.all(AppConstants.spacingMedium),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.image_not_supported_outlined,
-              size: 44,
-              color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
-            ),
-            const SizedBox(height: AppConstants.spacingSmall),
-            Text(
-              isSidecar ? l10n.coverSidecarEmptyTitle : l10n.coverEmptyTitle,
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: scheme.onSurfaceVariant,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppConstants.spacingMedium),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.image_not_supported_outlined,
+                size: 44,
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
               ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppConstants.spacingExtraSmall),
-            Text(
-              isSidecar
-                  ? l10n.coverSidecarEmptySubtitle(sidecarTargetFileName)
-                  : l10n.coverEmptySubtitle,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+              const SizedBox(height: AppConstants.spacingSmall),
+              Text(
+                isSidecar ? l10n.coverSidecarEmptyTitle : l10n.coverEmptyTitle,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
-            ),
-          ],
+              const SizedBox(height: AppConstants.spacingExtraSmall),
+              Text(
+                isSidecar
+                    ? l10n.coverSidecarEmptySubtitle(sidecarTargetFileName)
+                    : l10n.coverEmptySubtitle,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
         ),
       );
     } else {

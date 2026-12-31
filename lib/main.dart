@@ -384,7 +384,9 @@ class MyApp extends StatelessWidget {
       builder: (context, child) {
         final mediaQuery = MediaQuery.of(context);
         return MediaQuery(
-          data: mediaQuery.copyWith(textScaler: TextScaler.linear(fontScale)),
+          data: mediaQuery.copyWith(
+            textScaler: AppTextScaler.compose(mediaQuery.textScaler, fontScale),
+          ),
           child: _LocalizationBridge(child: child ?? const SizedBox.shrink()),
         );
       },

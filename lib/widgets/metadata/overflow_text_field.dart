@@ -207,6 +207,7 @@ class _PopoutEditorDialogState extends State<_PopoutEditorDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(widget.label),
+      scrollable: true,
       content: ConstrainedBox(
         constraints: const BoxConstraints(
           maxWidth: AppConstants.popoutEditorDialogMaxWidth,

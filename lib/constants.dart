@@ -397,16 +397,20 @@ class AppConstants {
   static const double fontPreviewTileSize = 48;
 
   static const double defaultFontScale = 1.0;
-  static const double fontScaleMin = 0.85;
-  static const double fontScaleMax = 1.25;
-  static const double fontScaleStep = 0.05;
-  static const int fontScaleDivisions = 8;
+  static const int fontScaleMinPercent = 85;
+  static const int fontScaleMaxPercent = 125;
+  static const int fontScaleStepPercent = 5;
+  static const double fontScaleMin = fontScaleMinPercent / 100.0;
+  static const double fontScaleMax = fontScaleMaxPercent / 100.0;
+  static const int fontScaleDivisions =
+      (fontScaleMaxPercent - fontScaleMinPercent) ~/ fontScaleStepPercent;
   static const double fontScalePreviewMinHeight = 104.0;
 
   static double normalizeFontScale(double value) {
     if (!value.isFinite) return defaultFontScale;
     final clamped = value.clamp(fontScaleMin, fontScaleMax).toDouble();
-    final snappedPercent = ((clamped * 100) / 5).round() * 5;
+    final snappedPercent =
+        ((clamped * 100) / fontScaleStepPercent).round() * fontScaleStepPercent;
     return snappedPercent / 100.0;
   }
 
@@ -788,6 +792,8 @@ class AppConstants {
   static const double artistSeparatorOptionWidth = 40.0;
   static const double metadataCoverWideMinWidth = 600.0;
   static const double searchSplitDialogHorizontalMinWidth = 640.0;
+  static const double searchSplitDialogCompactMinHeight = 480.0;
+  static const double searchSplitDialogCompactPaneHeight = 320.0;
   static const double metadataPreviewCoverRowMinWidth = 300.0;
   static const double spectrogramHeaderCompactMaxWidth = 640.0;
   static const double ffmpegBinaryRowCompactMaxWidth = 520.0;

@@ -85,8 +85,10 @@ class _BragiMintTitleBarState extends State<BragiMintTitleBar>
             ),
           ),
         ),
-        child: SizedBox(
-          height: AppConstants.titleBarHeight,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: AppConstants.titleBarHeight,
+          ),
           child: Row(
             children: [
               Expanded(

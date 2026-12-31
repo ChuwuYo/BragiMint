@@ -14,49 +14,20 @@ class FontScaleSelector extends StatefulWidget {
 }
 
 class _FontScaleSelectorState extends State<FontScaleSelector> {
-  ThemeController? _themeController;
-  double _draftScale = AppConstants.defaultFontScale;
-  double _lastAppliedScale = AppConstants.defaultFontScale;
+  double? _draftScale;
+  double? _lastAppliedScale;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final controller = context.read<ThemeController>();
-    if (_themeController != controller) {
-      _themeController?.removeListener(_handleThemeChanged);
-      _themeController = controller;
-      _lastAppliedScale = controller.fontScale;
-      _draftScale = controller.fontScale;
-      _themeController!.addListener(_handleThemeChanged);
-    }
-  }
-
-  void _handleThemeChanged() {
-    final controller = _themeController;
-    if (controller == null || !mounted) return;
-    if (controller.fontScale != _lastAppliedScale) {
-      setState(() {
-        _lastAppliedScale = controller.fontScale;
-        _draftScale = controller.fontScale;
-      });
-    }
-  }
-
-  void _applyScale() {
-    context.read<ThemeController>().setFontScale(_draftScale);
+  void _applyScale(double draftScale) {
+    context.read<ThemeController>().setFontScale(draftScale);
   }
 
   void _restoreDefault() {
-    context.read<ThemeController>().resetFontScale();
-    setState(() {
-      _draftScale = AppConstants.defaultFontScale;
-    });
-  }
-
-  @override
-  void dispose() {
-    _themeController?.removeListener(_handleThemeChanged);
-    super.dispose();
+    final controller = context.read<ThemeController>();
+    if (!controller.isDefaultFontScale) {
+      controller.resetFontScale();
+    } else if (_draftScale != AppConstants.defaultFontScale) {
+      setState(() => _draftScale = AppConstants.defaultFontScale);
+    }
   }
 
   @override
@@ -67,13 +38,20 @@ class _FontScaleSelectorState extends State<FontScaleSelector> {
     final appliedScale = context.select<ThemeController, double>(
       (controller) => controller.fontScale,
     );
-    final hasPendingChanges = _draftScale != appliedScale;
+    final isDefaultApplied = context.select<ThemeController, bool>(
+      (controller) => controller.isDefaultFontScale,
+    );
+    if (_lastAppliedScale != appliedScale) {
+      _lastAppliedScale = appliedScale;
+      _draftScale = appliedScale;
+    }
+    final draftScale = _draftScale ?? appliedScale;
+    final hasPendingChanges = draftScale != appliedScale;
     final canRestoreDefault =
-        appliedScale != AppConstants.defaultFontScale ||
-        _draftScale != AppConstants.defaultFontScale;
-    final draftPercent = (_draftScale * 100).round();
-    final minPercent = (AppConstants.fontScaleMin * 100).round();
-    final maxPercent = (AppConstants.fontScaleMax * 100).round();
+        !isDefaultApplied || draftScale != AppConstants.defaultFontScale;
+    final draftPercent = (draftScale * 100).round();
+    final minPercent = AppConstants.fontScaleMinPercent;
+    final maxPercent = AppConstants.fontScaleMaxPercent;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -165,9 +143,12 @@ class _FontScaleSelectorState extends State<FontScaleSelector> {
                   ),
                 ),
                 child: MediaQuery(
-                  data: MediaQuery.of(
-                    context,
-                  ).copyWith(textScaler: TextScaler.linear(_draftScale)),
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: AppTextScaler.compose(
+                      MediaQuery.of(context).textScaler,
+                      draftScale,
+                    ),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -196,7 +177,7 @@ class _FontScaleSelectorState extends State<FontScaleSelector> {
               ),
               const SizedBox(height: AppConstants.spacingSmall),
               Slider(
-                value: _draftScale,
+                value: draftScale,
                 min: AppConstants.fontScaleMin,
                 max: AppConstants.fontScaleMax,
                 divisions: AppConstants.fontScaleDivisions,
@@ -248,7 +229,9 @@ class _FontScaleSelectorState extends State<FontScaleSelector> {
                         child: Text(l10n.restoreDefaultFont),
                       ),
                     FilledButton(
-                      onPressed: hasPendingChanges ? _applyScale : null,
+                      onPressed: hasPendingChanges
+                          ? () => _applyScale(draftScale)
+                          : null,
                       child: Text(l10n.apply),
                     ),
                   ],

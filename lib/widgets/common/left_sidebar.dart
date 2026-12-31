@@ -71,215 +71,236 @@ class _LeftSidebarState extends State<LeftSidebar> {
               alignment: AlignmentDirectional.topStart,
               minWidth: targetWidth,
               maxWidth: targetWidth,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _SidebarItem(
-                    icon: expanded ? Icons.menu_open : Icons.menu,
-                    label: expanded ? l10n.sidebarCollapse : l10n.sidebarExpand,
-                    expanded: expanded,
-                    showLabel: false,
-                    showBadge: forcedCollapsed,
-                    tooltipOverride: forcedCollapsed
-                        ? l10n.sidebarTooNarrow
-                        : null,
-                    onPressed: forcedCollapsed ? null : toggleSidebar,
-                  ),
-
-                  const Divider(height: 1, indent: 8, endIndent: 8),
-
-                  _SidebarItem(
-                    icon: currentPage == AppPage.home
-                        ? Icons.home
-                        : Icons.home_outlined,
-                    label: l10n.navHome,
-                    expanded: expanded,
-                    isActive: currentPage == AppPage.home,
-                    onPressed: () => context
-                        .read<NavigationController>()
-                        .navigateTo(AppPage.home),
-                  ),
-
-                  _SidebarItem(
-                    icon: Icons.graphic_eq,
-                    label: l10n.navTranscode,
-                    expanded: expanded,
-                    isActive: currentPage == AppPage.transcode,
-                    onPressed: () => context
-                        .read<NavigationController>()
-                        .navigateTo(AppPage.transcode),
-                  ),
-
-                  _SidebarItem(
-                    icon: currentPage == AppPage.lyrics
-                        ? Icons.lyrics
-                        : Icons.lyrics_outlined,
-                    label: l10n.navLyrics,
-                    expanded: expanded,
-                    isActive: currentPage == AppPage.lyrics,
-                    onPressed: () => context
-                        .read<NavigationController>()
-                        .navigateTo(AppPage.lyrics),
-                  ),
-
-                  _SidebarItem(
-                    icon: currentPage == AppPage.spectrogram
-                        ? Icons.area_chart
-                        : Icons.area_chart_outlined,
-                    label: l10n.navSpectrogram,
-                    expanded: expanded,
-                    isActive: currentPage == AppPage.spectrogram,
-                    onPressed: () => context
-                        .read<NavigationController>()
-                        .navigateTo(AppPage.spectrogram),
-                  ),
-
-                  const Spacer(),
-
-                  const Divider(height: 1, indent: 8, endIndent: 8),
-
-                  _SidebarItem(
-                    icon: currentPage == AppPage.settings
-                        ? Icons.settings
-                        : Icons.settings_outlined,
-                    label: l10n.navSettings,
-                    expanded: expanded,
-                    showBadge: hasUpdateBadge,
-                    isActive: currentPage == AppPage.settings,
-                    onPressed: () => context
-                        .read<NavigationController>()
-                        .navigateTo(AppPage.settings),
-                  ),
-
-                  _SidebarMenuAnchor(
-                    icon: Icons.language,
-                    label: l10n.language,
-                    expanded: expanded,
-                    menuAnchorAlignment: AlignmentDirectional.topEnd,
-                    menuChildren: [
-                      MenuItemButton(
-                        onPressed: () =>
-                            context.read<LocaleController>().setLocale(null),
-                        leadingIcon: MenuCheckIcon(
-                          selected: localeController.locale == null,
-                        ),
-                        child: Text(l10n.followSystem),
-                      ),
-                      MenuItemButton(
-                        onPressed: () => context
-                            .read<LocaleController>()
-                            .setLocale(const Locale('zh')),
-                        leadingIcon: MenuCheckIcon(
-                          selected:
-                              localeController.locale?.languageCode == 'zh',
-                        ),
-                        child: Text(l10n.chinese),
-                      ),
-                      MenuItemButton(
-                        onPressed: () => context
-                            .read<LocaleController>()
-                            .setLocale(const Locale('en')),
-                        leadingIcon: MenuCheckIcon(
-                          selected:
-                              localeController.locale?.languageCode == 'en',
-                        ),
-                        child: Text(l10n.english),
-                      ),
-                    ],
-                  ),
-
-                  _SidebarItem(
-                    icon: switch (themeController.themeMode) {
-                      ThemeMode.light => Icons.light_mode,
-                      ThemeMode.dark => Icons.dark_mode,
-                      ThemeMode.system => Icons.brightness_auto,
-                    },
-                    label: switch (themeController.themeMode) {
-                      ThemeMode.light => l10n.switchToLight,
-                      ThemeMode.dark => l10n.switchToDark,
-                      ThemeMode.system => l10n.followSystem,
-                    },
-                    expanded: expanded,
-                    onPressed: () =>
-                        context.read<ThemeController>().toggleThemeMode(),
-                  ),
-
-                  Consumer4<
-                    AudioProvider,
-                    TranscodeProvider,
-                    LyricsProvider,
-                    SpectrogramProvider
-                  >(
-                    builder:
-                        (
-                          context,
-                          audioProvider,
-                          transcodeProvider,
-                          lyricsProvider,
-                          spectrogramProvider,
-                          child,
-                        ) {
-                          final isShared = audioProvider.shareFileList;
-                          final bool canClear;
-                          final String? tooltipOverride;
-                          if (currentPage == AppPage.settings) {
-                            canClear = false;
-                            tooltipOverride = null;
-                          } else if (isShared) {
-                            canClear = audioProvider.canClearSharedList;
-                            tooltipOverride =
-                                audioProvider.isSharedClearBlockedByBusy
-                                ? l10n.clearListBusyTooltip
-                                : null;
-                          } else {
-                            canClear = switch (currentPage) {
-                              AppPage.transcode =>
-                                transcodeProvider.totalFilesCount > 0 &&
-                                    !transcodeProvider.isBusy,
-                              AppPage.lyrics =>
-                                lyricsProvider.totalFilesCount > 0 &&
-                                    !lyricsProvider.isBusy,
-                              AppPage.spectrogram =>
-                                spectrogramProvider.totalFilesCount > 0 &&
-                                    !spectrogramProvider.isBusy,
-                              AppPage.home =>
-                                audioProvider.totalFilesCount > 0 &&
-                                    !audioProvider.isBusy,
-                              AppPage.settings => false,
-                            };
-                            tooltipOverride = null;
-                          }
-                          return _SidebarItem(
-                            icon: Icons.delete_sweep_outlined,
-                            label: l10n.clearList,
-                            tooltipOverride: tooltipOverride,
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight,
+                    ),
+                    child: IntrinsicHeight(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _SidebarItem(
+                            icon: expanded ? Icons.menu_open : Icons.menu,
+                            label: expanded
+                                ? l10n.sidebarCollapse
+                                : l10n.sidebarExpand,
                             expanded: expanded,
-                            onPressed: !canClear
-                                ? null
-                                : () async {
-                                    if (isShared) {
-                                      audioProvider.clearSharedFiles();
-                                      return;
-                                    }
-                                    switch (currentPage) {
-                                      case AppPage.transcode:
-                                        await transcodeProvider.clearItems();
-                                      case AppPage.lyrics:
-                                        lyricsProvider.clearItems();
-                                      case AppPage.spectrogram:
-                                        spectrogramProvider.clearItems();
-                                      case AppPage.home:
-                                        await audioProvider.clearFiles();
-                                      case AppPage.settings:
-                                        break;
-                                    }
-                                  },
-                          );
-                        },
-                  ),
+                            showLabel: false,
+                            showBadge: forcedCollapsed,
+                            tooltipOverride: forcedCollapsed
+                                ? l10n.sidebarTooNarrow
+                                : null,
+                            onPressed: forcedCollapsed ? null : toggleSidebar,
+                          ),
 
-                  const SizedBox(height: 8),
-                ],
+                          const Divider(height: 1, indent: 8, endIndent: 8),
+
+                          _SidebarItem(
+                            icon: currentPage == AppPage.home
+                                ? Icons.home
+                                : Icons.home_outlined,
+                            label: l10n.navHome,
+                            expanded: expanded,
+                            isActive: currentPage == AppPage.home,
+                            onPressed: () => context
+                                .read<NavigationController>()
+                                .navigateTo(AppPage.home),
+                          ),
+
+                          _SidebarItem(
+                            icon: Icons.graphic_eq,
+                            label: l10n.navTranscode,
+                            expanded: expanded,
+                            isActive: currentPage == AppPage.transcode,
+                            onPressed: () => context
+                                .read<NavigationController>()
+                                .navigateTo(AppPage.transcode),
+                          ),
+
+                          _SidebarItem(
+                            icon: currentPage == AppPage.lyrics
+                                ? Icons.lyrics
+                                : Icons.lyrics_outlined,
+                            label: l10n.navLyrics,
+                            expanded: expanded,
+                            isActive: currentPage == AppPage.lyrics,
+                            onPressed: () => context
+                                .read<NavigationController>()
+                                .navigateTo(AppPage.lyrics),
+                          ),
+
+                          _SidebarItem(
+                            icon: currentPage == AppPage.spectrogram
+                                ? Icons.area_chart
+                                : Icons.area_chart_outlined,
+                            label: l10n.navSpectrogram,
+                            expanded: expanded,
+                            isActive: currentPage == AppPage.spectrogram,
+                            onPressed: () => context
+                                .read<NavigationController>()
+                                .navigateTo(AppPage.spectrogram),
+                          ),
+
+                          const Spacer(),
+
+                          const Divider(height: 1, indent: 8, endIndent: 8),
+
+                          _SidebarItem(
+                            icon: currentPage == AppPage.settings
+                                ? Icons.settings
+                                : Icons.settings_outlined,
+                            label: l10n.navSettings,
+                            expanded: expanded,
+                            showBadge: hasUpdateBadge,
+                            isActive: currentPage == AppPage.settings,
+                            onPressed: () => context
+                                .read<NavigationController>()
+                                .navigateTo(AppPage.settings),
+                          ),
+
+                          _SidebarMenuAnchor(
+                            icon: Icons.language,
+                            label: l10n.language,
+                            expanded: expanded,
+                            menuAnchorAlignment: AlignmentDirectional.topEnd,
+                            menuChildren: [
+                              MenuItemButton(
+                                onPressed: () => context
+                                    .read<LocaleController>()
+                                    .setLocale(null),
+                                leadingIcon: MenuCheckIcon(
+                                  selected: localeController.locale == null,
+                                ),
+                                child: Text(l10n.followSystem),
+                              ),
+                              MenuItemButton(
+                                onPressed: () => context
+                                    .read<LocaleController>()
+                                    .setLocale(const Locale('zh')),
+                                leadingIcon: MenuCheckIcon(
+                                  selected:
+                                      localeController.locale?.languageCode ==
+                                      'zh',
+                                ),
+                                child: Text(l10n.chinese),
+                              ),
+                              MenuItemButton(
+                                onPressed: () => context
+                                    .read<LocaleController>()
+                                    .setLocale(const Locale('en')),
+                                leadingIcon: MenuCheckIcon(
+                                  selected:
+                                      localeController.locale?.languageCode ==
+                                      'en',
+                                ),
+                                child: Text(l10n.english),
+                              ),
+                            ],
+                          ),
+
+                          _SidebarItem(
+                            icon: switch (themeController.themeMode) {
+                              ThemeMode.light => Icons.light_mode,
+                              ThemeMode.dark => Icons.dark_mode,
+                              ThemeMode.system => Icons.brightness_auto,
+                            },
+                            label: switch (themeController.themeMode) {
+                              ThemeMode.light => l10n.switchToLight,
+                              ThemeMode.dark => l10n.switchToDark,
+                              ThemeMode.system => l10n.followSystem,
+                            },
+                            expanded: expanded,
+                            onPressed: () => context
+                                .read<ThemeController>()
+                                .toggleThemeMode(),
+                          ),
+
+                          Consumer4<
+                            AudioProvider,
+                            TranscodeProvider,
+                            LyricsProvider,
+                            SpectrogramProvider
+                          >(
+                            builder:
+                                (
+                                  context,
+                                  audioProvider,
+                                  transcodeProvider,
+                                  lyricsProvider,
+                                  spectrogramProvider,
+                                  child,
+                                ) {
+                                  final isShared = audioProvider.shareFileList;
+                                  final bool canClear;
+                                  final String? tooltipOverride;
+                                  if (currentPage == AppPage.settings) {
+                                    canClear = false;
+                                    tooltipOverride = null;
+                                  } else if (isShared) {
+                                    canClear = audioProvider.canClearSharedList;
+                                    tooltipOverride =
+                                        audioProvider.isSharedClearBlockedByBusy
+                                        ? l10n.clearListBusyTooltip
+                                        : null;
+                                  } else {
+                                    canClear = switch (currentPage) {
+                                      AppPage.transcode =>
+                                        transcodeProvider.totalFilesCount > 0 &&
+                                            !transcodeProvider.isBusy,
+                                      AppPage.lyrics =>
+                                        lyricsProvider.totalFilesCount > 0 &&
+                                            !lyricsProvider.isBusy,
+                                      AppPage.spectrogram =>
+                                        spectrogramProvider.totalFilesCount >
+                                                0 &&
+                                            !spectrogramProvider.isBusy,
+                                      AppPage.home =>
+                                        audioProvider.totalFilesCount > 0 &&
+                                            !audioProvider.isBusy,
+                                      AppPage.settings => false,
+                                    };
+                                    tooltipOverride = null;
+                                  }
+                                  return _SidebarItem(
+                                    icon: Icons.delete_sweep_outlined,
+                                    label: l10n.clearList,
+                                    tooltipOverride: tooltipOverride,
+                                    expanded: expanded,
+                                    onPressed: !canClear
+                                        ? null
+                                        : () async {
+                                            if (isShared) {
+                                              audioProvider.clearSharedFiles();
+                                              return;
+                                            }
+                                            switch (currentPage) {
+                                              case AppPage.transcode:
+                                                await transcodeProvider
+                                                    .clearItems();
+                                              case AppPage.lyrics:
+                                                lyricsProvider.clearItems();
+                                              case AppPage.spectrogram:
+                                                spectrogramProvider
+                                                    .clearItems();
+                                              case AppPage.home:
+                                                await audioProvider
+                                                    .clearFiles();
+                                              case AppPage.settings:
+                                                break;
+                                            }
+                                          },
+                                  );
+                                },
+                          ),
+
+                          const SizedBox(height: 8),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),

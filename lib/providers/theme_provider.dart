@@ -5,6 +5,43 @@ import '../constants.dart';
 import '../services/system_font_service.dart';
 import '../services/theme_color_service.dart';
 
+@immutable
+final class AppTextScaler extends TextScaler {
+  const AppTextScaler({required this.base, required this.factor})
+    : assert(factor >= 0);
+
+  final TextScaler base;
+  final double factor;
+
+  static TextScaler compose(TextScaler base, double factor) {
+    final rootBase = base is AppTextScaler ? base.base : base;
+    if (factor == AppConstants.defaultFontScale) return rootBase;
+    return AppTextScaler(base: rootBase, factor: factor);
+  }
+
+  @override
+  double scale(double fontSize) {
+    assert(fontSize >= 0);
+    assert(fontSize.isFinite);
+    return base.scale(fontSize) * factor;
+  }
+
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => base.scale(1.0) * factor;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is AppTextScaler &&
+        other.base == base &&
+        other.factor == factor;
+  }
+
+  @override
+  int get hashCode => Object.hash(base, factor);
+}
+
 enum HueInputStatus { valid, invalidNumber, outOfRange }
 
 class HueParseResult {

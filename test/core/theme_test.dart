@@ -31,6 +31,24 @@ Widget _buildThemeSelectorApp(ThemeController controller) {
   );
 }
 
+final class _NonlinearTextScaler extends TextScaler {
+  const _NonlinearTextScaler();
+
+  @override
+  double scale(double fontSize) =>
+      fontSize <= 14 ? fontSize * 1.5 : fontSize * 1.1;
+
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => 1.5;
+
+  @override
+  bool operator ==(Object other) => other is _NonlinearTextScaler;
+
+  @override
+  int get hashCode => runtimeType.hashCode;
+}
+
 void main() {
   group('ThemeController hue behavior', () {
     test('clamps hue into valid range', () {
@@ -276,10 +294,51 @@ void main() {
     });
   });
 
+  group('AppTextScaler composition', () {
+    test('preserves base identity at 1.0 and multiplies nonlinear scalers', () {
+      const linearBase = TextScaler.linear(1.25);
+      const nonlinearBase = _NonlinearTextScaler();
+
+      expect(
+        identical(AppTextScaler.compose(linearBase, 1.0), linearBase),
+        isTrue,
+      );
+      expect(
+        identical(AppTextScaler.compose(nonlinearBase, 1.0), nonlinearBase),
+        isTrue,
+      );
+
+      final composedLinear = AppTextScaler.compose(linearBase, 1.2);
+      expect(composedLinear.scale(10), 15.0);
+
+      final composedNonlinear = AppTextScaler.compose(nonlinearBase, 1.2);
+      expect(composedNonlinear.scale(10), 18.0);
+      expect(composedNonlinear.scale(20), 26.4);
+
+      final unwrapped = AppTextScaler.compose(composedLinear, 1.1);
+      expect(unwrapped.scale(10), closeTo(13.75, 1e-9));
+
+      expect(
+        AppTextScaler.compose(linearBase, 1.2),
+        AppTextScaler.compose(linearBase, 1.2),
+      );
+      expect(
+        AppTextScaler.compose(linearBase, 1.2).hashCode,
+        AppTextScaler.compose(linearBase, 1.2).hashCode,
+      );
+      expect(
+        AppTextScaler.compose(linearBase, 1.2),
+        isNot(AppTextScaler.compose(linearBase, 1.1)),
+      );
+    });
+  });
+
   testWidgets(
-    'FontScaleSelector previews locally, commits on Apply, restores default, and syncs external changes',
+    'FontScaleSelector previews locally with real slider gestures, commits on Apply, cancels draft, restores default, and syncs external changes',
     (tester) async {
       final controller = ThemeController();
+      var controllerNotifies = 0;
+      controller.addListener(() => controllerNotifies++);
       addTearDown(controller.dispose);
       final l10n = await AppLocalizations.delegate.load(const Locale('en'));
 
@@ -290,6 +349,13 @@ void main() {
             locale: const Locale('en'),
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) {
+              final mq = MediaQuery.of(context);
+              return MediaQuery(
+                data: mq.copyWith(textScaler: const TextScaler.linear(1.25)),
+                child: child!,
+              );
+            },
             home: const Scaffold(
               body: SingleChildScrollView(child: FontScaleSelector()),
             ),
@@ -302,17 +368,29 @@ void main() {
       FilledButton applyButton() =>
           tester.widget<FilledButton>(find.byType(FilledButton));
 
+      Future<void> tapSliderFraction(double fraction) async {
+        final rect = tester.getRect(find.byType(Slider));
+        const horizontalPadding = 24.0;
+        final dx =
+            rect.left +
+            horizontalPadding +
+            (rect.width - horizontalPadding * 2) * fraction;
+        await tester.tapAt(Offset(dx, rect.center.dy));
+        await tester.pumpAndSettle();
+      }
+
       expect(slider().value, 1.0);
       expect(find.text('100%'), findsOneWidget);
       expect(find.text(l10n.fontScalePending), findsNothing);
       expect(applyButton().onPressed, isNull);
       expect(find.text(l10n.restoreDefaultFont), findsNothing);
 
-      slider().onChanged!(1.2);
-      await tester.pumpAndSettle();
-
+      // Tap right edge -> 125% (fraction 1.0)
+      await tapSliderFraction(1.0);
       expect(controller.fontScale, 1.0);
-      expect(find.text('120%'), findsOneWidget);
+      expect(controllerNotifies, 0);
+      expect(slider().value, 1.25);
+      expect(find.text('125%'), findsWidgets);
       expect(find.text(l10n.fontScalePending), findsOneWidget);
       expect(applyButton().onPressed, isNotNull);
       expect(find.text(l10n.restoreDefaultFont), findsOneWidget);
@@ -320,27 +398,45 @@ void main() {
       final previewContext = tester.element(
         find.text(l10n.fontScalePreviewHeading),
       );
-      expect(MediaQuery.textScalerOf(previewContext).scale(16), 19.2);
+      expect(MediaQuery.textScalerOf(previewContext).scale(16), 25.0);
 
+      // Cancel draft from default 1.0 via Restore default without notifying controller
+      await tester.tap(find.text(l10n.restoreDefaultFont));
+      await tester.pumpAndSettle();
+      expect(controller.fontScale, 1.0);
+      expect(controllerNotifies, 0);
+      expect(slider().value, 1.0);
+      expect(find.text(l10n.fontScalePending), findsNothing);
+      expect(find.text(l10n.restoreDefaultFont), findsNothing);
+
+      // Drag back to 120% (7/8 = 0.875), apply, then drag away and back to applied 120%
+      await tapSliderFraction(7 / 8);
+      expect(slider().value, 1.2);
       await tester.tap(find.text(l10n.apply));
       await tester.pumpAndSettle();
-
       expect(controller.fontScale, 1.2);
+      expect(controllerNotifies, 1);
       expect(find.text(l10n.fontScalePending), findsNothing);
       expect(applyButton().onPressed, isNull);
       expect(find.text(l10n.restoreDefaultFont), findsOneWidget);
 
+      await tapSliderFraction(1.0);
+      expect(find.text(l10n.fontScalePending), findsOneWidget);
+      await tapSliderFraction(7 / 8);
+      expect(find.text(l10n.fontScalePending), findsNothing);
+      expect(applyButton().onPressed, isNull);
+
+      // Restore default from non-default applied value
       await tester.tap(find.text(l10n.restoreDefaultFont));
       await tester.pumpAndSettle();
-
       expect(controller.fontScale, 1.0);
       expect(slider().value, 1.0);
       expect(find.text('100%'), findsOneWidget);
       expect(find.text(l10n.restoreDefaultFont), findsNothing);
 
+      // External update syncs slider and preview
       controller.setFontScale(1.15);
       await tester.pumpAndSettle();
-
       expect(slider().value, 1.15);
       expect(find.text('115%'), findsOneWidget);
       expect(find.text(l10n.fontScalePending), findsNothing);

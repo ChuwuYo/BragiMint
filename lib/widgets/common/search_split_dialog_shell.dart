@@ -59,10 +59,9 @@ class SearchSplitDialogShell extends StatelessWidget {
         constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
         child: Padding(
           padding: const EdgeInsets.all(AppConstants.dialogPadding),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+          child: LayoutBuilder(
+            builder: (context, outerConstraints) {
+              final header = Row(
                 children: [
                   Expanded(
                     child: Text(
@@ -79,9 +78,8 @@ class SearchSplitDialogShell extends StatelessWidget {
                     icon: const Icon(Icons.close),
                   ),
                 ],
-              ),
-              const SizedBox(height: AppConstants.spacingMediumSmall),
-              Row(
+              );
+              final searchBar = Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
@@ -112,63 +110,95 @@ class SearchSplitDialogShell extends StatelessWidget {
                     label: Text(searchActionLabel),
                   ),
                 ],
-              ),
-              ?subHeader,
-              const SizedBox(height: AppConstants.spacingMedium),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final resultsCard = Material(
-                      color: scheme.surfaceContainerLow,
-                      clipBehavior: Clip.antiAlias,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(
-                          AppConstants.borderRadiusMedium,
-                        ),
-                        side: paneBorder,
+              );
+              final splitPanes = LayoutBuilder(
+                builder: (context, constraints) {
+                  final resultsCard = Material(
+                    color: scheme.surfaceContainerLow,
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppConstants.borderRadiusMedium,
                       ),
-                      child: resultsPane,
-                    );
-                    final previewCard = Container(
-                      padding: const EdgeInsets.all(
-                        AppConstants.spacingMediumSmall,
+                      side: paneBorder,
+                    ),
+                    child: resultsPane,
+                  );
+                  final previewCard = Container(
+                    padding: const EdgeInsets.all(
+                      AppConstants.spacingMediumSmall,
+                    ),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerLowest,
+                      borderRadius: BorderRadius.circular(
+                        AppConstants.borderRadiusMedium,
                       ),
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(
-                          AppConstants.borderRadiusMedium,
-                        ),
-                        border: Border.fromBorderSide(paneBorder),
-                      ),
-                      child: previewPane,
-                    );
-                    final isHorizontal =
-                        constraints.maxWidth >=
-                        AppConstants.searchSplitDialogHorizontalMinWidth;
-                    if (isHorizontal) {
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(flex: 5, child: resultsCard),
-                          const SizedBox(width: AppConstants.spacingMedium),
-                          Expanded(flex: 6, child: previewCard),
-                        ],
-                      );
-                    }
-                    return Column(
+                      border: Border.fromBorderSide(paneBorder),
+                    ),
+                    child: previewPane,
+                  );
+                  final isHorizontal =
+                      constraints.maxWidth >=
+                      AppConstants.searchSplitDialogHorizontalMinWidth;
+                  if (isHorizontal) {
+                    return Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(flex: 4, child: resultsCard),
-                        const SizedBox(height: AppConstants.spacingMediumSmall),
+                        Expanded(flex: 5, child: resultsCard),
+                        const SizedBox(width: AppConstants.spacingMedium),
                         Expanded(flex: 6, child: previewCard),
                       ],
                     );
-                  },
-                ),
-              ),
-              const SizedBox(height: AppConstants.spacingMedium),
-              footer,
-            ],
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(flex: 4, child: resultsCard),
+                      const SizedBox(height: AppConstants.spacingMediumSmall),
+                      Expanded(flex: 6, child: previewCard),
+                    ],
+                  );
+                },
+              );
+              final isShort =
+                  outerConstraints.maxHeight.isFinite &&
+                  outerConstraints.maxHeight <
+                      AppConstants.searchSplitDialogCompactMinHeight;
+              if (isShort) {
+                return SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      header,
+                      const SizedBox(height: AppConstants.spacingMediumSmall),
+                      searchBar,
+                      ?subHeader,
+                      const SizedBox(height: AppConstants.spacingMedium),
+                      SizedBox(
+                        height: AppConstants.searchSplitDialogCompactPaneHeight,
+                        child: splitPanes,
+                      ),
+                      const SizedBox(height: AppConstants.spacingMedium),
+                      footer,
+                    ],
+                  ),
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  header,
+                  const SizedBox(height: AppConstants.spacingMediumSmall),
+                  searchBar,
+                  ?subHeader,
+                  const SizedBox(height: AppConstants.spacingMedium),
+                  Expanded(child: splitPanes),
+                  const SizedBox(height: AppConstants.spacingMedium),
+                  footer,
+                ],
+              );
+            },
           ),
         ),
       ),

@@ -555,6 +555,15 @@ void main() {
         }
 
         expect(_isApplyEnabled(tester), isFalse);
+        final coverRowSemantics = tester.getSemantics(
+          find
+              .ancestor(
+                of: find.text('同时写入封面'),
+                matching: find.byType(Semantics),
+              )
+              .first,
+        );
+        expect(coverRowSemantics.flagsCollection.isChecked, isNotNull);
         await tester.tap(find.text('同时写入封面'));
         await tester.pump();
         expect(_isApplyEnabled(tester), isTrue);
