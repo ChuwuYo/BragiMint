@@ -895,6 +895,12 @@ void main() {
         );
         expect(
           LyricParser.detectTranslationLayout(
+            '[00:01.00]Part A / 甲\n[00:01.00]Part B / 乙',
+          ),
+          LyricTranslationLayout.slashInline,
+        );
+        expect(
+          LyricParser.detectTranslationLayout(
             '[00:01.00]Hel[00:01.50]lo[00:02.00] / 你好',
           ),
           LyricTranslationLayout.slashInline,

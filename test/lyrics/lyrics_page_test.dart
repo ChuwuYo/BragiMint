@@ -1348,6 +1348,29 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(offsetText(), '200');
+
+      // 4. Large TTML paste entering debounce window rebuilds UI immediately when layout selector is tapped.
+      final largeTtml = StringBuffer(
+        '<tt xmlns="http://www.w3.org/ns/ttml"><body><div>',
+      );
+      for (var i = 0; i < 400; i++) {
+        largeTtml.write(
+          '<p begin="00:01.000" end="00:02.000">Line $i padding text for debounce</p>',
+        );
+      }
+      largeTtml.write('</div></body></tt>');
+      await tester.enterText(editorField, largeTtml.toString());
+      await tester.pump();
+      // Immediately trigger layout selector before the 150ms debounce timer fires.
+      _selector<LyricTranslationLayout>(
+        tester,
+      ).onSelected(LyricTranslationLayout.slashInline);
+      await tester.pump();
+      expect(
+        _selector<LyricOutputFormat>(tester).value,
+        LyricOutputFormat.ttml,
+      );
+      expect(_selector<LyricTranslationLayout>(tester).enabled, isFalse);
     },
   );
 }

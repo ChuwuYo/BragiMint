@@ -693,14 +693,29 @@ void main() {
         final reparsed = LyricParser.parse(slash);
         expect(reparsed.lines.single.translationText, isNull);
         expect(reparsed.lines.single.romanizationText, 'ashita');
+
+        // Non-canonical trackOrder still emits canonical slot order for round-trip fidelity.
+        final nonCanonicalSlash = LyricFormatter.format(
+          parsed,
+          options: const LyricFormatOptions(
+            outputFormat: LyricOutputFormat.lineLrc,
+            translationLayout: LyricTranslationLayout.slashInline,
+            trackOrder: [
+              LyricTrackType.original,
+              LyricTrackType.romanization,
+              LyricTrackType.translation,
+            ],
+          ),
+        );
+        expect(nonCanonicalSlash, '[00:01.00]明日 / // / ashita');
       },
     );
 
     test(
-      'TTML round-trips artist, album, source, and offset metadata via ttm:desc',
+      'TTML round-trips artist, album, source, and offset metadata via ttm:desc including pipe delimiters',
       () {
         final parsed = LyricParser.parse(
-          '[ti:Title]\n[ar:Artist]\n[al:Album]\n[by:Author]\n[offset:300]\n[00:01.00]Hello',
+          '[ti:Title]\n[ar:Artist A | Artist B]\n[al:Album | Deluxe]\n[by:Author]\n[offset:300]\n[00:01.00]Hello',
         );
         final ttml = LyricFormatter.format(
           parsed,
@@ -713,13 +728,13 @@ void main() {
         expect(
           ttml,
           contains(
-            '<ttm:desc>Artist: Artist | Album: Album | Source: Author | Offset: 300</ttm:desc>',
+            '<ttm:desc>Artist: Artist A | Artist B | Album: Album | Deluxe | Source: Author | Offset: 300</ttm:desc>',
           ),
         );
         final reparsed = LyricParser.parse(ttml);
         expect(reparsed.metadata.title, 'Title');
-        expect(reparsed.metadata.artist, 'Artist');
-        expect(reparsed.metadata.album, 'Album');
+        expect(reparsed.metadata.artist, 'Artist A | Artist B');
+        expect(reparsed.metadata.album, 'Album | Deluxe');
         expect(reparsed.metadata.by, 'Author');
         expect(reparsed.metadata.offsetMs, 300);
       },
