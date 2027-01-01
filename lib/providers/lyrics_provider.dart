@@ -806,19 +806,17 @@ class LyricsProvider with ChangeNotifier {
   }
 
   static LyricTranslationLayout _resolveLocalEditorLayout(
-    String rawText,
+    LyricTranslationLayout detectedLayout,
     LyricTranslationLayout? requestedLayout, {
     required bool preserveDetectedWhenNone,
   }) {
     if (requestedLayout == null) {
-      return LyricParser.detectTranslationLayout(rawText);
+      return detectedLayout;
     }
     if (preserveDetectedWhenNone &&
-        requestedLayout == LyricTranslationLayout.none) {
-      final detectedLayout = LyricParser.detectTranslationLayout(rawText);
-      if (detectedLayout != LyricTranslationLayout.none) {
-        return detectedLayout;
-      }
+        requestedLayout == LyricTranslationLayout.none &&
+        detectedLayout != LyricTranslationLayout.none) {
+      return detectedLayout;
     }
     return requestedLayout;
   }
@@ -847,7 +845,12 @@ class LyricsProvider with ChangeNotifier {
     if (deltaMs == 0 || rawText.trim().isEmpty) {
       return (text: rawText, translationLayout: fallbackLayout);
     }
-    final parsed = LyricParser.parse(rawText);
+    final detectedLayout = LyricParser.detectTranslationLayout(rawText);
+    final parsed = LyricParser.parse(
+      rawText,
+      splitInlineTranslation:
+          detectedLayout == LyricTranslationLayout.slashInline,
+    );
     if (parsed.isEmpty ||
         parsed.syncType == LyricSyncType.none ||
         parsed.syncType == LyricSyncType.plain) {
@@ -857,7 +860,7 @@ class LyricsProvider with ChangeNotifier {
     final resolvedFormat =
         outputFormat ?? LyricParser.detectOutputFormat(rawText);
     final resolvedLayout = _resolveLocalEditorLayout(
-      rawText,
+      detectedLayout,
       translationLayout,
       preserveDetectedWhenNone: true,
     );
@@ -900,14 +903,19 @@ class LyricsProvider with ChangeNotifier {
     if (rawText.trim().isEmpty) {
       return (text: rawText, translationLayout: fallbackLayout);
     }
-    final parsed = LyricParser.parse(rawText);
+    final detectedLayout = LyricParser.detectTranslationLayout(rawText);
+    final parsed = LyricParser.parse(
+      rawText,
+      splitInlineTranslation:
+          detectedLayout == LyricTranslationLayout.slashInline,
+    );
     if (parsed.isEmpty) {
       return (text: rawText, translationLayout: fallbackLayout);
     }
     final resolvedFormat =
         outputFormat ?? LyricParser.detectOutputFormat(rawText);
     final resolvedLayout = _resolveLocalEditorLayout(
-      rawText,
+      detectedLayout,
       translationLayout,
       preserveDetectedWhenNone: preserveDetectedWhenNone,
     );

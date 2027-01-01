@@ -124,12 +124,35 @@ class LyricsEditorHistoryStack {
   }
 
   /// Updates the cursor/selection stored on the active snapshot without
-  /// creating a new history entry.
+  /// creating a new history entry, and ends any active typing coalesce window
+  /// so edits after a cursor jump become a separate undo step.
   void updateCurrentSelection(TextSelection selection) {
     if (_index < 0) return;
     final tip = _entries[_index];
     if (tip.selection == selection) return;
     _entries[_index] = tip.copyWith(selection: selection);
+    _tipIsCoalesceableManualEdit = false;
+    _lastManualEditAt = null;
+  }
+
+  /// Updates the format/layout metadata on the active snapshot in place
+  /// without pushing a new undo entry (used for no-op label changes or
+  /// debounced format re-detection).
+  void updateCurrentMetadata({
+    LyricOutputFormat? outputFormat,
+    LyricTranslationLayout? translationLayout,
+  }) {
+    if (_index < 0) return;
+    final tip = _entries[_index];
+    final nextFormat = outputFormat ?? tip.outputFormat;
+    final nextLayout = translationLayout ?? tip.translationLayout;
+    if (tip.outputFormat == nextFormat && tip.translationLayout == nextLayout) {
+      return;
+    }
+    _entries[_index] = tip.copyWith(
+      outputFormat: nextFormat,
+      translationLayout: nextLayout,
+    );
   }
 
   /// Commits a discrete, non-coalesceable operation (conversion, offset, import).

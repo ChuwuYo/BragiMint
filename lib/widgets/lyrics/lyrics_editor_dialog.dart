@@ -193,6 +193,27 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
     _lastText = text;
     _draftBySource[_activeSource] = text;
 
+    final provider = context.read<LyricsProvider>();
+    final hasContent = text.trim().isNotEmpty;
+    var nextSync = _syncType;
+    var formatOrLayoutChanged = false;
+
+    if (!hasContent) {
+      _classifyTimer?.cancel();
+      nextSync = LyricSyncType.none;
+    } else if (text.length <=
+        AppConstants.lyricsEditorClassifyDebounceThresholdChars) {
+      _classifyTimer?.cancel();
+      final detected = _detectSyncAndFormat(provider, text);
+      nextSync = detected.syncType;
+      if (detected.outputFormat != _outputFormat ||
+          detected.translationLayout != _translationLayout) {
+        _outputFormat = detected.outputFormat;
+        _translationLayout = detected.translationLayout;
+        formatOrLayoutChanged = true;
+      }
+    }
+
     if (!isComposing && _activeHistory.isInitialized) {
       _activeHistory.recordManualEdit(
         _buildSnapshot(
@@ -205,7 +226,6 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
       );
     }
 
-    final hasContent = text.trim().isNotEmpty;
     final nextDirty = _hasUnsavedChanges;
     final nextCanUndo = _canUndoActive;
     final nextCanRedo = _canRedoActive;
@@ -215,7 +235,6 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
         nextCanRedo != _lastCanRedo;
 
     if (!hasContent) {
-      _classifyTimer?.cancel();
       if (_hasContent || _syncType != LyricSyncType.none || metaChanged) {
         setState(() {
           _hasContent = false;
@@ -230,9 +249,10 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
 
     if (text.length <=
         AppConstants.lyricsEditorClassifyDebounceThresholdChars) {
-      _classifyTimer?.cancel();
-      final nextSync = context.read<LyricsProvider>().classifyLyricsText(text);
-      if (hasContent != _hasContent || nextSync != _syncType || metaChanged) {
+      if (hasContent != _hasContent ||
+          nextSync != _syncType ||
+          formatOrLayoutChanged ||
+          metaChanged) {
         setState(() {
           _hasContent = hasContent;
           _syncType = nextSync;
@@ -258,14 +278,62 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
       () {
         if (!mounted) return;
         final current = _textController.text;
-        final nextSync = context.read<LyricsProvider>().classifyLyricsText(
-          current,
-        );
-        if (nextSync != _syncType) {
-          setState(() => _syncType = nextSync);
+        final detected = _detectSyncAndFormat(provider, current);
+        final changed =
+            detected.syncType != _syncType ||
+            detected.outputFormat != _outputFormat ||
+            detected.translationLayout != _translationLayout;
+        if (changed) {
+          setState(() {
+            _syncType = detected.syncType;
+            _outputFormat = detected.outputFormat;
+            _translationLayout = detected.translationLayout;
+          });
+          if (_activeHistory.isInitialized) {
+            _activeHistory.updateCurrentMetadata(
+              outputFormat: _outputFormat,
+              translationLayout: _translationLayout,
+            );
+          }
         }
       },
     );
+  }
+
+  ({
+    LyricSyncType syncType,
+    LyricOutputFormat outputFormat,
+    LyricTranslationLayout translationLayout,
+  })
+  _detectSyncAndFormat(LyricsProvider provider, String text) {
+    final syncType = provider.classifyLyricsText(text);
+    if (syncType == LyricSyncType.none || syncType == LyricSyncType.plain) {
+      return (
+        syncType: syncType,
+        outputFormat: _outputFormat,
+        translationLayout: _translationLayout,
+      );
+    }
+    return (
+      syncType: syncType,
+      outputFormat: provider.detectPreferredOutputFormat(text),
+      translationLayout: provider.detectPreferredTranslationLayout(text),
+    );
+  }
+
+  void _flushPendingFormatDetection(LyricsProvider provider, String text) {
+    if (!(_classifyTimer?.isActive ?? false)) return;
+    _classifyTimer?.cancel();
+    final detected = _detectSyncAndFormat(provider, text);
+    _syncType = detected.syncType;
+    _outputFormat = detected.outputFormat;
+    _translationLayout = detected.translationLayout;
+    if (_activeHistory.isInitialized) {
+      _activeHistory.updateCurrentMetadata(
+        outputFormat: _outputFormat,
+        translationLayout: _translationLayout,
+      );
+    }
   }
 
   Future<void> _loadLocalLyrics() async {
@@ -411,6 +479,7 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
       );
     }
 
+    _offsetController.clear();
     _applySnapshot(targetHistory.current!);
     setState(() {});
   }
@@ -453,6 +522,7 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
     if (_isBusy || _isLoading || _loadErrorMessage != null) return;
     final provider = context.read<LyricsProvider>();
     final raw = _textController.text;
+    _flushPendingFormatDetection(provider, raw);
     if (raw.trim().isNotEmpty &&
         provider.classifyLyricsText(raw) == LyricSyncType.plain) {
       return;
@@ -467,9 +537,20 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
             preserveDetectedWhenNone: true,
           );
 
-    if (result.text == raw &&
-        nextFormat == _outputFormat &&
-        result.translationLayout == _translationLayout) {
+    if (result.text == raw) {
+      if (nextFormat == _outputFormat &&
+          result.translationLayout == _translationLayout) {
+        return;
+      }
+      _outputFormat = nextFormat;
+      _translationLayout = result.translationLayout;
+      if (_activeHistory.isInitialized) {
+        _activeHistory.updateCurrentMetadata(
+          outputFormat: nextFormat,
+          translationLayout: result.translationLayout,
+        );
+      }
+      setState(() {});
       return;
     }
 
@@ -485,14 +566,15 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
   }
 
   void _onTranslationLayoutChanged(LyricTranslationLayout nextLayout) {
-    if (_isBusy ||
-        _isLoading ||
-        _loadErrorMessage != null ||
-        _outputFormat == LyricOutputFormat.ttml) {
+    if (_isBusy || _isLoading || _loadErrorMessage != null) {
       return;
     }
     final provider = context.read<LyricsProvider>();
     final raw = _textController.text;
+    _flushPendingFormatDetection(provider, raw);
+    if (_outputFormat == LyricOutputFormat.ttml) {
+      return;
+    }
     if (raw.trim().isNotEmpty &&
         provider.classifyLyricsText(raw) == LyricSyncType.plain) {
       return;
@@ -506,7 +588,17 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
             translationLayout: nextLayout,
           );
 
-    if (result.text == raw && result.translationLayout == _translationLayout) {
+    if (result.text == raw) {
+      if (result.translationLayout == _translationLayout) {
+        return;
+      }
+      _translationLayout = result.translationLayout;
+      if (_activeHistory.isInitialized) {
+        _activeHistory.updateCurrentMetadata(
+          translationLayout: result.translationLayout,
+        );
+      }
+      setState(() {});
       return;
     }
 
@@ -521,20 +613,21 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
     setState(() {});
   }
 
-  void _applyOffsetDelta(int deltaMs) {
+  bool _applyOffsetDelta(int deltaMs) {
     if (_isBusy || _isLoading || _loadErrorMessage != null || deltaMs == 0) {
-      return;
+      return false;
     }
     final l10n = AppLocalizations.of(context)!;
     final provider = context.read<LyricsProvider>();
     final raw = _textController.text;
+    _flushPendingFormatDetection(provider, raw);
     final syncType = provider.classifyLyricsText(raw);
     if (syncType == LyricSyncType.none || syncType == LyricSyncType.plain) {
       BragiMintSnackBar.showFloating(
         context,
         message: l10n.lyricsEditorOffsetNoSynced,
       );
-      return;
+      return false;
     }
     final result = provider.shiftLocalLyricsText(
       raw,
@@ -555,6 +648,7 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
       context,
       message: l10n.lyricsEditorOffsetApplied(deltaMs),
     );
+    return true;
   }
 
   void _applyCustomOffset() {
@@ -572,8 +666,9 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
       );
       return;
     }
-    _applyOffsetDelta(parsed);
-    _offsetController.clear();
+    if (_applyOffsetDelta(parsed)) {
+      _offsetController.clear();
+    }
   }
 
   void _undo() {
