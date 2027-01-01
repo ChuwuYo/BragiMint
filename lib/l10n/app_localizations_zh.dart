@@ -1135,7 +1135,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lyricsEditorOffsetNoSynced => '当前文本不含同步时间戳，无法应用偏移';
 
   @override
-  String get lyricsEditorFormatAction => '格式化 / 转换';
+  String get lyricsEditorFormatLabel => '歌词格式';
+
+  @override
+  String get lyricsEditorUndo => '上一步';
+
+  @override
+  String get lyricsEditorRedo => '下一步';
 
   @override
   String lyricsBatchCancelled(
