@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -16,6 +17,14 @@ import '../common/dialog_helpers.dart';
 import 'lyrics_editor_toolbar.dart';
 
 /// 离线查看、编辑、即时转换、偏移调整与导入保存本地歌词对话框。
+class _LyricsEditorUndoIntent extends Intent {
+  const _LyricsEditorUndoIntent();
+}
+
+class _LyricsEditorRedoIntent extends Intent {
+  const _LyricsEditorRedoIntent();
+}
+
 class LyricsEditorDialog extends StatefulWidget {
   const LyricsEditorDialog({super.key, required this.item});
 
@@ -47,6 +56,7 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
   bool _isConfirmingDiscard = false;
   bool _hasDecodingWarning = false;
   bool _isApplyingProgrammaticEdit = false;
+  bool _hadActiveComposing = false;
   bool _lastDirty = false;
   bool _lastCanUndo = false;
   bool _lastCanRedo = false;
@@ -117,17 +127,14 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
   void _applyEditorText(String text, {TextSelection? selection}) {
     _classifyTimer?.cancel();
     _isApplyingProgrammaticEdit = true;
+    _hadActiveComposing = false;
     try {
       _lastText = text;
       _hasContent = text.trim().isNotEmpty;
       _syncType = context.read<LyricsProvider>().classifyLyricsText(text);
-      final targetSelection =
-          selection ?? TextSelection.collapsed(offset: text.length);
-      final clampedSelection = TextSelection(
-        baseOffset: targetSelection.baseOffset.clamp(0, text.length),
-        extentOffset: targetSelection.extentOffset.clamp(0, text.length),
-        affinity: targetSelection.affinity,
-        isDirectional: targetSelection.isDirectional,
+      final clampedSelection = LyricsEditorSnapshot.clampSelection(
+        selection ?? TextSelection.collapsed(offset: text.length),
+        text.length,
       );
       _textController.value = TextEditingValue(
         text: text,
@@ -163,16 +170,21 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
     _translationLayout = snapshot.translationLayout;
     _hasDecodingWarning = snapshot.hasDecodingWarning;
     _warningBySource[_activeSource] = snapshot.hasDecodingWarning;
-    _applyEditorText(snapshot.text, selection: snapshot.clampedSelection());
+    _applyEditorText(snapshot.text, selection: snapshot.selection);
   }
 
   void _onTextChanged() {
     if (!mounted || _isApplyingProgrammaticEdit) return;
     final value = _textController.value;
     final text = value.text;
+    final isComposing = value.composing.isValid && !value.composing.isCollapsed;
+    final finishedComposing = _hadActiveComposing && !isComposing;
+    _hadActiveComposing = isComposing;
+
     // Ignore cursor/selection-only updates to avoid redundant full parses,
-    // while keeping the active snapshot's selection up to date.
-    if (text == _lastText) {
+    // while still recording IME commits whose final text matches the last
+    // composing frame.
+    if (text == _lastText && !finishedComposing) {
       if (_activeHistory.isInitialized) {
         _activeHistory.updateCurrentSelection(value.selection);
       }
@@ -181,7 +193,6 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
     _lastText = text;
     _draftBySource[_activeSource] = text;
 
-    final isComposing = value.composing.isValid && !value.composing.isCollapsed;
     if (!isComposing && _activeHistory.isInitialized) {
       _activeHistory.recordManualEdit(
         _buildSnapshot(
@@ -442,34 +453,30 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
     if (_isBusy || _isLoading || _loadErrorMessage != null) return;
     final provider = context.read<LyricsProvider>();
     final raw = _textController.text;
-
-    var nextLayout = _translationLayout;
-    if (raw.trim().isNotEmpty && nextLayout == LyricTranslationLayout.none) {
-      final detectedLayout = provider.detectPreferredTranslationLayout(raw);
-      if (detectedLayout != LyricTranslationLayout.none) {
-        nextLayout = detectedLayout;
-      }
+    if (raw.trim().isNotEmpty &&
+        provider.classifyLyricsText(raw) == LyricSyncType.plain) {
+      return;
     }
 
-    final converted = raw.trim().isEmpty
-        ? raw
-        : provider.formatRawLyricsText(
+    final result = raw.trim().isEmpty
+        ? (text: raw, translationLayout: _translationLayout)
+        : provider.formatLocalLyricsText(
             raw,
-            item: widget.item,
             outputFormat: nextFormat,
-            translationLayout: nextLayout,
+            translationLayout: _translationLayout,
+            preserveDetectedWhenNone: true,
           );
 
-    if (converted == raw &&
+    if (result.text == raw &&
         nextFormat == _outputFormat &&
-        nextLayout == _translationLayout) {
+        result.translationLayout == _translationLayout) {
       return;
     }
 
     final snapshot = _buildSnapshot(
-      text: converted,
+      text: result.text,
       outputFormat: nextFormat,
-      translationLayout: nextLayout,
+      translationLayout: result.translationLayout,
       hasDecodingWarning: _hasDecodingWarning,
     );
     _activeHistory.commit(snapshot);
@@ -486,23 +493,27 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
     }
     final provider = context.read<LyricsProvider>();
     final raw = _textController.text;
-    final converted = raw.trim().isEmpty
-        ? raw
-        : provider.formatRawLyricsText(
+    if (raw.trim().isNotEmpty &&
+        provider.classifyLyricsText(raw) == LyricSyncType.plain) {
+      return;
+    }
+
+    final result = raw.trim().isEmpty
+        ? (text: raw, translationLayout: nextLayout)
+        : provider.formatLocalLyricsText(
             raw,
-            item: widget.item,
             outputFormat: _outputFormat,
             translationLayout: nextLayout,
           );
 
-    if (converted == raw && nextLayout == _translationLayout) {
+    if (result.text == raw && result.translationLayout == _translationLayout) {
       return;
     }
 
     final snapshot = _buildSnapshot(
-      text: converted,
+      text: result.text,
       outputFormat: _outputFormat,
-      translationLayout: nextLayout,
+      translationLayout: result.translationLayout,
       hasDecodingWarning: _hasDecodingWarning,
     );
     _activeHistory.commit(snapshot);
@@ -525,24 +536,16 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
       );
       return;
     }
-    var nextLayout = _translationLayout;
-    if (nextLayout == LyricTranslationLayout.none) {
-      final detectedLayout = provider.detectPreferredTranslationLayout(raw);
-      if (detectedLayout != LyricTranslationLayout.none) {
-        nextLayout = detectedLayout;
-      }
-    }
-    final shifted = provider.shiftRawLyricsText(
+    final result = provider.shiftLocalLyricsText(
       raw,
       deltaMs,
-      item: widget.item,
       outputFormat: _outputFormat,
-      translationLayout: nextLayout,
+      translationLayout: _translationLayout,
     );
     final snapshot = _buildSnapshot(
-      text: shifted,
+      text: result.text,
       outputFormat: _outputFormat,
-      translationLayout: nextLayout,
+      translationLayout: result.translationLayout,
       hasDecodingWarning: _hasDecodingWarning,
     );
     _activeHistory.commit(snapshot);
@@ -721,6 +724,28 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
     };
   }
 
+  Map<ShortcutActivator, Intent> _buildEditorShortcuts() {
+    final isMacOS = defaultTargetPlatform == TargetPlatform.macOS;
+    return <ShortcutActivator, Intent>{
+      SingleActivator(
+        LogicalKeyboardKey.keyZ,
+        control: !isMacOS,
+        meta: isMacOS,
+      ): const _LyricsEditorUndoIntent(),
+      SingleActivator(
+        LogicalKeyboardKey.keyY,
+        control: !isMacOS,
+        meta: isMacOS,
+      ): const _LyricsEditorRedoIntent(),
+      SingleActivator(
+        LogicalKeyboardKey.keyZ,
+        control: !isMacOS,
+        meta: isMacOS,
+        shift: true,
+      ): const _LyricsEditorRedoIntent(),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -750,17 +775,10 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
         if (!didPop) _confirmClose();
       },
       child: Shortcuts(
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.keyZ, control: true):
-              UndoTextIntent(SelectionChangedCause.keyboard),
-          SingleActivator(LogicalKeyboardKey.keyY, control: true):
-              RedoTextIntent(SelectionChangedCause.keyboard),
-          SingleActivator(LogicalKeyboardKey.keyZ, control: true, shift: true):
-              RedoTextIntent(SelectionChangedCause.keyboard),
-        },
+        shortcuts: _buildEditorShortcuts(),
         child: Actions(
           actions: <Type, Action<Intent>>{
-            UndoTextIntent: CallbackAction<UndoTextIntent>(
+            _LyricsEditorUndoIntent: CallbackAction<_LyricsEditorUndoIntent>(
               onInvoke: (_) {
                 if (_offsetFocusNode.hasFocus) {
                   _offsetUndoController.undo();
@@ -770,7 +788,7 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
                 return null;
               },
             ),
-            RedoTextIntent: CallbackAction<RedoTextIntent>(
+            _LyricsEditorRedoIntent: CallbackAction<_LyricsEditorRedoIntent>(
               onInvoke: (_) {
                 if (_offsetFocusNode.hasFocus) {
                   _offsetUndoController.redo();
