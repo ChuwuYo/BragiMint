@@ -146,9 +146,14 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
     } catch (error) {
       if (!mounted || requestSeq != _searchSeq) return;
       final l10n = AppLocalizations.of(context)!;
+      _previewSeq++;
       setState(() {
         _snapshot = null;
         _isSearching = false;
+        _selected = null;
+        _previewDocument = null;
+        _isLoadingPreview = false;
+        _userHasManuallySelected = false;
       });
       BragiMintSnackBar.showFloating(
         context,
@@ -163,8 +168,12 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
       _snapshot = snapshot;
       _isSearching = snapshot.isSearching;
     });
-    if (_userHasManuallySelected) return;
-    final candidates = snapshot.candidates;
+    _syncAutoSelection();
+  }
+
+  void _syncAutoSelection() {
+    if (!mounted || _isSaving || _userHasManuallySelected) return;
+    final candidates = _snapshot?.candidates ?? const [];
     if (candidates.isEmpty) return;
     final top = candidates.first;
     if (_selected == top) return;
@@ -210,6 +219,7 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
       );
       if (!mounted) return;
       setState(() => _isSaving = false);
+      _syncAutoSelection();
       if (savedPath != null && savedPath.isNotEmpty) {
         BragiMintSnackBar.showFloating(
           context,
@@ -219,6 +229,7 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
     } catch (error) {
       if (!mounted) return;
       setState(() => _isSaving = false);
+      _syncAutoSelection();
       BragiMintSnackBar.showFloating(
         context,
         message: ErrorMessageMapper.format(error, l10n),
@@ -244,6 +255,7 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
       if (!mounted) return;
       if (!applied) {
         setState(() => _isSaving = false);
+        _syncAutoSelection();
         BragiMintSnackBar.showFloating(
           context,
           message: l10n.errorOperationFailed,
@@ -260,6 +272,7 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
       debugPrint('Error applying lyrics for ${widget.item.filePath}: $error');
       if (!mounted) return;
       setState(() => _isSaving = false);
+      _syncAutoSelection();
       BragiMintSnackBar.showFloating(
         context,
         message: ErrorMessageMapper.format(error, l10n),
@@ -313,6 +326,7 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
         searchActionLabel: l10n.lyricsSearchAction,
         isBusy: _isSaving,
         isSearching: _isSearching,
+        allowSearchWhileSearching: _snapshot != null,
         isKeywordEmpty: _isKeywordEmpty,
         onSearch: () => _runSearch(),
         subHeader:

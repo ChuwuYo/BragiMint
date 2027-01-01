@@ -31,17 +31,23 @@ Future<void> _pumpFrames(WidgetTester tester, [int count = 6]) async {
   }
 }
 
-Future<void> _pumpDialog(WidgetTester tester, LyricsProvider provider) async {
+Future<void> _pumpDialog(
+  WidgetTester tester,
+  LyricsProvider provider, {
+  SaveLyricTextFileCallback? saveTextFile,
+}) async {
   await tester.binding.setSurfaceSize(const Size(1280, 800));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     ChangeNotifierProvider.value(
       value: provider,
-      child: const MaterialApp(
-        locale: Locale('zh'),
+      child: MaterialApp(
+        locale: const Locale('zh'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(body: LyricsSearchDialog(item: _item)),
+        home: Scaffold(
+          body: LyricsSearchDialog(item: _item, saveTextFile: saveTextFile),
+        ),
       ),
     ),
   );
@@ -65,6 +71,54 @@ class _ManualSearchProvider extends LyricsProvider {
     required LyricSearchSnapshotCallback onSnapshot,
   }) async {
     requests.add((customKeyword: customKeyword, onSnapshot: onSnapshot));
+  }
+}
+
+class _FailingSearchProvider extends LyricsProvider {
+  _FailingSearchProvider()
+    : super(
+        repository: LyricsRepository(sources: const []),
+        ioService: FakeLyricsIoService(),
+      );
+
+  final Completer<void> failGate = Completer<void>();
+
+  @override
+  Future<void> searchCandidatesForItem(
+    LyricTaskItem item, {
+    String? customKeyword,
+    required LyricSearchSnapshotCallback onSnapshot,
+  }) async {
+    onSnapshot(
+      const LyricSearchSnapshot(
+        candidates: [
+          LyricMatchResult(
+            candidate: LyricCandidate(
+              sourceId: LyricSourceId.netease,
+              id: 'flaky',
+              title: '异常前候选',
+              artists: ['Artist'],
+            ),
+            score: 1.0,
+          ),
+        ],
+        activeSources: [LyricSourceId.netease],
+        loadingSources: <LyricSourceId>{},
+        fetchedSources: {LyricSourceId.netease},
+        failedSources: <LyricSourceId>{},
+      ),
+    );
+    await failGate.future;
+    throw StateError('search failed');
+  }
+
+  @override
+  Future<LyricDocument?> fetchCandidateDocument(
+    LyricCandidate candidate,
+  ) async {
+    return const LyricDocument(
+      lines: [LyricLine(startMs: 1000, originalText: '异常前临时歌词')],
+    );
   }
 }
 
@@ -470,6 +524,322 @@ void main() {
         ),
       );
       expect(slowTile.selected, isTrue);
+    },
+  );
+
+  testWidgets(
+    'upgrades auto-selection after saving when a slower source ranked higher',
+    (tester) async {
+      final slowGate = Completer<void>();
+      final saveGate = Completer<String?>();
+      var saveStarted = false;
+      final fastSource = StubLyricsSource(
+        id: LyricSourceId.netease,
+        candidates: const [
+          LyricCandidate(
+            sourceId: LyricSourceId.netease,
+            id: 'save-fast',
+            title: '晴天',
+            artists: ['周杰伦'],
+            album: '快源保存专辑',
+            durationMs: 269000,
+          ),
+        ],
+        documents: const {
+          'save-fast': LyricDocument(
+            lines: [LyricLine(startMs: 1000, originalText: '快源保存歌词')],
+          ),
+        },
+      );
+      final slowSource = StubLyricsSource(
+        id: LyricSourceId.qq,
+        onSearch: (_, _) async {
+          await slowGate.future;
+          return const [
+            LyricCandidate(
+              sourceId: LyricSourceId.qq,
+              id: 'save-slow',
+              title: '晴天',
+              artists: ['周杰伦'],
+              album: '慢源保存专辑',
+              durationMs: 269000,
+              hasVerbatimHint: true,
+            ),
+          ];
+        },
+        documents: const {
+          'save-slow': LyricDocument(
+            lines: [LyricLine(startMs: 1000, originalText: '慢源保存歌词')],
+          ),
+        },
+      );
+      final provider = LyricsProvider(
+        repository: LyricsRepository(sources: [fastSource, slowSource]),
+        ioService: FakeLyricsIoService(),
+      );
+      addTearDown(provider.dispose);
+      provider.setEnabledSources(const [
+        LyricSourceId.netease,
+        LyricSourceId.qq,
+      ]);
+
+      await _pumpDialog(
+        tester,
+        provider,
+        saveTextFile:
+            ({
+              required String fileName,
+              required String content,
+              String? dialogTitle,
+              String? initialDirectory,
+              List<String>? allowedExtensions,
+            }) {
+              saveStarted = true;
+              return saveGate.future;
+            },
+      );
+      expect(find.textContaining('快源保存歌词'), findsOneWidget);
+
+      await tester.tap(find.text('下载文件'));
+      await tester.pump();
+      expect(saveStarted, isTrue);
+
+      slowGate.complete();
+      await _pumpFrames(tester);
+
+      saveGate.complete('/tmp/sunny.lrc');
+      await _pumpFrames(tester);
+
+      expect(find.textContaining('慢源保存歌词'), findsOneWidget);
+      expect(find.textContaining('快源保存歌词'), findsNothing);
+      final slowTile = tester.widget<ListTile>(
+        find.ancestor(
+          of: find.textContaining('慢源保存专辑'),
+          matching: find.byType(ListTile),
+        ),
+      );
+      expect(slowTile.selected, isTrue);
+      final fastTile = tester.widget<ListTile>(
+        find.ancestor(
+          of: find.textContaining('快源保存专辑'),
+          matching: find.byType(ListTile),
+        ),
+      );
+      expect(fastTile.selected, isFalse);
+    },
+  );
+
+  testWidgets('allows a new search while slower sources are still loading', (
+    tester,
+  ) async {
+    final firstSlowGate = Completer<void>();
+    var neteaseCalls = 0;
+    var qqCalls = 0;
+    final netease = StubLyricsSource(
+      id: LyricSourceId.netease,
+      onSearch: (_, _) async {
+        neteaseCalls++;
+        if (neteaseCalls == 1) {
+          return const [
+            LyricCandidate(
+              sourceId: LyricSourceId.netease,
+              id: 'old-fast',
+              title: '晴天',
+              artists: ['周杰伦'],
+              album: '首搜快源专辑',
+              durationMs: 269000,
+            ),
+          ];
+        }
+        return const [
+          LyricCandidate(
+            sourceId: LyricSourceId.netease,
+            id: 'new-fast',
+            title: '新关键词',
+            album: '重搜快源专辑',
+            durationMs: 269000,
+          ),
+        ];
+      },
+      documents: const {
+        'old-fast': LyricDocument(
+          lines: [LyricLine(startMs: 1000, originalText: '首搜快源歌词')],
+        ),
+        'new-fast': LyricDocument(
+          lines: [LyricLine(startMs: 1000, originalText: '重搜快源歌词')],
+        ),
+      },
+    );
+    final qq = StubLyricsSource(
+      id: LyricSourceId.qq,
+      onSearch: (_, _) async {
+        qqCalls++;
+        if (qqCalls == 1) {
+          await firstSlowGate.future;
+          return const [
+            LyricCandidate(
+              sourceId: LyricSourceId.qq,
+              id: 'old-slow',
+              title: '晴天',
+              artists: ['周杰伦'],
+              album: '首搜慢源专辑',
+              durationMs: 269000,
+              hasVerbatimHint: true,
+            ),
+          ];
+        }
+        return const [];
+      },
+    );
+    final provider = LyricsProvider(
+      repository: LyricsRepository(sources: [netease, qq]),
+      ioService: FakeLyricsIoService(),
+    );
+    addTearDown(provider.dispose);
+    provider.setEnabledSources(const [LyricSourceId.netease, LyricSourceId.qq]);
+
+    await _pumpDialog(tester, provider);
+    expect(find.textContaining('首搜快源专辑'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+    final searchButton = find.widgetWithText(FilledButton, '搜索');
+    expect(tester.widget<FilledButton>(searchButton).onPressed, isNotNull);
+
+    await tester.enterText(find.byType(TextField).first, '新关键词');
+    await tester.pump();
+    await tester.tap(searchButton);
+    await _pumpFrames(tester);
+
+    expect(find.textContaining('重搜快源专辑'), findsOneWidget);
+    expect(find.textContaining('重搜快源歌词'), findsOneWidget);
+    expect(find.textContaining('首搜快源专辑'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    firstSlowGate.complete();
+    await _pumpFrames(tester);
+    expect(find.textContaining('首搜慢源专辑'), findsNothing);
+    expect(find.textContaining('重搜快源专辑'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+  });
+
+  testWidgets(
+    'shows the empty result state without a failure notice when sources succeed empty',
+    (tester) async {
+      final provider = LyricsProvider(
+        repository: LyricsRepository(
+          retryPolicy: RetryPolicy.none,
+          sources: [
+            StubLyricsSource(id: LyricSourceId.netease),
+            StubLyricsSource(id: LyricSourceId.qq),
+          ],
+        ),
+        ioService: FakeLyricsIoService(),
+      );
+      addTearDown(provider.dispose);
+      provider.setEnabledSources(const [
+        LyricSourceId.netease,
+        LyricSourceId.qq,
+      ]);
+
+      await _pumpDialog(tester, provider);
+
+      expect(find.text('未找到匹配的歌词候选'), findsOneWidget);
+      expect(find.textContaining('部分来源请求失败'), findsNothing);
+      expect(find.text('所有已选来源均请求失败，请检查网络后重试'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'ignores late search and preview completions after the dialog is disposed',
+    (tester) async {
+      final slowGate = Completer<void>();
+      final previewGate = Completer<LyricDocument?>();
+      final fastSource = StubLyricsSource(
+        id: LyricSourceId.netease,
+        candidates: const [
+          LyricCandidate(
+            sourceId: LyricSourceId.netease,
+            id: 'unmount-fast',
+            title: '晴天',
+            artists: ['周杰伦'],
+            album: '卸载快源专辑',
+            durationMs: 269000,
+          ),
+        ],
+        onFetch: (candidate, _) => candidate.id == 'unmount-fast'
+            ? previewGate.future
+            : Future.value(null),
+      );
+      final slowSource = StubLyricsSource(
+        id: LyricSourceId.qq,
+        onSearch: (_, _) async {
+          await slowGate.future;
+          return const [
+            LyricCandidate(
+              sourceId: LyricSourceId.qq,
+              id: 'unmount-slow',
+              title: '晴天',
+              artists: ['周杰伦'],
+              album: '卸载慢源专辑',
+              durationMs: 269000,
+              hasVerbatimHint: true,
+            ),
+          ];
+        },
+      );
+      final provider = LyricsProvider(
+        repository: LyricsRepository(sources: [fastSource, slowSource]),
+        ioService: FakeLyricsIoService(),
+      );
+      addTearDown(provider.dispose);
+      provider.setEnabledSources(const [
+        LyricSourceId.netease,
+        LyricSourceId.qq,
+      ]);
+
+      await _pumpDialog(tester, provider);
+      expect(find.textContaining('卸载快源专辑'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      slowGate.complete();
+      previewGate.complete(
+        const LyricDocument(
+          lines: [LyricLine(startMs: 1000, originalText: '已卸载预览')],
+        ),
+      );
+      await _pumpFrames(tester);
+
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'clears selection and preview when a search fails after emitting a snapshot',
+    (tester) async {
+      final provider = _FailingSearchProvider();
+      addTearDown(provider.dispose);
+
+      await _pumpDialog(tester, provider);
+      expect(find.textContaining('异常前候选'), findsOneWidget);
+      expect(find.textContaining('异常前临时歌词'), findsOneWidget);
+
+      provider.failGate.complete();
+      await _pumpFrames(tester);
+
+      expect(find.textContaining('异常前候选'), findsNothing);
+      expect(find.textContaining('异常前临时歌词'), findsNothing);
+      expect(find.text('选择左侧候选以预览格式化后的歌词'), findsOneWidget);
+      final download = tester.widget<OutlinedButton>(
+        find.widgetWithText(OutlinedButton, '下载文件'),
+      );
+      expect(download.onPressed, isNull);
+      final apply = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '应用并保存'),
+      );
+      expect(apply.onPressed, isNull);
     },
   );
 }

@@ -73,6 +73,31 @@ class LyricsRepository {
     );
   }
 
+  /// Searches each registered source in [sourceIds] concurrently and invokes
+  /// [onOutcome] as soon as that source settles. Unregistered ids are ignored,
+  /// and an empty query keyword performs no requests.
+  Future<void> searchSources(
+    LyricSearchQuery query,
+    Iterable<LyricSourceId> sourceIds, {
+    required void Function(LyricSourceSearchOutcome outcome) onOutcome,
+    int limitPerSource = AppConstants.lyricSearchLimit,
+  }) async {
+    if (query.keyword.isEmpty) return;
+    final activeSourceIds = resolveActiveSourceIds(sourceIds);
+    if (activeSourceIds.isEmpty) return;
+    await Future.wait([
+      for (final sourceId in activeSourceIds)
+        () async {
+          final outcome = await searchSource(
+            sourceId,
+            query,
+            limitPerSource: limitPerSource,
+          );
+          if (outcome != null) onOutcome(outcome);
+        }(),
+    ]);
+  }
+
   /// 并发搜索所有启用的在线歌词源并按匹配档位、逐字偏好、来源优先级与匹配度排序。
   /// 单个源发生网络异常或超时会被局部吞掉，不影响其他源正常返回。
   Future<List<LyricMatchResult>> searchAll(
@@ -87,13 +112,17 @@ class LyricsRepository {
     final activeSourceIds = resolveActiveSourceIds(priority);
     if (activeSourceIds.isEmpty || query.keyword.isEmpty) return const [];
 
-    final outcomes = await Future.wait([
-      for (final sourceId in activeSourceIds)
-        searchSource(sourceId, query, limitPerSource: limitPerSource),
-    ]);
+    final resultsBySource = <LyricSourceId, List<LyricCandidate>>{};
+    await searchSources(
+      query,
+      activeSourceIds,
+      limitPerSource: limitPerSource,
+      onOutcome: (outcome) {
+        resultsBySource[outcome.sourceId] = outcome.candidates;
+      },
+    );
     final allCandidates = <LyricCandidate>[
-      for (final outcome in outcomes)
-        if (outcome != null) ...outcome.candidates,
+      for (final sourceId in activeSourceIds) ...?resultsBySource[sourceId],
     ];
     return LyricsMatcher.rankCandidates(
       query,

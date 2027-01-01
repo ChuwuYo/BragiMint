@@ -225,6 +225,179 @@ void main() {
         expect(stubSource.searchAttempts, 0);
       },
     );
+
+    test(
+      'treats empty successful sources as fetched while isolating failures',
+      () async {
+        final repository = LyricsRepository(
+          retryPolicy: RetryPolicy.none,
+          sources: [
+            StubLyricsSource(id: LyricSourceId.netease),
+            StubLyricsSource(
+              id: LyricSourceId.qq,
+              onSearch: (_, _) async => throw const SocketException('offline'),
+            ),
+          ],
+        );
+        final provider = LyricsProvider(
+          repository: repository,
+          ioService: FakeLyricsIoService(),
+        );
+        addTearDown(provider.dispose);
+        provider.setEnabledSources(const [
+          LyricSourceId.netease,
+          LyricSourceId.qq,
+        ]);
+        const item = LyricTaskItem(
+          filePath: '/music/sunny.flac',
+          fileName: 'sunny.flac',
+          title: '晴天',
+          artists: ['周杰伦'],
+        );
+
+        final snapshots = <LyricSearchSnapshot>[];
+        await provider.searchCandidatesForItem(item, onSnapshot: snapshots.add);
+        final last = snapshots.last;
+        expect(last.candidates, isEmpty);
+        expect(last.isSearching, isFalse);
+        expect(last.fetchedSources, {LyricSourceId.netease});
+        expect(last.failedSources, {LyricSourceId.qq});
+        expect(last.allSourcesFailed, isFalse);
+        expect(
+          provider.sourceDiagnostics[LyricSourceId.netease]?.state,
+          LyricSourceHealthState.empty,
+        );
+        expect(
+          provider.sourceDiagnostics[LyricSourceId.qq]?.state,
+          LyricSourceHealthState.networkError,
+        );
+      },
+    );
+
+    test(
+      'honors custom enabled source priority in incremental ranking',
+      () async {
+        final provider = LyricsProvider(
+          repository: LyricsRepository(
+            sources: [
+              StubLyricsSource(
+                id: LyricSourceId.netease,
+                candidates: const [
+                  LyricCandidate(
+                    sourceId: LyricSourceId.netease,
+                    id: 'netease',
+                    title: '晴天',
+                    artists: ['周杰伦'],
+                  ),
+                ],
+              ),
+              StubLyricsSource(
+                id: LyricSourceId.qq,
+                candidates: const [
+                  LyricCandidate(
+                    sourceId: LyricSourceId.qq,
+                    id: 'qq',
+                    title: '晴天',
+                    artists: ['周杰伦'],
+                  ),
+                ],
+              ),
+            ],
+          ),
+          ioService: FakeLyricsIoService(),
+        );
+        addTearDown(provider.dispose);
+        const item = LyricTaskItem(
+          filePath: '/music/sunny.flac',
+          fileName: 'sunny.flac',
+          title: '晴天',
+          artists: ['周杰伦'],
+        );
+
+        Future<List<String>> searchIds() async {
+          final snapshots = <LyricSearchSnapshot>[];
+          await provider.searchCandidatesForItem(
+            item,
+            onSnapshot: snapshots.add,
+          );
+          return [
+            for (final match in snapshots.last.candidates) match.candidate.id,
+          ];
+        }
+
+        provider.setEnabledSources(const [
+          LyricSourceId.netease,
+          LyricSourceId.qq,
+        ]);
+        expect(await searchIds(), ['netease', 'qq']);
+
+        provider.setEnabledSources(const [
+          LyricSourceId.qq,
+          LyricSourceId.netease,
+        ]);
+        expect(await searchIds(), ['qq', 'netease']);
+      },
+    );
+
+    test('ignores verbatim hint when output format is lineLrc', () async {
+      final provider = LyricsProvider(
+        repository: LyricsRepository(
+          sources: [
+            StubLyricsSource(
+              id: LyricSourceId.netease,
+              candidates: const [
+                LyricCandidate(
+                  sourceId: LyricSourceId.netease,
+                  id: 'netease',
+                  title: '晴天',
+                  artists: ['周杰伦'],
+                ),
+              ],
+            ),
+            StubLyricsSource(
+              id: LyricSourceId.qq,
+              candidates: const [
+                LyricCandidate(
+                  sourceId: LyricSourceId.qq,
+                  id: 'qq',
+                  title: '晴天',
+                  artists: ['周杰伦'],
+                  hasVerbatimHint: true,
+                ),
+              ],
+            ),
+          ],
+        ),
+        ioService: FakeLyricsIoService(),
+      );
+      addTearDown(provider.dispose);
+      provider.setEnabledSources(const [
+        LyricSourceId.netease,
+        LyricSourceId.qq,
+      ]);
+      const item = LyricTaskItem(
+        filePath: '/music/sunny.flac',
+        fileName: 'sunny.flac',
+        title: '晴天',
+        artists: ['周杰伦'],
+      );
+
+      Future<List<String>> searchIds() async {
+        final snapshots = <LyricSearchSnapshot>[];
+        await provider.searchCandidatesForItem(item, onSnapshot: snapshots.add);
+        return [
+          for (final match in snapshots.last.candidates) match.candidate.id,
+        ];
+      }
+
+      expect(await searchIds(), ['qq', 'netease']);
+
+      provider.setOutputFormat(LyricOutputFormat.lineLrc);
+      expect(await searchIds(), ['netease', 'qq']);
+
+      provider.setOutputFormat(LyricOutputFormat.verbatimLrc);
+      expect(await searchIds(), ['qq', 'netease']);
+    });
   });
 
   group('LyricsProvider settings and ordering', () {

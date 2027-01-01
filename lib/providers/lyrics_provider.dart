@@ -743,20 +743,21 @@ class LyricsProvider with ChangeNotifier {
     emitSnapshot();
     if (!canSearch) return;
 
-    await Future.wait([
-      for (final sourceId in activeSources)
-        () async {
-          final outcome = await _repository.searchSource(sourceId, query);
-          resultsBySource[sourceId] = outcome?.candidates ?? const [];
-          loadingSources.remove(sourceId);
-          if (outcome == null || outcome.failed) {
-            failedSources.add(sourceId);
-          } else {
-            fetchedSources.add(sourceId);
-          }
-          emitSnapshot();
-        }(),
-    ]);
+    await _repository.searchSources(
+      query,
+      activeSources,
+      onOutcome: (outcome) {
+        final sourceId = outcome.sourceId;
+        resultsBySource[sourceId] = outcome.candidates;
+        loadingSources.remove(sourceId);
+        if (outcome.failed) {
+          failedSources.add(sourceId);
+        } else {
+          fetchedSources.add(sourceId);
+        }
+        emitSnapshot();
+      },
+    );
   }
 
   Future<LyricDocument?> fetchCandidateDocument(LyricCandidate candidate) {
