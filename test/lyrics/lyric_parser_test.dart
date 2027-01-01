@@ -965,5 +965,27 @@ void main() {
         expect(doc.lines[1].originalText, 'Fourth');
       },
     );
+
+    test(
+      'shared-timestamp slashInline lines stay separate while mixed aux still merges',
+      () {
+        const duet = '[00:01.00]Hello / 你好\n[00:01.00]World / 世界';
+        final duetDoc = LyricParser.parse(duet);
+        expect(duetDoc.lines, hasLength(2));
+        expect(duetDoc.lines[0].originalText, 'Hello');
+        expect(duetDoc.lines[0].translationText, '你好');
+        expect(duetDoc.lines[0].romanizationText, isNull);
+        expect(duetDoc.lines[1].originalText, 'World');
+        expect(duetDoc.lines[1].translationText, '世界');
+        expect(duetDoc.lines[1].romanizationText, isNull);
+
+        const mixed = '[00:01.00]Hello / 你好\n[00:01.00]ha-lo';
+        final mixedDoc = LyricParser.parse(mixed);
+        expect(mixedDoc.lines, hasLength(1));
+        expect(mixedDoc.lines.single.originalText, 'Hello');
+        expect(mixedDoc.lines.single.translationText, '你好');
+        expect(mixedDoc.lines.single.romanizationText, 'ha-lo');
+      },
+    );
   });
 }

@@ -694,6 +694,11 @@ class LyricParser {
     );
   }
 
+  static bool _hasAuxTracks(LyricLine line) {
+    return cleanTranslationText(line.translationText) != null ||
+        cleanTranslationText(line.romanizationText) != null;
+  }
+
   static bool _isSameTimestampAuxPair(LyricLine first, LyricLine second) {
     return first.startMs > 0 &&
         first.startMs == second.startMs &&
@@ -749,6 +754,10 @@ class LyricParser {
                 cleanTranslationText(first.romanizationText),
           );
           lines.removeAt(i + 1);
+          continue;
+        }
+        if (_hasAuxTracks(first) && _hasAuxTracks(second)) {
+          i++;
           continue;
         }
         final secondText = cleanTranslationText(second.originalText);
