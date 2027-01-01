@@ -14,7 +14,7 @@
 - Never add a new dependency without a documented reason in the PR.
 - Never do broad drive-by refactors of formatting or file structure unless explicitly requested.
 
-## Mandatory Commands (Every Change)
+## Mandatory Commands (Code Changes)
 
 ```bash
 flutter pub get      # Required when pubspec.yaml or pubspec.lock changes
@@ -23,7 +23,8 @@ flutter analyze      # Must be clean (0 issues)
 flutter test         # All pass
 ```
 
-- All mandatory commands must pass before commit/PR.
+- All mandatory commands must pass before commit/PR for code or config changes.
+- Docs-only changes (e.g. `*.md`, `docs/`) are exempt from `dart format .`, `flutter analyze`, and `flutter test` unless they also change code or config.
 
 ## Testing
 
@@ -74,8 +75,8 @@ lib/
 
 ## PR Instructions
 
-- Title format: `[<scope>] <description>` (example: `[fix] Fix file rename bug`).
-- Mandatory pre-PR checks: `dart format .`, `flutter analyze`, and `flutter test`.
+- Title format: Conventional Commits `<type>[(<scope>)]: <description>` (examples: `fix: Fix file rename bug`, `feat(lyrics): Add incremental search`).
+- Mandatory pre-PR checks for code/config changes: `dart format .`, `flutter analyze`, and `flutter test` (docs-only PRs exempt).
 - `flutter analyze` must report 0 issues.
 - `flutter test` must fully pass.
 - Update version in `pubspec.yaml` for release PRs.
