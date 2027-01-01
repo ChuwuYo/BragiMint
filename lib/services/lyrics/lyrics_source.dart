@@ -242,6 +242,27 @@ class LyricSourceDiagnostic {
   final DateTime checkedAt;
 }
 
+/// Outcome of searching one registered online lyric source.
+@immutable
+class LyricSourceSearchOutcome {
+  const LyricSourceSearchOutcome({
+    required this.sourceId,
+    required this.candidates,
+    required this.diagnostic,
+  });
+
+  final LyricSourceId sourceId;
+  final List<LyricCandidate> candidates;
+  final LyricSourceDiagnostic diagnostic;
+
+  /// Whether the source failed to return a usable response rather than
+  /// succeeding with zero candidates.
+  bool get failed => switch (diagnostic.state) {
+    LyricSourceHealthState.ok || LyricSourceHealthState.empty => false,
+    _ => true,
+  };
+}
+
 /// Online lyric provider interface.
 abstract class LyricsSource {
   LyricSourceId get id;

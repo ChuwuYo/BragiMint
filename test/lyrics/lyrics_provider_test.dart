@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bragimint/constants.dart';
@@ -6,12 +7,226 @@ import 'package:bragimint/models/lyric_document.dart';
 import 'package:bragimint/models/lyric_task_item.dart';
 import 'package:bragimint/providers/lyrics_provider.dart';
 import 'package:bragimint/services/lyrics/lyrics_io_service.dart';
+import 'package:bragimint/services/lyrics/lyrics_matcher.dart';
 import 'package:bragimint/services/lyrics/lyrics_repository.dart';
 import 'package:bragimint/services/lyrics/lyrics_source.dart';
+import 'package:bragimint/services/retry_policy.dart';
 
 import '../support/lyrics_fakes.dart';
 
 void main() {
+  group('LyricsProvider incremental candidate search', () {
+    test(
+      'emits snapshots per settled source, re-ranks with LyricsMatcher, and isolates failures',
+      () async {
+        final neteaseGate = Completer<List<LyricCandidate>>();
+        final qqGate = Completer<List<LyricCandidate>>();
+        final kugouGate = Completer<List<LyricCandidate>>();
+        const fast = LyricCandidate(
+          sourceId: LyricSourceId.netease,
+          id: 'fast',
+          title: '晴天',
+          artists: ['周杰伦'],
+          album: '叶惠美',
+          durationMs: 269000,
+        );
+        const slow = LyricCandidate(
+          sourceId: LyricSourceId.qq,
+          id: 'slow',
+          title: '晴天',
+          artists: ['周杰伦'],
+          album: '叶惠美',
+          durationMs: 269000,
+          hasVerbatimHint: true,
+        );
+        final repository = LyricsRepository(
+          retryPolicy: RetryPolicy.none,
+          sources: [
+            StubLyricsSource(
+              id: LyricSourceId.netease,
+              onSearch: (_, _) => neteaseGate.future,
+            ),
+            StubLyricsSource(
+              id: LyricSourceId.qq,
+              onSearch: (_, _) => qqGate.future,
+            ),
+            StubLyricsSource(
+              id: LyricSourceId.kugou,
+              onSearch: (_, _) async {
+                await kugouGate.future;
+                throw const SocketException('offline');
+              },
+            ),
+          ],
+        );
+        final provider = LyricsProvider(
+          repository: repository,
+          ioService: FakeLyricsIoService(),
+        );
+        addTearDown(provider.dispose);
+        provider.setEnabledSources(const [
+          LyricSourceId.netease,
+          LyricSourceId.qq,
+          LyricSourceId.kugou,
+        ]);
+        const item = LyricTaskItem(
+          filePath: '/music/sunny.flac',
+          fileName: 'sunny.flac',
+          title: '晴天',
+          artists: ['周杰伦'],
+          album: '叶惠美',
+          durationMs: 269000,
+        );
+
+        final snapshots = <LyricSearchSnapshot>[];
+        final searchFuture = provider.searchCandidatesForItem(
+          item,
+          onSnapshot: snapshots.add,
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(snapshots, hasLength(1));
+        expect(snapshots.single.candidates, isEmpty);
+        expect(snapshots.single.activeSources, const [
+          LyricSourceId.netease,
+          LyricSourceId.qq,
+          LyricSourceId.kugou,
+        ]);
+        expect(snapshots.single.loadingSources, {
+          LyricSourceId.netease,
+          LyricSourceId.qq,
+          LyricSourceId.kugou,
+        });
+        expect(snapshots.single.isSearching, isTrue);
+
+        neteaseGate.complete(const [fast]);
+        await Future<void>.delayed(Duration.zero);
+        expect(snapshots, hasLength(2));
+        expect(snapshots.last.candidates.single.candidate.id, 'fast');
+        expect(snapshots.last.candidates.single.score, 1.0);
+        expect(snapshots.last.loadingSources, {
+          LyricSourceId.qq,
+          LyricSourceId.kugou,
+        });
+        expect(snapshots.last.fetchedSources, {LyricSourceId.netease});
+
+        qqGate.complete(const [slow]);
+        await Future<void>.delayed(Duration.zero);
+        expect(snapshots, hasLength(3));
+        expect(snapshots.last.candidates.map((m) => m.candidate.id), [
+          'slow',
+          'fast',
+        ]);
+        expect(snapshots.last.loadingSources, {LyricSourceId.kugou});
+        expect(snapshots.last.fetchedSources, {
+          LyricSourceId.netease,
+          LyricSourceId.qq,
+        });
+
+        kugouGate.complete(const []);
+        await searchFuture;
+        expect(snapshots, hasLength(4));
+        final finalSnapshot = snapshots.last;
+        expect(finalSnapshot.isSearching, isFalse);
+        expect(finalSnapshot.loadingSources, isEmpty);
+        expect(finalSnapshot.failedSources, {LyricSourceId.kugou});
+        expect(finalSnapshot.fetchedSources, {
+          LyricSourceId.netease,
+          LyricSourceId.qq,
+        });
+        expect(finalSnapshot.candidates.map((m) => m.candidate.id), [
+          'slow',
+          'fast',
+        ]);
+        final expected = LyricsMatcher.rankCandidates(
+          const LyricSearchQuery(
+            title: '晴天',
+            artists: ['周杰伦'],
+            album: '叶惠美',
+            durationMs: 269000,
+          ),
+          const [fast, slow],
+          sourcePriority: const [
+            LyricSourceId.netease,
+            LyricSourceId.qq,
+            LyricSourceId.kugou,
+          ],
+        );
+        expect(
+          finalSnapshot.candidates.map((m) => m.score),
+          expected.map((m) => m.score),
+        );
+        expect(
+          provider.sourceDiagnostics[LyricSourceId.kugou]?.state,
+          LyricSourceHealthState.networkError,
+        );
+        expect(
+          provider.sourceDiagnostics[LyricSourceId.netease]?.state,
+          LyricSourceHealthState.ok,
+        );
+        expect(
+          provider.sourceDiagnostics[LyricSourceId.qq]?.state,
+          LyricSourceHealthState.ok,
+        );
+      },
+    );
+
+    test(
+      'emits a terminal empty snapshot when no source is active or keyword is empty',
+      () async {
+        const item = LyricTaskItem(
+          filePath: '/music/sunny.flac',
+          fileName: 'sunny.flac',
+          title: '晴天',
+          artists: ['周杰伦'],
+        );
+        final noSources = LyricsProvider(
+          repository: LyricsRepository(sources: const []),
+          ioService: FakeLyricsIoService(),
+        );
+        addTearDown(noSources.dispose);
+
+        final noSourceSnapshots = <LyricSearchSnapshot>[];
+        await noSources.searchCandidatesForItem(
+          item,
+          onSnapshot: noSourceSnapshots.add,
+        );
+        expect(noSourceSnapshots, hasLength(1));
+        expect(noSourceSnapshots.single.candidates, isEmpty);
+        expect(noSourceSnapshots.single.activeSources, isEmpty);
+        expect(noSourceSnapshots.single.isSearching, isFalse);
+        expect(noSourceSnapshots.single.allSourcesFailed, isFalse);
+
+        final stubSource = StubLyricsSource(id: LyricSourceId.netease);
+        final provider = LyricsProvider(
+          repository: LyricsRepository(sources: [stubSource]),
+          ioService: FakeLyricsIoService(),
+        );
+        addTearDown(provider.dispose);
+        const blankItem = LyricTaskItem(
+          filePath: '/music/blank.flac',
+          fileName: '',
+          title: '',
+          artists: [],
+        );
+
+        final snapshots = <LyricSearchSnapshot>[];
+        await provider.searchCandidatesForItem(
+          blankItem,
+          onSnapshot: snapshots.add,
+        );
+        expect(snapshots, hasLength(1));
+        expect(snapshots.single.candidates, isEmpty);
+        expect(snapshots.single.activeSources, const [LyricSourceId.netease]);
+        expect(snapshots.single.loadingSources, isEmpty);
+        expect(snapshots.single.fetchedSources, isEmpty);
+        expect(snapshots.single.failedSources, isEmpty);
+        expect(snapshots.single.isSearching, isFalse);
+        expect(snapshots.single.allSourcesFailed, isFalse);
+        expect(stubSource.searchAttempts, 0);
+      },
+    );
+  });
+
   group('LyricsProvider settings and ordering', () {
     test('enforces original track and at least one enabled source', () {
       final provider = LyricsProvider();

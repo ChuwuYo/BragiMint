@@ -952,6 +952,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lyricsSearchEmpty => 'No matching lyric candidates found';
 
   @override
+  String get lyricsSearchAllFailed =>
+      'All selected sources failed. Check your network and try again';
+
+  @override
+  String lyricsSearchPartialFailed(int failed, int total) {
+    return 'Some sources failed ($failed/$total)';
+  }
+
+  @override
   String get lyricsPreviewPlaceholder =>
       'Select a candidate on the left to preview formatted lyrics';
 

@@ -1802,6 +1802,18 @@ abstract class AppLocalizations {
   /// **'No matching lyric candidates found'**
   String get lyricsSearchEmpty;
 
+  /// No description provided for @lyricsSearchAllFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'All selected sources failed. Check your network and try again'**
+  String get lyricsSearchAllFailed;
+
+  /// No description provided for @lyricsSearchPartialFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Some sources failed ({failed}/{total})'**
+  String lyricsSearchPartialFailed(int failed, int total);
+
   /// No description provided for @lyricsPreviewPlaceholder.
   ///
   /// In en, this message translates to:
