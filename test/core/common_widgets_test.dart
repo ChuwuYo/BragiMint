@@ -63,6 +63,15 @@ Widget _wrapApp(
   return app;
 }
 
+List<TextSpan> _textSpansOf(WidgetTester tester) {
+  final spans = <TextSpan>[];
+  tester.widget<RichText>(find.byType(RichText)).text.visitChildren((span) {
+    if (span is TextSpan) spans.add(span);
+    return true;
+  });
+  return spans;
+}
+
 void main() {
   tearDown(BragiMintSnackBar.dismissCurrent);
 
@@ -232,9 +241,155 @@ void main() {
           ),
         ),
       );
-      expect(tester.takeException(), isA<AssertionError>());
+      expect(tester.takeException(), isA<ArgumentError>());
     },
   );
+
+  testWidgets('OverflowTooltipText applies boldText accessibility override', (
+    tester,
+  ) async {
+    Widget buildApp(bool boldText) => MaterialApp(
+      home: Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(boldText: boldText),
+          child: const Scaffold(
+            body: SizedBox(
+              width: 600,
+              child: OverflowTooltipText(text: 'short label'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(buildApp(false));
+    expect(
+      _textSpansOf(
+        tester,
+      ).any((span) => span.style?.fontWeight == FontWeight.bold),
+      isFalse,
+    );
+
+    await tester.pumpWidget(buildApp(true));
+    expect(
+      _textSpansOf(
+        tester,
+      ).any((span) => span.style?.fontWeight == FontWeight.bold),
+      isTrue,
+    );
+  });
+
+  testWidgets(
+    'OverflowTooltipText measures with MediaQuery spacing overrides',
+    (tester) async {
+      Widget buildApp(
+        String label, {
+        double? letterSpacing,
+        double? wordSpacing,
+        double? lineHeightScaleFactor,
+      }) => MaterialApp(
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context).applyTextStyleOverrides(
+              lineHeightScaleFactorOverride: lineHeightScaleFactor,
+              letterSpacingOverride: letterSpacing,
+              wordSpacingOverride: wordSpacing,
+              paragraphSpacingOverride: null,
+            ),
+            child: Scaffold(
+              body: SizedBox(
+                width: 120,
+                child: OverflowTooltipText(text: label),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      const tightLabel = 'aaaaaaaa';
+      await tester.pumpWidget(buildApp(tightLabel));
+      expect(find.byType(Tooltip), findsNothing);
+
+      await tester.pumpWidget(buildApp(tightLabel, letterSpacing: 4));
+      expect(find.byType(Tooltip), findsOneWidget);
+      expect(
+        _textSpansOf(tester).any((span) => span.style?.letterSpacing == 4),
+        isTrue,
+      );
+
+      const spacedLabel = 'aa aa aa';
+      await tester.pumpWidget(buildApp(spacedLabel));
+      expect(find.byType(Tooltip), findsNothing);
+
+      await tester.pumpWidget(buildApp(spacedLabel, wordSpacing: 10));
+      expect(find.byType(Tooltip), findsOneWidget);
+      expect(
+        _textSpansOf(tester).any((span) => span.style?.wordSpacing == 10),
+        isTrue,
+      );
+
+      await tester.pumpWidget(
+        buildApp(spacedLabel, lineHeightScaleFactor: 1.8),
+      );
+      expect(
+        _textSpansOf(tester).any((span) => span.style?.height == 1.8),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets('OverflowTooltipText inherits DefaultTextStyle textAlign', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: DefaultTextStyle(
+            style: TextStyle(fontSize: 14),
+            textAlign: TextAlign.center,
+            child: SizedBox(
+              width: 600,
+              child: OverflowTooltipText(text: 'short label'),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(
+      tester.widget<RichText>(find.byType(RichText)).textAlign,
+      TextAlign.center,
+    );
+  });
+
+  testWidgets('OverflowTooltipText handles empty text without Tooltip', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(width: 120, child: OverflowTooltipText(text: '')),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Tooltip), findsNothing);
+    expect(find.byType(RichText), findsOneWidget);
+  });
+
+  testWidgets('OverflowTooltipText handles unbounded width without Tooltip', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Row(children: [OverflowTooltipText(text: 'short label')]),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Tooltip), findsNothing);
+    expect(find.text('short label'), findsOneWidget);
+  });
 
   testWidgets(
     'OverflowTooltipText respects maxLines when detecting truncation',

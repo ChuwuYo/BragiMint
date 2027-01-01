@@ -11,7 +11,7 @@ import 'package:flutter/material.dart';
 ///
 /// Only plain text and [TextSpan] trees are supported; [WidgetSpan] children
 /// require placeholder dimensions that cannot be measured before layout, so
-/// they are rejected.
+/// they are rejected with an [ArgumentError].
 class OverflowTooltipText extends StatelessWidget {
   const OverflowTooltipText({
     super.key,
@@ -19,7 +19,7 @@ class OverflowTooltipText extends StatelessWidget {
     this.textSpan,
     this.style,
     this.maxLines = 1,
-    this.textAlign = TextAlign.start,
+    this.textAlign,
   }) : assert(
          (text != null) != (textSpan != null),
          'Provide exactly one of text or textSpan.',
@@ -29,13 +29,14 @@ class OverflowTooltipText extends StatelessWidget {
   final TextSpan? textSpan;
   final TextStyle? style;
   final int maxLines;
-  final TextAlign textAlign;
+  final TextAlign? textAlign;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final defaultStyle = DefaultTextStyle.of(context).style;
+        final defaultTextStyle = DefaultTextStyle.of(context);
+        final defaultStyle = defaultTextStyle.style;
         var effectiveStyle = style == null || style!.inherit
             ? defaultStyle.merge(style)
             : style!;
@@ -44,28 +45,32 @@ class OverflowTooltipText extends StatelessWidget {
             const TextStyle(fontWeight: FontWeight.bold),
           );
         }
+        final effectiveTextAlign =
+            textAlign ?? defaultTextStyle.textAlign ?? TextAlign.start;
         final rootSpan = textSpan != null
             ? TextSpan(style: effectiveStyle, children: <InlineSpan>[textSpan!])
             : TextSpan(text: text, style: effectiveStyle);
         final effectiveSpan = _applySpacingOverrides(context, rootSpan);
-        assert(
-          !_containsPlaceholderSpan(effectiveSpan),
-          'OverflowTooltipText does not support WidgetSpan or other '
-          'PlaceholderSpan children because their dimensions are unknown '
-          'before layout.',
-        );
+        if (_containsPlaceholderSpan(effectiveSpan)) {
+          throw ArgumentError(
+            'OverflowTooltipText does not support WidgetSpan or other '
+            'PlaceholderSpan children because their dimensions are unknown '
+            'before layout.',
+          );
+        }
 
         final painter = TextPainter(
           text: effectiveSpan,
           maxLines: maxLines,
-          textAlign: textAlign,
+          textAlign: effectiveTextAlign,
           textScaler: MediaQuery.textScalerOf(context),
           textDirection: Directionality.of(context),
           locale: Localizations.maybeLocaleOf(context),
           ellipsis: '\u2026',
-        )..layout(maxWidth: constraints.maxWidth);
+        );
         final bool exceeds;
         try {
+          painter.layout(maxWidth: constraints.maxWidth);
           exceeds = painter.didExceedMaxLines;
         } finally {
           painter.dispose();
@@ -74,7 +79,7 @@ class OverflowTooltipText extends StatelessWidget {
         final child = Text.rich(
           effectiveSpan,
           maxLines: maxLines,
-          textAlign: textAlign,
+          textAlign: effectiveTextAlign,
           overflow: TextOverflow.ellipsis,
         );
         if (!exceeds) return child;
