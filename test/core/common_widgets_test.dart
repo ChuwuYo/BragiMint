@@ -3,13 +3,11 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import 'package:bragimint/constants.dart';
-import 'package:bragimint/l10n/app_localizations.dart';
 import 'package:bragimint/l10n/app_localizations_en.dart';
 import 'package:bragimint/l10n/app_localizations_zh.dart';
 import 'package:bragimint/models/lyric_task_item.dart';
@@ -37,30 +35,22 @@ import 'package:bragimint/widgets/common/smart_menu_anchor.dart';
 
 import '../support/lyrics_fakes.dart';
 import '../support/process_fakes.dart';
+import '../support/widget_test_harness.dart';
 
-Widget _wrapApp(
+Future<void> _pumpOverflowText(
+  WidgetTester tester,
   Widget child, {
+  double? width,
+  MediaQueryData? mediaQueryData,
   Locale locale = const Locale('en'),
-  TextScaler? textScaler,
 }) {
-  Widget app = MaterialApp(
-    locale: locale,
-    localizationsDelegates: const [
-      AppLocalizations.delegate,
-      GlobalMaterialLocalizations.delegate,
-      GlobalWidgetsLocalizations.delegate,
-      GlobalCupertinoLocalizations.delegate,
-    ],
-    supportedLocales: const [Locale('en'), Locale('zh')],
-    home: Scaffold(body: child),
+  return tester.pumpWidget(
+    wrapTestApp(
+      width == null ? child : SizedBox(width: width, child: child),
+      locale: locale,
+      mediaQueryData: mediaQueryData,
+    ),
   );
-  if (textScaler != null) {
-    app = MediaQuery(
-      data: MediaQueryData(size: const Size(800, 600), textScaler: textScaler),
-      child: app,
-    );
-  }
-  return app;
 }
 
 List<TextSpan> _textSpansOf(WidgetTester tester) {
@@ -78,15 +68,10 @@ void main() {
   testWidgets('OverflowTooltipText omits Tooltip when text fits completely', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 600,
-            child: OverflowTooltipText(text: 'short path'),
-          ),
-        ),
-      ),
+    await _pumpOverflowText(
+      tester,
+      const OverflowTooltipText(text: 'short path'),
+      width: 600,
     );
     expect(find.byType(Tooltip), findsNothing);
     expect(find.text('short path'), findsOneWidget);
@@ -96,15 +81,10 @@ void main() {
     'OverflowTooltipText attaches Tooltip with full text when truncated',
     (tester) async {
       const longText = r'C:\very\long\directory\path\to\ffmpeg\bin\ffmpeg.exe';
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 120,
-              child: OverflowTooltipText(text: longText),
-            ),
-          ),
-        ),
+      await _pumpOverflowText(
+        tester,
+        const OverflowTooltipText(text: longText),
+        width: 120,
       );
       expect(find.byType(Tooltip), findsOneWidget);
       expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, longText);
@@ -117,16 +97,13 @@ void main() {
       final width = ValueNotifier<double>(600);
       addTearDown(width.dispose);
       const label = r'C:\tools\ffmpeg\bin\ffmpeg.exe';
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ValueListenableBuilder<double>(
-              valueListenable: width,
-              builder: (context, value, _) => SizedBox(
-                width: value,
-                child: const OverflowTooltipText(text: label),
-              ),
-            ),
+      await _pumpOverflowText(
+        tester,
+        ValueListenableBuilder<double>(
+          valueListenable: width,
+          builder: (context, value, _) => SizedBox(
+            width: value,
+            child: const OverflowTooltipText(text: label),
           ),
         ),
       );
@@ -145,24 +122,25 @@ void main() {
     tester,
   ) async {
     const label = 'short path';
-    Widget buildApp(double scale) => MaterialApp(
-      home: Builder(
-        builder: (context) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(scale)),
-          child: Scaffold(
-            body: SizedBox(
-              width: 200,
-              child: const OverflowTooltipText(text: label),
-            ),
-          ),
-        ),
+    await _pumpOverflowText(
+      tester,
+      const OverflowTooltipText(text: label),
+      width: 200,
+      mediaQueryData: const MediaQueryData(
+        size: Size(800, 600),
+        textScaler: TextScaler.linear(1),
       ),
     );
-    await tester.pumpWidget(buildApp(1));
     expect(find.byType(Tooltip), findsNothing);
-    await tester.pumpWidget(buildApp(2));
+    await _pumpOverflowText(
+      tester,
+      const OverflowTooltipText(text: label),
+      width: 200,
+      mediaQueryData: const MediaQueryData(
+        size: Size(800, 600),
+        textScaler: TextScaler.linear(2),
+      ),
+    );
     expect(find.byType(Tooltip), findsOneWidget);
     expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, label);
   });
@@ -171,18 +149,13 @@ void main() {
     tester,
   ) async {
     const label = 'MMMMMMMMM';
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: DefaultTextStyle(
-            style: TextStyle(fontSize: 24),
-            child: SizedBox(
-              width: 180,
-              child: OverflowTooltipText(text: label),
-            ),
-          ),
-        ),
+    await _pumpOverflowText(
+      tester,
+      const DefaultTextStyle(
+        style: TextStyle(fontSize: 24),
+        child: OverflowTooltipText(text: label),
       ),
+      width: 180,
     );
     expect(find.byType(Tooltip), findsOneWidget);
     expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, label);
@@ -192,25 +165,20 @@ void main() {
     'OverflowTooltipText builds Tooltip message from textSpan plain text',
     (tester) async {
       const label = 'Rename to: Artist - New Title.mp3';
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 100,
-              child: OverflowTooltipText(
-                textSpan: TextSpan(
-                  children: [
-                    TextSpan(text: 'Rename to: '),
-                    TextSpan(
-                      text: 'Artist - New Title.mp3',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
+      await _pumpOverflowText(
+        tester,
+        const OverflowTooltipText(
+          textSpan: TextSpan(
+            children: [
+              TextSpan(text: 'Rename to: '),
+              TextSpan(
+                text: 'Artist - New Title.mp3',
+                style: TextStyle(fontWeight: FontWeight.bold),
               ),
-            ),
+            ],
           ),
         ),
+        width: 100,
       );
       expect(find.byType(Tooltip), findsOneWidget);
       expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, label);
@@ -230,14 +198,11 @@ void main() {
   testWidgets(
     'OverflowTooltipText rejects WidgetSpan children instead of mis-measuring',
     (tester) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: OverflowTooltipText(
-              textSpan: TextSpan(
-                children: [WidgetSpan(child: SizedBox(width: 10, height: 10))],
-              ),
-            ),
+      await _pumpOverflowText(
+        tester,
+        const OverflowTooltipText(
+          textSpan: TextSpan(
+            children: [WidgetSpan(child: SizedBox(width: 10, height: 10))],
           ),
         ),
       );
@@ -248,21 +213,12 @@ void main() {
   testWidgets('OverflowTooltipText applies boldText accessibility override', (
     tester,
   ) async {
-    Widget buildApp(bool boldText) => MaterialApp(
-      home: Builder(
-        builder: (context) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(boldText: boldText),
-          child: const Scaffold(
-            body: SizedBox(
-              width: 600,
-              child: OverflowTooltipText(text: 'short label'),
-            ),
-          ),
-        ),
-      ),
+    await _pumpOverflowText(
+      tester,
+      const OverflowTooltipText(text: 'short label'),
+      width: 600,
+      mediaQueryData: const MediaQueryData(size: Size(800, 600)),
     );
-
-    await tester.pumpWidget(buildApp(false));
     expect(
       _textSpansOf(
         tester,
@@ -270,7 +226,15 @@ void main() {
       isFalse,
     );
 
-    await tester.pumpWidget(buildApp(true));
+    await _pumpOverflowText(
+      tester,
+      const OverflowTooltipText(text: 'short label'),
+      width: 600,
+      mediaQueryData: const MediaQueryData(
+        size: Size(800, 600),
+        boldText: true,
+      ),
+    );
     expect(
       _textSpansOf(
         tester,
@@ -282,35 +246,32 @@ void main() {
   testWidgets(
     'OverflowTooltipText measures with MediaQuery spacing overrides',
     (tester) async {
-      Widget buildApp(
-        String label, {
+      MediaQueryData overrides({
         double? letterSpacing,
         double? wordSpacing,
         double? lineHeightScaleFactor,
-      }) => MaterialApp(
-        home: Builder(
-          builder: (context) => MediaQuery(
-            data: MediaQuery.of(context).applyTextStyleOverrides(
-              lineHeightScaleFactorOverride: lineHeightScaleFactor,
-              letterSpacingOverride: letterSpacing,
-              wordSpacingOverride: wordSpacing,
-              paragraphSpacingOverride: null,
-            ),
-            child: Scaffold(
-              body: SizedBox(
-                width: 120,
-                child: OverflowTooltipText(text: label),
-              ),
-            ),
-          ),
-        ),
+      }) => const MediaQueryData(size: Size(800, 600)).applyTextStyleOverrides(
+        lineHeightScaleFactorOverride: lineHeightScaleFactor,
+        letterSpacingOverride: letterSpacing,
+        wordSpacingOverride: wordSpacing,
+        paragraphSpacingOverride: null,
       );
 
       const tightLabel = 'aaaaaaaa';
-      await tester.pumpWidget(buildApp(tightLabel));
+      await _pumpOverflowText(
+        tester,
+        const OverflowTooltipText(text: tightLabel),
+        width: 120,
+        mediaQueryData: overrides(),
+      );
       expect(find.byType(Tooltip), findsNothing);
 
-      await tester.pumpWidget(buildApp(tightLabel, letterSpacing: 4));
+      await _pumpOverflowText(
+        tester,
+        const OverflowTooltipText(text: tightLabel),
+        width: 120,
+        mediaQueryData: overrides(letterSpacing: 4),
+      );
       expect(find.byType(Tooltip), findsOneWidget);
       expect(
         _textSpansOf(tester).any((span) => span.style?.letterSpacing == 4),
@@ -318,18 +279,31 @@ void main() {
       );
 
       const spacedLabel = 'aa aa aa';
-      await tester.pumpWidget(buildApp(spacedLabel));
+      await _pumpOverflowText(
+        tester,
+        const OverflowTooltipText(text: spacedLabel),
+        width: 120,
+        mediaQueryData: overrides(),
+      );
       expect(find.byType(Tooltip), findsNothing);
 
-      await tester.pumpWidget(buildApp(spacedLabel, wordSpacing: 10));
+      await _pumpOverflowText(
+        tester,
+        const OverflowTooltipText(text: spacedLabel),
+        width: 120,
+        mediaQueryData: overrides(wordSpacing: 10),
+      );
       expect(find.byType(Tooltip), findsOneWidget);
       expect(
         _textSpansOf(tester).any((span) => span.style?.wordSpacing == 10),
         isTrue,
       );
 
-      await tester.pumpWidget(
-        buildApp(spacedLabel, lineHeightScaleFactor: 1.8),
+      await _pumpOverflowText(
+        tester,
+        const OverflowTooltipText(text: spacedLabel),
+        width: 120,
+        mediaQueryData: overrides(lineHeightScaleFactor: 1.8),
       );
       expect(
         _textSpansOf(tester).any((span) => span.style?.height == 1.8),
@@ -341,19 +315,14 @@ void main() {
   testWidgets('OverflowTooltipText inherits DefaultTextStyle textAlign', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: DefaultTextStyle(
-            style: TextStyle(fontSize: 14),
-            textAlign: TextAlign.center,
-            child: SizedBox(
-              width: 600,
-              child: OverflowTooltipText(text: 'short label'),
-            ),
-          ),
-        ),
+    await _pumpOverflowText(
+      tester,
+      const DefaultTextStyle(
+        style: TextStyle(fontSize: 14),
+        textAlign: TextAlign.center,
+        child: OverflowTooltipText(text: 'short label'),
       ),
+      width: 600,
     );
     expect(
       tester.widget<RichText>(find.byType(RichText)).textAlign,
@@ -364,12 +333,10 @@ void main() {
   testWidgets('OverflowTooltipText handles empty text without Tooltip', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: SizedBox(width: 120, child: OverflowTooltipText(text: '')),
-        ),
-      ),
+    await _pumpOverflowText(
+      tester,
+      const OverflowTooltipText(text: ''),
+      width: 120,
     );
     expect(tester.takeException(), isNull);
     expect(find.byType(Tooltip), findsNothing);
@@ -379,12 +346,9 @@ void main() {
   testWidgets('OverflowTooltipText handles unbounded width without Tooltip', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: Row(children: [OverflowTooltipText(text: 'short label')]),
-        ),
-      ),
+    await _pumpOverflowText(
+      tester,
+      const Row(children: [OverflowTooltipText(text: 'short label')]),
     );
     expect(tester.takeException(), isNull);
     expect(find.byType(Tooltip), findsNothing);
@@ -395,18 +359,18 @@ void main() {
     'OverflowTooltipText respects maxLines when detecting truncation',
     (tester) async {
       const label = 'abcdefgh ijklmnop';
-      Widget buildApp(int maxLines) => MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 120,
-            child: OverflowTooltipText(text: label, maxLines: maxLines),
-          ),
-        ),
+      await _pumpOverflowText(
+        tester,
+        const OverflowTooltipText(text: label),
+        width: 120,
       );
-      await tester.pumpWidget(buildApp(1));
       expect(find.byType(Tooltip), findsOneWidget);
       expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, label);
-      await tester.pumpWidget(buildApp(2));
+      await _pumpOverflowText(
+        tester,
+        const OverflowTooltipText(text: label, maxLines: 2),
+        width: 120,
+      );
       expect(find.byType(Tooltip), findsNothing);
     },
   );
@@ -415,20 +379,23 @@ void main() {
     tester,
   ) async {
     const label = 'MMMMMMMMM';
-    Widget buildApp(double fontSize) => MaterialApp(
-      home: Scaffold(
-        body: SizedBox(
-          width: 180,
-          child: OverflowTooltipText(
-            style: TextStyle(fontSize: fontSize),
-            textSpan: const TextSpan(text: label),
-          ),
-        ),
+    await _pumpOverflowText(
+      tester,
+      const OverflowTooltipText(
+        style: TextStyle(fontSize: 14),
+        textSpan: TextSpan(text: label),
       ),
+      width: 180,
     );
-    await tester.pumpWidget(buildApp(14));
     expect(find.byType(Tooltip), findsNothing);
-    await tester.pumpWidget(buildApp(24));
+    await _pumpOverflowText(
+      tester,
+      const OverflowTooltipText(
+        style: TextStyle(fontSize: 24),
+        textSpan: TextSpan(text: label),
+      ),
+      width: 180,
+    );
     expect(find.byType(Tooltip), findsOneWidget);
     expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, label);
   });
@@ -437,12 +404,10 @@ void main() {
     'SettingItemHeader help tooltip stays below under app theme preferring above',
     (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
+        wrapTestApp(
+          const SettingItemHeader(title: 'Setting', helpText: 'Help text'),
           theme: ThemeData(
             tooltipTheme: const TooltipThemeData(preferBelow: false),
-          ),
-          home: const Scaffold(
-            body: SettingItemHeader(title: 'Setting', helpText: 'Help text'),
           ),
         ),
       );
@@ -557,12 +522,7 @@ void main() {
           ChangeNotifierProvider.value(value: theme),
           ChangeNotifierProvider.value(value: update),
         ],
-        child: const MaterialApp(
-          locale: Locale('zh'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: LeftSidebar()),
-        ),
+        child: wrapTestApp(const LeftSidebar(), locale: const Locale('zh')),
       ),
     );
     await tester.pumpAndSettle();
@@ -649,12 +609,7 @@ void main() {
             ChangeNotifierProvider.value(value: theme),
             ChangeNotifierProvider.value(value: update),
           ],
-          child: const MaterialApp(
-            locale: Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Scaffold(body: LeftSidebar()),
-          ),
+          child: wrapTestApp(const LeftSidebar(), locale: const Locale('zh')),
         ),
       );
       await tester.pumpAndSettle();
@@ -815,11 +770,10 @@ void main() {
             ChangeNotifierProvider.value(value: theme),
             ChangeNotifierProvider.value(value: update),
           ],
-          child: const MaterialApp(
-            locale: Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: HomePage(),
+          child: wrapTestApp(
+            const HomePage(),
+            locale: const Locale('zh'),
+            scaffold: false,
           ),
         ),
       );
@@ -917,7 +871,7 @@ void main() {
       late StateSetter rebuild;
 
       await tester.pumpWidget(
-        _wrapApp(
+        wrapTestApp(
           StatefulBuilder(
             builder: (context, setState) {
               rebuild = setState;
@@ -981,7 +935,7 @@ void main() {
               ChangeNotifierProvider.value(value: theme),
               ChangeNotifierProvider.value(value: update),
             ],
-            child: _wrapApp(
+            child: wrapTestApp(
               const Row(
                 children: [
                   LeftSidebar(),
@@ -1034,7 +988,7 @@ void main() {
     const labels = ['Sort by name'];
 
     await tester.pumpWidget(
-      _wrapApp(
+      wrapTestApp(
         const SmartMenuAnchor(
           icon: Icon(Icons.more_horiz),
           tooltip: 'Tools',
@@ -1052,7 +1006,7 @@ void main() {
         .width;
 
     await tester.pumpWidget(
-      _wrapApp(
+      wrapTestApp(
         const SmartMenuAnchor(
           icon: Icon(Icons.more_horiz),
           tooltip: 'Tools',
@@ -1076,7 +1030,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
-      _wrapApp(
+      wrapTestApp(
         ListPageScaffold(
           listState: ListState.empty,
           controlPanel: const SizedBox(height: 200),
@@ -1098,7 +1052,7 @@ void main() {
   testWidgets('ListStateSliver switches between empty, noMatch, and ready', (
     WidgetTester tester,
   ) async {
-    Widget buildFor(ListState state) => _wrapApp(
+    Widget buildFor(ListState state) => wrapTestApp(
       CustomScrollView(
         slivers: [
           ListStateSliver(
