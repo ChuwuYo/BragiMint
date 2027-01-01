@@ -176,6 +176,82 @@ class LyricParser {
     return LyricFormat.plain;
   }
 
+  /// 探测原始歌词最对应的本地导出格式。
+  static LyricOutputFormat detectOutputFormat(String raw) {
+    return switch (detectFormat(raw)) {
+      LyricFormat.ttml => LyricOutputFormat.ttml,
+      LyricFormat.verbatimLrc => LyricOutputFormat.verbatimLrc,
+      LyricFormat.enhancedLrc => LyricOutputFormat.enhancedLrc,
+      LyricFormat.lineLrc => LyricOutputFormat.lineLrc,
+      LyricFormat.yrc ||
+      LyricFormat.qrc ||
+      LyricFormat.krc ||
+      LyricFormat.lrcx => LyricOutputFormat.verbatimLrc,
+      LyricFormat.plain || LyricFormat.unknown => LyricOutputFormat.lineLrc,
+    };
+  }
+
+  /// 探测原始歌词当前的翻译排版方式（同时间戳多行 / 同行 `/` 分隔 / 仅原文）。
+  static LyricTranslationLayout detectTranslationLayout(String raw) {
+    final normalized = normalizeText(raw);
+    if (normalized.trim().isEmpty) return LyricTranslationLayout.none;
+    final detected = detectFormat(normalized);
+    switch (detected) {
+      case LyricFormat.lineLrc:
+      case LyricFormat.verbatimLrc:
+      case LyricFormat.enhancedLrc:
+        final parsedLines = <LyricLine>[];
+        for (final rawLine in normalized.split('\n')) {
+          final line = rawLine.trim();
+          if (line.isEmpty || _metadataTag.hasMatch(line)) continue;
+          parsedLines.addAll(_parseLrcLine(line, splitInlineTranslation: true));
+        }
+        _stableSort(parsedLines);
+        var inlineCount = 0;
+        var sameTimestampCount = 0;
+        for (final line in parsedLines) {
+          if (cleanTranslationText(line.translationText) != null) {
+            inlineCount++;
+          }
+        }
+        for (var i = 0; i + 1 < parsedLines.length; i++) {
+          final first = parsedLines[i];
+          final second = parsedLines[i + 1];
+          if (first.startMs > 0 &&
+              first.startMs == second.startMs &&
+              !second.hasVerbatimTiming &&
+              first.originalText.trim().isNotEmpty &&
+              cleanTranslationText(second.originalText) != null) {
+            sameTimestampCount++;
+          }
+        }
+        if (sameTimestampCount > 0 && sameTimestampCount >= inlineCount) {
+          return LyricTranslationLayout.sameTimestamp;
+        }
+        if (inlineCount > 0) {
+          return LyricTranslationLayout.slashInline;
+        }
+        return LyricTranslationLayout.none;
+      case LyricFormat.ttml:
+      case LyricFormat.yrc:
+      case LyricFormat.qrc:
+      case LyricFormat.krc:
+      case LyricFormat.lrcx:
+        final doc = parse(normalized, formatHint: detected);
+        final hasAuxTracks = doc.lines.any(
+          (line) =>
+              cleanTranslationText(line.translationText) != null ||
+              cleanTranslationText(line.romanizationText) != null,
+        );
+        return hasAuxTracks
+            ? LyricTranslationLayout.sameTimestamp
+            : LyricTranslationLayout.none;
+      case LyricFormat.plain:
+      case LyricFormat.unknown:
+        return LyricTranslationLayout.none;
+    }
+  }
+
   /// 判定歌词文本的同步级别（无歌词 / 纯文本 / 行级 / 逐字）。
   static LyricSyncType classifySyncType(String? raw) {
     if (raw == null || raw.trim().isEmpty) return LyricSyncType.none;
