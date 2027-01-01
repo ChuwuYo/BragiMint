@@ -1221,10 +1221,15 @@ void main() {
         LyricTranslationLayout.slashInline,
       );
 
-      // 2. Offset TextField focus delegates Ctrl+Z without undoing main lyrics stack.
-      await tester.enterText(offsetField, '250');
+      // 2. Offset TextField focus delegates Ctrl+Z to offset field without undoing main stack.
+      await tester.tap(offsetField);
       await tester.pumpAndSettle();
+      await tester.enterText(offsetField, '250');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.enterText(offsetField, '500');
+      await tester.pump(const Duration(seconds: 1));
       await _sendCtrlKey(tester, LogicalKeyboardKey.keyZ);
+      expect(tester.widget<TextField>(offsetField).controller!.text, '250');
       expect(editorController().text, '[00:01.00]Hello / 你好');
 
       // 3. IME composing commit with identical final text still records in undo stack.
@@ -1285,6 +1290,64 @@ void main() {
         provider.items.single.existingLyricsText,
         '[00:01.00]Hello Saved\n[00:01.00]你好',
       );
+    },
+  );
+
+  testWidgets(
+    'LyricsEditorDialog re-detects format on paste, skips no-op layout undo entries, and guards offset input clear/reset',
+    (tester) async {
+      final provider = await _createSingleTrackProvider(
+        '/music/redetect.flac',
+        title: 'Redetect',
+        embeddedText: '[00:01.00]Hello world',
+        sidecarPath: '/music/redetect.lrc',
+        sidecarText: 'Plain sidecar text',
+      );
+      addTearDown(provider.dispose);
+
+      await _pumpEditorDialog(tester, provider);
+
+      final offsetField = find.byType(TextField).first;
+      final editorField = find.byType(TextField).last;
+      String editorText() =>
+          tester.widget<TextField>(editorField).controller!.text;
+      String offsetText() =>
+          tester.widget<TextField>(offsetField).controller!.text;
+
+      // 1. No-op layout switch on monolingual LRC updates label without pushing undo.
+      await _selectMenuOption<LyricTranslationLayout>(tester, '同行 / 分隔');
+      expect(
+        _selector<LyricTranslationLayout>(tester).value,
+        LyricTranslationLayout.slashInline,
+      );
+      expect(_outlinedButton(tester, '上一步').onPressed, isNull);
+
+      // 2. Pasting verbatim LRC re-detects format so +100 ms preserves word timestamps.
+      await tester.enterText(
+        editorField,
+        '[00:01.00]Hel[00:01.20]lo[00:01.50] world',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        _selector<LyricOutputFormat>(tester).value,
+        LyricOutputFormat.verbatimLrc,
+      );
+      await tester.tap(find.text('+100 ms'));
+      await tester.pumpAndSettle();
+      expect(editorText(), '[00:01.10]Hel[00:01.30]lo[00:01.60] world');
+
+      // 3. Offset input resets on source switch and stays intact if offset is rejected on plain text.
+      await tester.enterText(offsetField, '200');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('外挂文件'));
+      await tester.pumpAndSettle();
+      expect(offsetText(), isEmpty);
+
+      await tester.enterText(offsetField, '200');
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(offsetText(), '200');
     },
   );
 }
