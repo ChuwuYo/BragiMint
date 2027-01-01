@@ -526,7 +526,9 @@
     }
   },
   "lyricsEditorOffsetNoSynced": "No synced timestamps found to shift",
-  "lyricsEditorFormatAction": "Format / Convert",
+  "lyricsEditorFormatLabel": "Lyrics format",
+  "lyricsEditorUndo": "Undo",
+  "lyricsEditorRedo": "Redo",
   "lyricsBatchCancelled": "Cancelled: {saved} saved, {skipped} skipped, {notFound} not found, {failed} failed",
   "@lyricsBatchCancelled": {
     "placeholders": {

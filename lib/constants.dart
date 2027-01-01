@@ -18,6 +18,10 @@ class AppConstants {
   static const Duration lyricsEditorClassifyDebounceDuration = Duration(
     milliseconds: 150,
   );
+  static const int lyricsEditorMaxHistoryEntries = 100;
+  static const Duration lyricsEditorManualEditCoalesceWindow = Duration(
+    milliseconds: 500,
+  );
   static const int amllMaxIndexBytes = 32 * 1024 * 1024;
 
   /// Lyric processing defaults.

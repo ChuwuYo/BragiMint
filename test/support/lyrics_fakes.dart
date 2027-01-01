@@ -111,6 +111,8 @@ class FakeLyricsIoService extends LyricsIoService {
     String? sidecarDirectory,
   })?
   onWrite;
+  Future<({String text, bool hasDecodingWarning})> Function(String filePath)?
+  onReadLyricFile;
 
   @override
   Future<LyricTaskItem> loadTrackItem(
@@ -187,5 +189,15 @@ class FakeLyricsIoService extends LyricsIoService {
       sidecarDirectory: sidecarDirectory,
     ));
     return result;
+  }
+
+  @override
+  Future<({String text, bool hasDecodingWarning})> readLyricFile(
+    String filePath,
+  ) {
+    if (onReadLyricFile != null) {
+      return onReadLyricFile!(filePath);
+    }
+    return super.readLyricFile(filePath);
   }
 }

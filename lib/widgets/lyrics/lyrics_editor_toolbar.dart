@@ -40,13 +40,20 @@ class LyricsEditorToolbar extends StatelessWidget {
     required this.hasDualSources,
     required this.activeSource,
     required this.outputFormat,
+    required this.translationLayout,
     required this.canEdit,
     required this.canSave,
+    required this.canUndo,
+    required this.canRedo,
     required this.offsetController,
+    required this.offsetFocusNode,
+    required this.offsetUndoController,
     required this.onSwitchSource,
     required this.onImportFile,
     required this.onOutputFormatChanged,
-    required this.onFormatLyrics,
+    required this.onTranslationLayoutChanged,
+    required this.onUndo,
+    required this.onRedo,
     required this.onApplyOffsetDelta,
     required this.onApplyCustomOffset,
   });
@@ -58,19 +65,28 @@ class LyricsEditorToolbar extends StatelessWidget {
   final bool hasDualSources;
   final LocalLyricSource activeSource;
   final LyricOutputFormat outputFormat;
+  final LyricTranslationLayout translationLayout;
   final bool canEdit;
   final bool canSave;
+  final bool canUndo;
+  final bool canRedo;
   final TextEditingController offsetController;
+  final FocusNode offsetFocusNode;
+  final UndoHistoryController offsetUndoController;
   final ValueChanged<LocalLyricSource> onSwitchSource;
   final VoidCallback onImportFile;
   final ValueChanged<LyricOutputFormat> onOutputFormatChanged;
-  final VoidCallback onFormatLyrics;
+  final ValueChanged<LyricTranslationLayout> onTranslationLayoutChanged;
+  final VoidCallback onUndo;
+  final VoidCallback onRedo;
   final ValueChanged<int> onApplyOffsetDelta;
   final VoidCallback onApplyCustomOffset;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final canSelectTranslationLayout =
+        canEdit && outputFormat != LyricOutputFormat.ttml;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -112,7 +128,7 @@ class LyricsEditorToolbar extends StatelessWidget {
             AppMenuSelector<LyricOutputFormat>(
               value: outputFormat,
               enabled: canEdit,
-              tooltip: l10n.lyricsOutputFormat,
+              tooltip: l10n.lyricsEditorFormatLabel,
               options: [
                 MenuOption(
                   value: LyricOutputFormat.verbatimLrc,
@@ -133,13 +149,35 @@ class LyricsEditorToolbar extends StatelessWidget {
               ],
               onSelected: onOutputFormatChanged,
             ),
-            FilledButton.tonalIcon(
-              onPressed: canSave ? onFormatLyrics : null,
-              icon: const Icon(
-                Icons.auto_fix_high_outlined,
-                size: AppConstants.iconSizeMedium,
-              ),
-              label: Text(l10n.lyricsEditorFormatAction),
+            AppMenuSelector<LyricTranslationLayout>(
+              value: translationLayout,
+              enabled: canSelectTranslationLayout,
+              tooltip: l10n.lyricsTranslationLayout,
+              options: [
+                MenuOption(
+                  value: LyricTranslationLayout.sameTimestamp,
+                  label: l10n.lyricsTranslationSameTimestamp,
+                ),
+                MenuOption(
+                  value: LyricTranslationLayout.slashInline,
+                  label: l10n.lyricsTranslationSlashInline,
+                ),
+                MenuOption(
+                  value: LyricTranslationLayout.none,
+                  label: l10n.lyricsTranslationNone,
+                ),
+              ],
+              onSelected: onTranslationLayoutChanged,
+            ),
+            OutlinedButton.icon(
+              onPressed: canEdit && canUndo ? onUndo : null,
+              icon: const Icon(Icons.undo, size: AppConstants.iconSizeMedium),
+              label: Text(l10n.lyricsEditorUndo),
+            ),
+            OutlinedButton.icon(
+              onPressed: canEdit && canRedo ? onRedo : null,
+              icon: const Icon(Icons.redo, size: AppConstants.iconSizeMedium),
+              label: Text(l10n.lyricsEditorRedo),
             ),
           ],
         ),
@@ -158,6 +196,8 @@ class LyricsEditorToolbar extends StatelessWidget {
               width: 148,
               child: TextField(
                 controller: offsetController,
+                focusNode: offsetFocusNode,
+                undoController: offsetUndoController,
                 enabled: canEdit,
                 keyboardType: const TextInputType.numberWithOptions(
                   signed: true,

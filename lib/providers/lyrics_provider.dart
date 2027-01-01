@@ -772,62 +772,176 @@ class LyricsProvider with ChangeNotifier {
     return LyricParser.classifySyncType(rawText);
   }
 
-  /// 探测文本最匹配的输出格式（TTML 保持 TTML，其余沿用当前设置或方括号逐字 LRC）。
-  LyricOutputFormat detectPreferredOutputFormat(String rawText) {
-    if (LyricParser.detectFormat(rawText) == LyricFormat.ttml) {
-      return LyricOutputFormat.ttml;
+  static const List<LyricTrackType> _localEditorAllTracks = [
+    LyricTrackType.original,
+    LyricTrackType.translation,
+    LyricTrackType.romanization,
+  ];
+
+  static bool _hasExistingMetadataHeaders(LyricDocument document) {
+    final meta = document.metadata;
+    return (meta.title?.trim().isNotEmpty ?? false) ||
+        (meta.artist?.trim().isNotEmpty ?? false) ||
+        (meta.album?.trim().isNotEmpty ?? false) ||
+        (meta.by?.trim().isNotEmpty ?? false);
+  }
+
+  LyricFormatOptions _buildLocalEditorFormatOptions({
+    required LyricOutputFormat outputFormat,
+    required LyricTranslationLayout translationLayout,
+    required LyricDocument parsed,
+  }) {
+    // TTML stores translation/romanization structurally and disables the LRC
+    // translation layout selector, so keep all local auxiliary tracks intact.
+    final effectiveLayout = outputFormat == LyricOutputFormat.ttml
+        ? LyricTranslationLayout.sameTimestamp
+        : translationLayout;
+    return LyricFormatOptions(
+      outputFormat: outputFormat,
+      translationLayout: effectiveLayout,
+      trackOrder: _localEditorAllTracks,
+      includeMetadataHeaders: _hasExistingMetadataHeaders(parsed),
+      includeAppSignatureHeaders: false,
+    );
+  }
+
+  static LyricTranslationLayout _resolveLocalEditorLayout(
+    LyricTranslationLayout detectedLayout,
+    LyricTranslationLayout? requestedLayout, {
+    required bool preserveDetectedWhenNone,
+  }) {
+    if (requestedLayout == null) {
+      return detectedLayout;
     }
-    return _outputFormat == LyricOutputFormat.ttml
-        ? LyricOutputFormat.verbatimLrc
-        : _outputFormat;
+    if (preserveDetectedWhenNone &&
+        requestedLayout == LyricTranslationLayout.none &&
+        detectedLayout != LyricTranslationLayout.none) {
+      return detectedLayout;
+    }
+    return requestedLayout;
+  }
+
+  /// 探测文本当前对应的歌词格式（空文本回退至全局默认导出格式）。
+  LyricOutputFormat detectPreferredOutputFormat(String rawText) {
+    if (rawText.trim().isEmpty) return _outputFormat;
+    return LyricParser.detectOutputFormat(rawText);
+  }
+
+  /// 探测文本当前的翻译排版方式（与全局翻译排版设置解耦）。
+  LyricTranslationLayout detectPreferredTranslationLayout(String rawText) {
+    return LyricParser.detectTranslationLayout(rawText);
+  }
+
+  /// 对本地原始歌词文本应用整体时间轴偏移（毫秒），返回重排文本与实际生效的翻译排版。
+  /// 默认保留本地已有译文与罗马音轨道，不读取全局翻译排版与轨道开关。
+  ({String text, LyricTranslationLayout translationLayout})
+  shiftLocalLyricsText(
+    String rawText,
+    int deltaMs, {
+    LyricOutputFormat? outputFormat,
+    LyricTranslationLayout? translationLayout,
+  }) {
+    final fallbackLayout = translationLayout ?? LyricTranslationLayout.none;
+    if (deltaMs == 0 || rawText.trim().isEmpty) {
+      return (text: rawText, translationLayout: fallbackLayout);
+    }
+    final detectedLayout = LyricParser.detectTranslationLayout(rawText);
+    final parsed = LyricParser.parse(
+      rawText,
+      splitInlineTranslation:
+          detectedLayout == LyricTranslationLayout.slashInline,
+    );
+    if (parsed.isEmpty ||
+        parsed.syncType == LyricSyncType.none ||
+        parsed.syncType == LyricSyncType.plain) {
+      return (text: rawText, translationLayout: fallbackLayout);
+    }
+    final shifted = parsed.shiftTimestamps(deltaMs);
+    final resolvedFormat =
+        outputFormat ?? LyricParser.detectOutputFormat(rawText);
+    final resolvedLayout = _resolveLocalEditorLayout(
+      detectedLayout,
+      translationLayout,
+      preserveDetectedWhenNone: true,
+    );
+    final formatted = LyricFormatter.format(
+      shifted,
+      options: _buildLocalEditorFormatOptions(
+        outputFormat: resolvedFormat,
+        translationLayout: resolvedLayout,
+        parsed: parsed,
+      ),
+    );
+    return (text: formatted, translationLayout: resolvedLayout);
   }
 
   /// 对本地原始歌词文本应用整体时间轴偏移（毫秒），返回重排后的字符串。
-  /// 纯文本或无法解析的空文本保持原样返回。
   String shiftRawLyricsText(
     String rawText,
     int deltaMs, {
     LyricTaskItem? item,
     LyricOutputFormat? outputFormat,
+    LyricTranslationLayout? translationLayout,
   }) {
-    if (deltaMs == 0 || rawText.trim().isEmpty) return rawText;
-    final parsed = LyricParser.parse(rawText);
-    if (parsed.isEmpty ||
-        parsed.syncType == LyricSyncType.none ||
-        parsed.syncType == LyricSyncType.plain) {
-      return rawText;
-    }
-    final shifted = parsed.shiftTimestamps(deltaMs);
-    final resolvedFormat =
-        outputFormat ??
-        (parsed.metadata.rawFormat == LyricFormat.ttml
-            ? LyricOutputFormat.ttml
-            : (_outputFormat == LyricOutputFormat.ttml
-                  ? LyricOutputFormat.verbatimLrc
-                  : _outputFormat));
-    final enriched = _enrichDocumentMetadata(shifted, item: item);
-    return LyricFormatter.format(
-      enriched,
-      options: formatOptions.copyWith(outputFormat: resolvedFormat),
-    );
+    return shiftLocalLyricsText(
+      rawText,
+      deltaMs,
+      outputFormat: outputFormat,
+      translationLayout: translationLayout,
+    ).text;
   }
 
-  /// 将本地原始歌词文本按目标导出格式与当前排版设置重新格式化。
+  /// 将本地原始歌词文本按指定格式与翻译排版即时转换，返回转换文本与实际生效的翻译排版。
+  ({String text, LyricTranslationLayout translationLayout})
+  formatLocalLyricsText(
+    String rawText, {
+    LyricOutputFormat? outputFormat,
+    LyricTranslationLayout? translationLayout,
+    bool preserveDetectedWhenNone = false,
+  }) {
+    final fallbackLayout = translationLayout ?? LyricTranslationLayout.none;
+    if (rawText.trim().isEmpty) {
+      return (text: rawText, translationLayout: fallbackLayout);
+    }
+    final detectedLayout = LyricParser.detectTranslationLayout(rawText);
+    final parsed = LyricParser.parse(
+      rawText,
+      splitInlineTranslation:
+          detectedLayout == LyricTranslationLayout.slashInline,
+    );
+    if (parsed.isEmpty) {
+      return (text: rawText, translationLayout: fallbackLayout);
+    }
+    final resolvedFormat =
+        outputFormat ?? LyricParser.detectOutputFormat(rawText);
+    final resolvedLayout = _resolveLocalEditorLayout(
+      detectedLayout,
+      translationLayout,
+      preserveDetectedWhenNone: preserveDetectedWhenNone,
+    );
+    final formatted = LyricFormatter.format(
+      parsed,
+      options: _buildLocalEditorFormatOptions(
+        outputFormat: resolvedFormat,
+        translationLayout: resolvedLayout,
+        parsed: parsed,
+      ),
+    );
+    return (text: formatted, translationLayout: resolvedLayout);
+  }
+
+  /// 将本地原始歌词文本按指定格式与翻译排版即时转换。
   String formatRawLyricsText(
     String rawText, {
     LyricTaskItem? item,
     LyricOutputFormat? outputFormat,
+    LyricTranslationLayout? translationLayout,
   }) {
-    if (rawText.trim().isEmpty) return rawText;
-    final parsed = LyricParser.parse(rawText);
-    if (parsed.isEmpty) return rawText;
-    final enriched = _enrichDocumentMetadata(parsed, item: item);
-    return LyricFormatter.format(
-      enriched,
-      options: formatOptions.copyWith(
-        outputFormat: outputFormat ?? _outputFormat,
-      ),
-    );
+    return formatLocalLyricsText(
+      rawText,
+      outputFormat: outputFormat,
+      translationLayout: translationLayout,
+    ).text;
   }
 
   bool _matchesFilter(LyricTaskItem item) {

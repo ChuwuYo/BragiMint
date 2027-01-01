@@ -857,5 +857,135 @@ void main() {
         expect(doc.lines[1].romanizationText, 'echo');
       },
     );
+
+    test(
+      'detectOutputFormat and detectTranslationLayout identify local editor style accurately',
+      () {
+        expect(
+          LyricParser.detectOutputFormat('[00:01.00]Hello'),
+          LyricOutputFormat.lineLrc,
+        );
+        expect(
+          LyricParser.detectOutputFormat('[00:01.00]Hel[00:01.50]lo[00:02.00]'),
+          LyricOutputFormat.verbatimLrc,
+        );
+        expect(
+          LyricParser.detectOutputFormat('[00:01.00]<00:01.00>Hel<00:01.50>lo'),
+          LyricOutputFormat.enhancedLrc,
+        );
+        expect(
+          LyricParser.detectOutputFormat(
+            '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>'
+            '<p begin="00:01.000" end="00:02.000">Hello</p></div></body></tt>',
+          ),
+          LyricOutputFormat.ttml,
+        );
+
+        expect(
+          LyricParser.detectTranslationLayout('[00:01.00]Hello\n[00:01.00]你好'),
+          LyricTranslationLayout.sameTimestamp,
+        );
+        expect(
+          LyricParser.detectTranslationLayout('[00:01.00]Hello / 你好'),
+          LyricTranslationLayout.slashInline,
+        );
+        expect(
+          LyricParser.detectTranslationLayout('[00:01.00]Hello / // / ha-lo'),
+          LyricTranslationLayout.slashInline,
+        );
+        expect(
+          LyricParser.detectTranslationLayout(
+            '[00:01.00]Part A / 甲\n[00:01.00]Part B / 乙',
+          ),
+          LyricTranslationLayout.slashInline,
+        );
+        expect(
+          LyricParser.detectTranslationLayout(
+            '[00:01.00]Hel[00:01.50]lo[00:02.00] / 你好',
+          ),
+          LyricTranslationLayout.slashInline,
+        );
+        expect(
+          LyricParser.detectTranslationLayout(
+            '[00:00.00]作词 / 作曲\n[00:01.00]Hello',
+          ),
+          LyricTranslationLayout.none,
+        );
+        expect(
+          LyricParser.detectTranslationLayout(
+            '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>'
+            '<p begin="00:01.000" end="00:02.000">Hello'
+            '<span ttm:role="x-translation">你好</span></p></div></body></tt>',
+          ),
+          LyricTranslationLayout.sameTimestamp,
+        );
+        expect(
+          LyricParser.detectTranslationLayout(
+            '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>'
+            '<p begin="00:01.000" end="00:02.000">Hello</p></div></body></tt>',
+          ),
+          LyricTranslationLayout.none,
+        );
+      },
+    );
+
+    test(
+      'slashInline parsing preserves separate translation and romanization tracks for standard and verbatim LRC',
+      () {
+        final standardDoc = LyricParser.parse('[00:01.00]明日 / 明天 / ashita');
+        expect(standardDoc.lines, hasLength(1));
+        expect(standardDoc.lines.single.originalText, '明日');
+        expect(standardDoc.lines.single.translationText, '明天');
+        expect(standardDoc.lines.single.romanizationText, 'ashita');
+
+        final verbatimDoc = LyricParser.parse(
+          '[00:01.00]明[00:01.50]日[00:02.00] / 明天 / ashita',
+        );
+        expect(verbatimDoc.lines, hasLength(1));
+        expect(verbatimDoc.lines.single.originalText, '明日');
+        expect(verbatimDoc.lines.single.translationText, '明天');
+        expect(verbatimDoc.lines.single.romanizationText, 'ashita');
+      },
+    );
+
+    test(
+      'sameTimestamp layout detection ignores slashes in aux lines and preserves 4th+ lines',
+      () {
+        const raw =
+            '[00:01.00]Hello\n[00:01.00]Say / hi\n[00:01.00]A / B\n[00:01.00]Fourth';
+        expect(
+          LyricParser.detectTranslationLayout(raw),
+          LyricTranslationLayout.sameTimestamp,
+        );
+        final doc = LyricParser.parse(raw, splitInlineTranslation: false);
+        expect(doc.lines, hasLength(2));
+        expect(doc.lines[0].originalText, 'Hello');
+        expect(doc.lines[0].translationText, 'Say / hi');
+        expect(doc.lines[0].romanizationText, 'A / B');
+        expect(doc.lines[1].originalText, 'Fourth');
+      },
+    );
+
+    test(
+      'shared-timestamp slashInline lines stay separate while mixed aux still merges',
+      () {
+        const duet = '[00:01.00]Hello / 你好\n[00:01.00]World / 世界';
+        final duetDoc = LyricParser.parse(duet);
+        expect(duetDoc.lines, hasLength(2));
+        expect(duetDoc.lines[0].originalText, 'Hello');
+        expect(duetDoc.lines[0].translationText, '你好');
+        expect(duetDoc.lines[0].romanizationText, isNull);
+        expect(duetDoc.lines[1].originalText, 'World');
+        expect(duetDoc.lines[1].translationText, '世界');
+        expect(duetDoc.lines[1].romanizationText, isNull);
+
+        const mixed = '[00:01.00]Hello / 你好\n[00:01.00]ha-lo';
+        final mixedDoc = LyricParser.parse(mixed);
+        expect(mixedDoc.lines, hasLength(1));
+        expect(mixedDoc.lines.single.originalText, 'Hello');
+        expect(mixedDoc.lines.single.translationText, '你好');
+        expect(mixedDoc.lines.single.romanizationText, 'ha-lo');
+      },
+    );
   });
 }

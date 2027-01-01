@@ -1186,7 +1186,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'No synced timestamps found to shift';
 
   @override
-  String get lyricsEditorFormatAction => 'Format / Convert';
+  String get lyricsEditorFormatLabel => 'Lyrics format';
+
+  @override
+  String get lyricsEditorUndo => 'Undo';
+
+  @override
+  String get lyricsEditorRedo => 'Redo';
 
   @override
   String lyricsBatchCancelled(
