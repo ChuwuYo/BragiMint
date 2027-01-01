@@ -526,7 +526,9 @@
     }
   },
   "lyricsEditorOffsetNoSynced": "当前文本不含同步时间戳，无法应用偏移",
-  "lyricsEditorFormatAction": "格式化 / 转换",
+  "lyricsEditorFormatLabel": "歌词格式",
+  "lyricsEditorUndo": "上一步",
+  "lyricsEditorRedo": "下一步",
   "lyricsBatchCancelled": "已取消：保存 {saved}，跳过 {skipped}，未找到 {notFound}，失败 {failed}",
   "@lyricsBatchCancelled": {
     "placeholders": {
