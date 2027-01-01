@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../constants.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/error_message_mapper.dart';
+import 'overflow_tooltip_text.dart';
 
 /// Reusable banner shown when `ffmpeg` or `ffprobe` is missing or invalid.
 class FfmpegBinaryBanner extends StatelessWidget {
@@ -77,14 +78,10 @@ class FfmpegBinaryBanner extends StatelessWidget {
                         ),
                       ),
                     if (binaryErrorPath != null)
-                      Tooltip(
-                        message: binaryErrorPath!,
-                        child: Text(
-                          binaryErrorPath!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: colorScheme.error),
+                      OverflowTooltipText(
+                        text: binaryErrorPath!,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colorScheme.error,
                         ),
                       ),
                   ],

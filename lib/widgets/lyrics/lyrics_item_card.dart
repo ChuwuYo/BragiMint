@@ -7,6 +7,7 @@ import '../../models/lyric_task_item.dart';
 import '../../providers/lyrics_provider.dart';
 import '../../services/error_message_mapper.dart';
 import '../../services/lyrics/lyric_source_registry.dart';
+import '../common/overflow_tooltip_text.dart';
 import 'lyrics_editor_dialog.dart';
 import 'lyrics_search_dialog.dart';
 
@@ -148,15 +149,10 @@ class LyricsItemCard extends StatelessWidget {
                   ),
                   if (resolvedError != null && resolvedError.isNotEmpty) ...[
                     const SizedBox(height: AppConstants.spacingTiny),
-                    Tooltip(
-                      message: resolvedError,
-                      child: Text(
-                        resolvedError,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.error,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    OverflowTooltipText(
+                      text: resolvedError,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.error,
                       ),
                     ),
                   ],

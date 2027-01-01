@@ -8,6 +8,7 @@ import '../common/app_dropdown_menu.dart';
 import '../common/bragimint_snack_bar.dart';
 import '../common/control_panel_card.dart';
 import '../common/file_import_buttons.dart';
+import '../common/overflow_tooltip_text.dart';
 import '../common/smart_menu_anchor.dart';
 import '../common/sort_filter_buttons.dart';
 
@@ -248,18 +249,12 @@ class LyricsControlPanel extends StatelessWidget {
                 ),
                 const SizedBox(width: AppConstants.spacingExtraSmall),
                 Expanded(
-                  child: Tooltip(
-                    message:
-                        provider.sidecarDirectory ??
-                        l10n.lyricsSidecarSameFolder,
-                    child: Text(
-                      '${l10n.lyricsSidecarDirectory}: '
-                      '${provider.sidecarDirectory ?? l10n.lyricsSidecarSameFolder}',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  child: OverflowTooltipText(
+                    text:
+                        '${l10n.lyricsSidecarDirectory}: '
+                        '${provider.sidecarDirectory ?? l10n.lyricsSidecarSameFolder}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ),

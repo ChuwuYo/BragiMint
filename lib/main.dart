@@ -366,6 +366,8 @@ class MyApp extends StatelessWidget {
       ),
       fontFamily: fontFamily,
       fontFamilyFallback: fontFamilyFallback,
+      // M3 places plain tooltips above; avoids hover popups blocking downward mouse movement.
+      tooltipTheme: const TooltipThemeData(preferBelow: false),
     );
     return MaterialApp(
       debugShowCheckedModeBanner: false,

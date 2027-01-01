@@ -302,7 +302,7 @@ void main() {
   });
 
   testWidgets(
-    'OverflowTextField keeps Tooltip mounted and populates message past 25 chars without losing focus',
+    'OverflowTextField keeps long text editable without a duplicate hover Tooltip',
     (WidgetTester tester) async {
       final controller = TextEditingController(text: 'Short');
       addTearDown(controller.dispose);
@@ -328,11 +328,10 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Initially short text should keep Tooltip mounted with empty message
-      expect(find.byType(Tooltip), findsOneWidget);
-      expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, isEmpty);
+      // The editable field already shows its text; no duplicate hover Tooltip.
+      expect(find.byType(Tooltip), findsNothing);
 
-      // Focus the field and cross the 25 -> 26 character threshold without losing focus
+      // Focus the field and enter long text without losing focus
       await tester.tap(find.byType(TextFormField));
       await tester.pump();
       await tester.enterText(
@@ -341,10 +340,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tooltip should now show the full text while preserving keyboard focus
-      expect(find.byType(Tooltip), findsOneWidget);
-      final tooltipWidget = tester.widget<Tooltip>(find.byType(Tooltip));
-      expect(tooltipWidget.message, equals(controller.text));
+      // Still no duplicate hover Tooltip, and keyboard focus is preserved.
+      expect(find.byType(Tooltip), findsNothing);
       expect(
         tester
             .widget<EditableText>(find.byType(EditableText))

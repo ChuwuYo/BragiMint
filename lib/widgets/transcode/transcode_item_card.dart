@@ -6,6 +6,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/transcode_item.dart';
 import '../../providers/transcode_provider.dart';
 import '../../services/error_message_mapper.dart';
+import '../common/overflow_tooltip_text.dart';
 
 class TranscodeItemCard extends StatelessWidget {
   final TranscodeItem item;
@@ -58,14 +59,9 @@ class TranscodeItemCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Tooltip(
-                        message: item.fileName,
-                        child: Text(
-                          item.fileName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
+                      OverflowTooltipText(
+                        text: item.fileName,
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: AppConstants.spacingExtraSmall),
                       Text(
@@ -78,13 +74,8 @@ class TranscodeItemCard extends StatelessWidget {
                       ),
                       if (item.status != TranscodeItemStatus.skipped) ...[
                         const SizedBox(height: AppConstants.spacingExtraSmall),
-                        Tooltip(
-                          message: outputText,
-                          child: Text(
-                            '${l10n.transcodeTaskOutput}: $outputText',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                        OverflowTooltipText(
+                          text: '${l10n.transcodeTaskOutput}: $outputText',
                         ),
                       ],
                     ],

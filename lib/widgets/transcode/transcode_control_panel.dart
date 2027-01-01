@@ -11,6 +11,7 @@ import '../common/control_panel_card.dart';
 import '../common/ffmpeg_binary_banner.dart';
 import '../common/file_import_buttons.dart';
 import '../common/number_setting_field.dart';
+import '../common/overflow_tooltip_text.dart';
 import '../common/bragimint_snack_bar.dart';
 import '../common/sort_filter_buttons.dart';
 
@@ -216,25 +217,18 @@ class TranscodeControlPanel extends StatelessWidget {
           if (outputMode == TranscodeOutputMode.outputDirectory)
             Padding(
               padding: const EdgeInsets.only(top: AppConstants.spacingSmall),
-              child: Tooltip(
-                message:
-                    state.outputDirectory ??
-                    l10n.transcodeOutputDirectoryRequired,
-                child: Text(
-                  state.outputDirectory == null
-                      ? l10n.transcodeOutputDirectoryRequired
-                      : state.isOutputDirectoryMissing
-                      ? '${l10n.transcodeOutputDirectoryMissing}: ${state.outputDirectory!}'
-                      : state.outputDirectory!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color:
-                        state.outputDirectory == null ||
-                            state.isOutputDirectoryMissing
-                        ? Theme.of(context).colorScheme.error
-                        : Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+              child: OverflowTooltipText(
+                text: state.outputDirectory == null
+                    ? l10n.transcodeOutputDirectoryRequired
+                    : state.isOutputDirectoryMissing
+                    ? '${l10n.transcodeOutputDirectoryMissing}: ${state.outputDirectory!}'
+                    : state.outputDirectory!,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color:
+                      state.outputDirectory == null ||
+                          state.isOutputDirectoryMissing
+                      ? Theme.of(context).colorScheme.error
+                      : Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
             ),

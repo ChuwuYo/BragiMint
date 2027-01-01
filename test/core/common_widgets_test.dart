@@ -31,6 +31,8 @@ import 'package:bragimint/widgets/common/bragimint_snack_bar.dart';
 import 'package:bragimint/widgets/common/left_sidebar.dart';
 import 'package:bragimint/widgets/common/list_state.dart';
 import 'package:bragimint/widgets/common/number_setting_field.dart';
+import 'package:bragimint/widgets/common/overflow_tooltip_text.dart';
+import 'package:bragimint/widgets/common/setting_item_header.dart';
 import 'package:bragimint/widgets/common/smart_menu_anchor.dart';
 
 import '../support/lyrics_fakes.dart';
@@ -63,6 +65,207 @@ Widget _wrapApp(
 
 void main() {
   tearDown(BragiMintSnackBar.dismissCurrent);
+
+  testWidgets('OverflowTooltipText omits Tooltip when text fits completely', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 600,
+            child: OverflowTooltipText(text: 'short path'),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(Tooltip), findsNothing);
+    expect(find.text('short path'), findsOneWidget);
+  });
+
+  testWidgets(
+    'OverflowTooltipText attaches Tooltip with full text when truncated',
+    (tester) async {
+      const longText = r'C:\very\long\directory\path\to\ffmpeg\bin\ffmpeg.exe';
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 120,
+              child: OverflowTooltipText(text: longText),
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(Tooltip), findsOneWidget);
+      expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, longText);
+    },
+  );
+
+  testWidgets(
+    'OverflowTooltipText reacts to width changes without stale Tooltip',
+    (tester) async {
+      final width = ValueNotifier<double>(600);
+      addTearDown(width.dispose);
+      const label = r'C:\tools\ffmpeg\bin\ffmpeg.exe';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ValueListenableBuilder<double>(
+              valueListenable: width,
+              builder: (context, value, _) => SizedBox(
+                width: value,
+                child: const OverflowTooltipText(text: label),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(Tooltip), findsNothing);
+      width.value = 100;
+      await tester.pump();
+      expect(find.byType(Tooltip), findsOneWidget);
+      expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, label);
+      width.value = 600;
+      await tester.pump();
+      expect(find.byType(Tooltip), findsNothing);
+    },
+  );
+
+  testWidgets('OverflowTooltipText accounts for MediaQuery textScaler', (
+    tester,
+  ) async {
+    const label = 'short path';
+    Widget buildApp(double scale) => MaterialApp(
+      home: Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: Scaffold(
+            body: SizedBox(
+              width: 200,
+              child: const OverflowTooltipText(text: label),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(buildApp(1));
+    expect(find.byType(Tooltip), findsNothing);
+    await tester.pumpWidget(buildApp(2));
+    expect(find.byType(Tooltip), findsOneWidget);
+    expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, label);
+  });
+
+  testWidgets('OverflowTooltipText measures with ambient DefaultTextStyle', (
+    tester,
+  ) async {
+    const label = 'MMMMMMMMM';
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: DefaultTextStyle(
+            style: TextStyle(fontSize: 24),
+            child: SizedBox(
+              width: 180,
+              child: OverflowTooltipText(text: label),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(Tooltip), findsOneWidget);
+    expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, label);
+  });
+
+  testWidgets(
+    'OverflowTooltipText builds Tooltip message from textSpan plain text',
+    (tester) async {
+      const label = 'Rename to: Artist - New Title.mp3';
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 100,
+              child: OverflowTooltipText(
+                textSpan: TextSpan(
+                  children: [
+                    TextSpan(text: 'Rename to: '),
+                    TextSpan(
+                      text: 'Artist - New Title.mp3',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(Tooltip), findsOneWidget);
+      expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, label);
+    },
+  );
+
+  testWidgets(
+    'OverflowTooltipText respects maxLines when detecting truncation',
+    (tester) async {
+      const label = 'abcdefgh ijklmnop';
+      Widget buildApp(int maxLines) => MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 120,
+            child: OverflowTooltipText(text: label, maxLines: maxLines),
+          ),
+        ),
+      );
+      await tester.pumpWidget(buildApp(1));
+      expect(find.byType(Tooltip), findsOneWidget);
+      expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, label);
+      await tester.pumpWidget(buildApp(2));
+      expect(find.byType(Tooltip), findsNothing);
+    },
+  );
+
+  testWidgets('OverflowTooltipText applies effective style to textSpan', (
+    tester,
+  ) async {
+    const label = 'MMMMMMMMM';
+    Widget buildApp(double fontSize) => MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 180,
+          child: OverflowTooltipText(
+            style: TextStyle(fontSize: fontSize),
+            textSpan: const TextSpan(text: label),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(buildApp(14));
+    expect(find.byType(Tooltip), findsNothing);
+    await tester.pumpWidget(buildApp(24));
+    expect(find.byType(Tooltip), findsOneWidget);
+    expect(tester.widget<Tooltip>(find.byType(Tooltip)).message, label);
+  });
+
+  testWidgets(
+    'SettingItemHeader help tooltip stays below under app theme preferring above',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            tooltipTheme: const TooltipThemeData(preferBelow: false),
+          ),
+          home: const Scaffold(
+            body: SettingItemHeader(title: 'Setting', helpText: 'Help text'),
+          ),
+        ),
+      );
+      expect(tester.widget<Tooltip>(find.byType(Tooltip)).preferBelow, isTrue);
+    },
+  );
 
   testWidgets(
     'BragiMintSnackBar renders above open Dialog, handles rapid calls, and dismisses via close icon',
