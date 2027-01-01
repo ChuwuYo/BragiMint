@@ -414,6 +414,18 @@
   "lyricsSearchKeywordHint": "Enter track title or artist",
   "lyricsSearchAction": "Search",
   "lyricsSearchEmpty": "No matching lyric candidates found",
+  "lyricsSearchAllFailed": "All selected sources failed. Check your network and try again",
+  "lyricsSearchPartialFailed": "Some sources failed ({failed}/{total})",
+  "@lyricsSearchPartialFailed": {
+    "placeholders": {
+      "failed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "lyricsPreviewPlaceholder": "Select a candidate on the left to preview formatted lyrics",
   "lyricsPreviewLoading": "Loading lyrics...",
   "lyricsPreviewUnavailable": "No usable lyrics for this candidate",

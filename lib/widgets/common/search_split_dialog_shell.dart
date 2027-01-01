@@ -18,6 +18,7 @@ class SearchSplitDialogShell extends StatelessWidget {
     required this.searchActionLabel,
     required this.isBusy,
     required this.isSearching,
+    this.allowSearchWhileSearching = false,
     required this.isKeywordEmpty,
     required this.onSearch,
     this.headerActions = const [],
@@ -38,6 +39,11 @@ class SearchSplitDialogShell extends StatelessWidget {
   final String searchActionLabel;
   final bool isBusy;
   final bool isSearching;
+
+  /// Whether a new search may start while [isSearching] is true.
+  /// Incremental search dialogs can enable this once a search has produced
+  /// progress so slow sources can be superseded.
+  final bool allowSearchWhileSearching;
   final bool isKeywordEmpty;
   final VoidCallback onSearch;
   final List<Widget> headerActions;
@@ -97,13 +103,19 @@ class SearchSplitDialogShell extends StatelessWidget {
                         ),
                       ),
                       onSubmitted: (_) {
-                        if (!isSearching && !isBusy) onSearch();
+                        if ((!isSearching || allowSearchWhileSearching) &&
+                            !isBusy) {
+                          onSearch();
+                        }
                       },
                     ),
                   ),
                   const SizedBox(width: AppConstants.spacingSmall),
                   FilledButton.tonalIcon(
-                    onPressed: isSearching || isBusy || isKeywordEmpty
+                    onPressed:
+                        (isSearching && !allowSearchWhileSearching) ||
+                            isBusy ||
+                            isKeywordEmpty
                         ? null
                         : onSearch,
                     icon: const Icon(Icons.search),

@@ -414,6 +414,18 @@
   "lyricsSearchKeywordHint": "输入标题或艺术家关键词",
   "lyricsSearchAction": "搜索",
   "lyricsSearchEmpty": "未找到匹配的歌词候选",
+  "lyricsSearchAllFailed": "所有已选来源均请求失败，请检查网络后重试",
+  "lyricsSearchPartialFailed": "部分来源请求失败（{failed}/{total}）",
+  "@lyricsSearchPartialFailed": {
+    "placeholders": {
+      "failed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "lyricsPreviewPlaceholder": "选择左侧候选以预览格式化后的歌词",
   "lyricsPreviewLoading": "正在加载歌词...",
   "lyricsPreviewUnavailable": "该候选暂无可用歌词",

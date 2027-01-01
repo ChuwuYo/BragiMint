@@ -15,12 +15,11 @@
 ### 2. 专业歌词编辑器进阶（远期）
 - [ ] 从文本编辑演进为专属时间轴编辑界面：支持 LRC 毫秒级打点、逐字/逐句时间标签高亮，并与音频试听联动校轴。
 
-### 3. 歌词搜索改为按源增量展示
-> 现状：`LyricsSearchDialog._runSearch` 等待 `LyricsProvider.searchCandidatesForItem` → `LyricsRepository.searchAll` 对全部启用源 `Future.wait` 完成后，才一次性把 `LyricsMatcher.rankCandidates` 的结果赋给 `_candidates`；搜索期间结果区仅显示 `CircularProgressIndicator`，任一慢源都会拖住所有结果。
-> 对照：元数据搜索在 `MetadataSearchDialog._runFullSearch` 中按源分别调用 `_fetchSource`，每个源一返回就 `setState` 写入 `_resultsBySource`，`_visibleCandidates` 实时按 `MetadataRepository.compareMatchResults`（置信度 → 信息丰富度 → 源顺序）重排，并即时预选最优候选与加载封面；`_loadingSources` / `_fetchedSources` / `_failedSources` 跟踪各源状态，慢源或失败源不影响其他源先展示。
-- [ ] 参考元数据搜索改造歌词搜索链路（`LyricsRepository` / `LyricsProvider` / `LyricsSearchDialog`）：各源返回即回填候选并按现有 `LyricsMatcher` 排名规则重排，先出快源结果；保留单源失败隔离与诊断信息，沿用 `_searchSeq` 防止重搜竞态，且不覆盖用户已手动选中的候选。
-
-### 4. 收起侧边栏悬停提示遮挡相邻按钮（远期）
+### 3. 收起侧边栏悬停提示遮挡相邻按钮（远期）
 > 现状：Flutter `Tooltip` 的 `_ExclusiveMouseRegion` 会吞掉浮窗矩形的命中测试（`ignorePointer` 只作用于内容），鼠标移到被浮窗覆盖的相邻图标上时不会触发其提示，需先移出浮窗边缘；社区 issue #142465 / #161169 尚未修复。
 
 - [ ] 若实测影响明显，给收起态侧边栏图标通过 `Tooltip.positionDelegate` 将提示弹出到图标右侧以避开竖直按钮列；保留图标提示，不删浮窗、不自绘 Overlay。
+
+### 4. 修正歌词源错误响应被误判为成功空结果
+> 现状：部分歌词源在 HTTP 200 但业务错误码或 JSON 结构异常时直接返回空候选且不附带 `LyricSourceIssue`（如 `qq_music_lyrics_source.dart` 的 `req_1['code'] != 0`、`netease_lyrics_source.dart` 的 `result` / `songs` 结构异常、`kuwo_lyrics_source.dart` 的 `abslist` 非列表、`migu_lyrics_source.dart` 的 `result` 非列表），被仓储记为 `empty` 而非失败，导致增量搜索的部分失败统计与全失败提示漏报。
+- [ ] 让上述源在业务错误码或结构异常时返回对应的 `LyricSourceIssue`（如 `httpError` / `parseError`），并补充源层与增量搜索失败计数的回归测试。

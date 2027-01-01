@@ -18,7 +18,6 @@ import 'package:bragimint/screens/settings_page.dart';
 import 'package:bragimint/services/cover_image_service.dart';
 import 'package:bragimint/services/ffmpeg_binary_service.dart';
 import 'package:bragimint/services/lyrics/lyrics_io_service.dart';
-import 'package:bragimint/services/lyrics/lyrics_source.dart';
 import 'package:bragimint/services/metadata/metadata_source.dart';
 import 'package:bragimint/services/system_font_service.dart';
 import 'package:bragimint/widgets/common/left_sidebar.dart';
@@ -126,10 +125,21 @@ class _NoopLyricsProvider extends LyricsProvider {
   }
 
   @override
-  Future<List<LyricMatchResult>> searchCandidatesForItem(
+  Future<void> searchCandidatesForItem(
     LyricTaskItem item, {
     String? customKeyword,
-  }) async => const [];
+    required LyricSearchSnapshotCallback onSnapshot,
+  }) async {
+    onSnapshot(
+      LyricSearchSnapshot(
+        candidates: const [],
+        activeSources: const [],
+        loadingSources: const <LyricSourceId>{},
+        fetchedSources: const <LyricSourceId>{},
+        failedSources: const <LyricSourceId>{},
+      ),
+    );
+  }
 }
 
 void main() {

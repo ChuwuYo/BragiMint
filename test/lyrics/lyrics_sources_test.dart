@@ -12,6 +12,7 @@ import 'package:bragimint/services/lyrics/lyrics_repository.dart';
 import 'package:bragimint/services/lyrics/lyrics_source.dart';
 import 'package:bragimint/services/lyrics/netease_lyrics_source.dart';
 import 'package:bragimint/services/lyrics/qq_music_lyrics_source.dart';
+import 'package:bragimint/services/retry_policy.dart';
 
 import '../support/http_fixtures.dart';
 import '../support/lyrics_fakes.dart';
@@ -412,6 +413,84 @@ void main() {
   });
 
   group('LyricsRepository', () {
+    test(
+      'searchSource resolves per-source outcomes, isolates failures, and records diagnostics',
+      () async {
+        final repository = LyricsRepository(
+          retryPolicy: RetryPolicy.none,
+          sources: [
+            StubLyricsSource(
+              id: LyricSourceId.netease,
+              candidates: const [
+                LyricCandidate(
+                  sourceId: LyricSourceId.netease,
+                  id: '1',
+                  title: '晴天',
+                  artists: ['周杰伦'],
+                ),
+              ],
+            ),
+            StubLyricsSource(
+              id: LyricSourceId.qq,
+              onSearch: (_, _) async => throw const SocketException('offline'),
+            ),
+            StubLyricsSource(
+              id: LyricSourceId.kugou,
+              onSearch: (_, _) async => const [],
+              issue: const LyricSourceIssue(
+                state: LyricSourceHealthState.httpError,
+                statusCode: 503,
+                message: 'HTTP 503',
+              ),
+            ),
+            StubLyricsSource(id: LyricSourceId.lrclib),
+          ],
+        );
+        addTearDown(repository.close);
+        const query = LyricSearchQuery(title: '晴天', artists: ['周杰伦']);
+
+        final ok = await repository.searchSource(LyricSourceId.netease, query);
+        expect(ok, isNotNull);
+        expect(ok!.sourceId, LyricSourceId.netease);
+        expect(ok.candidates.single.id, '1');
+        expect(ok.failed, isFalse);
+        expect(ok.diagnostic.state, LyricSourceHealthState.ok);
+        expect(
+          repository.lastDiagnostics[LyricSourceId.netease],
+          same(ok.diagnostic),
+        );
+
+        final thrown = await repository.searchSource(LyricSourceId.qq, query);
+        expect(thrown, isNotNull);
+        expect(thrown!.candidates, isEmpty);
+        expect(thrown.failed, isTrue);
+        expect(thrown.diagnostic.state, LyricSourceHealthState.networkError);
+        expect(
+          repository.lastDiagnostics[LyricSourceId.qq]?.state,
+          LyricSourceHealthState.networkError,
+        );
+
+        final issue = await repository.searchSource(LyricSourceId.kugou, query);
+        expect(issue, isNotNull);
+        expect(issue!.failed, isTrue);
+        expect(issue.diagnostic.state, LyricSourceHealthState.httpError);
+        expect(issue.diagnostic.statusCode, 503);
+
+        final empty = await repository.searchSource(
+          LyricSourceId.lrclib,
+          query,
+        );
+        expect(empty, isNotNull);
+        expect(empty!.failed, isFalse);
+        expect(empty.diagnostic.state, LyricSourceHealthState.empty);
+
+        expect(
+          await repository.searchSource(LyricSourceId.kuwo, query),
+          isNull,
+        );
+      },
+    );
+
     test('isolates failing providers during concurrent searchAll', () async {
       final repo = LyricsRepository(
         sources: [

@@ -40,6 +40,64 @@ class LyricsRepository {
   Map<LyricSourceId, LyricSourceDiagnostic> get lastDiagnostics =>
       Map.unmodifiable(_lastDiagnostics);
 
+  /// Resolves enabled source ids to registered sources in priority order.
+  List<LyricSourceId> resolveActiveSourceIds(
+    Iterable<LyricSourceId>? enabledSources,
+  ) {
+    final priority = enabledSources ?? AppConstants.defaultLyricSourceOrder;
+    return [
+      for (final id in priority)
+        if (_sourcesById.containsKey(id)) id,
+    ];
+  }
+
+  /// Searches one registered source, isolating failures and recording its
+  /// diagnostic in [lastDiagnostics]. Returns `null` when [sourceId] is not
+  /// registered.
+  Future<LyricSourceSearchOutcome?> searchSource(
+    LyricSourceId sourceId,
+    LyricSearchQuery query, {
+    int limitPerSource = AppConstants.lyricSearchLimit,
+  }) async {
+    final source = _sourcesById[sourceId];
+    if (source == null) return null;
+    final result = await _searchWithDiagnostics(
+      source,
+      query,
+      limit: limitPerSource,
+    );
+    return LyricSourceSearchOutcome(
+      sourceId: source.id,
+      candidates: result.candidates,
+      diagnostic: result.diagnostic,
+    );
+  }
+
+  /// Searches each registered source in [sourceIds] concurrently and invokes
+  /// [onOutcome] as soon as that source settles. Unregistered ids are ignored,
+  /// and an empty query keyword performs no requests.
+  Future<void> searchSources(
+    LyricSearchQuery query,
+    Iterable<LyricSourceId> sourceIds, {
+    required void Function(LyricSourceSearchOutcome outcome) onOutcome,
+    int limitPerSource = AppConstants.lyricSearchLimit,
+  }) async {
+    if (query.keyword.isEmpty) return;
+    final activeSourceIds = resolveActiveSourceIds(sourceIds);
+    if (activeSourceIds.isEmpty) return;
+    await Future.wait([
+      for (final sourceId in activeSourceIds)
+        () async {
+          final outcome = await searchSource(
+            sourceId,
+            query,
+            limitPerSource: limitPerSource,
+          );
+          if (outcome != null) onOutcome(outcome);
+        }(),
+    ]);
+  }
+
   /// 并发搜索所有启用的在线歌词源并按匹配档位、逐字偏好、来源优先级与匹配度排序。
   /// 单个源发生网络异常或超时会被局部吞掉，不影响其他源正常返回。
   Future<List<LyricMatchResult>> searchAll(
@@ -51,20 +109,20 @@ class LyricsRepository {
     int limitPerSource = AppConstants.lyricSearchLimit,
   }) async {
     final priority = enabledSources ?? AppConstants.defaultLyricSourceOrder;
-    final activeSources = <LyricsSource>[
-      for (final id in priority) ?_sourcesById[id],
-    ];
-    if (activeSources.isEmpty || query.keyword.isEmpty) return const [];
+    final activeSourceIds = resolveActiveSourceIds(priority);
+    if (activeSourceIds.isEmpty || query.keyword.isEmpty) return const [];
 
-    final batches = await Future.wait(
-      activeSources.map(
-        (source) =>
-            _searchWithDiagnostics(source, query, limit: limitPerSource),
-      ),
+    final resultsBySource = <LyricSourceId, List<LyricCandidate>>{};
+    await searchSources(
+      query,
+      activeSourceIds,
+      limitPerSource: limitPerSource,
+      onOutcome: (outcome) {
+        resultsBySource[outcome.sourceId] = outcome.candidates;
+      },
     );
-
     final allCandidates = <LyricCandidate>[
-      for (final batch in batches) ...batch,
+      for (final sourceId in activeSourceIds) ...?resultsBySource[sourceId],
     ];
     return LyricsMatcher.rankCandidates(
       query,
@@ -76,14 +134,18 @@ class LyricsRepository {
     );
   }
 
-  Future<List<LyricCandidate>> _searchWithDiagnostics(
+  Future<({List<LyricCandidate> candidates, LyricSourceDiagnostic diagnostic})>
+  _searchWithDiagnostics(
     LyricsSource source,
     LyricSearchQuery query, {
     required int limit,
     bool allowRetry = true,
   }) async {
     final stopwatch = Stopwatch()..start();
-    LyricSourceDiagnostic diagnostic;
+    List<LyricCandidate> results = const [];
+    LyricSourceHealthState state;
+    int? statusCode;
+    String? errorMessage;
     try {
       final result = allowRetry
           ? await _retryPolicy.run(
@@ -95,34 +157,24 @@ class LyricsRepository {
               retryAfterHeaderOfResult: (res) => res.issue?.retryAfterHeader,
             )
           : await source.searchWithDiagnostics(query, limit: limit);
-      final results = result.candidates;
+      results = result.candidates;
       final issue = result.issue;
       if (results.isNotEmpty) {
-        diagnostic = LyricSourceDiagnostic(
-          sourceId: source.id,
-          state: LyricSourceHealthState.ok,
-          statusCode: null,
-          latencyMs: stopwatch.elapsedMilliseconds,
-          candidateCount: results.length,
-          errorMessage: null,
-          checkedAt: DateTime.now(),
-        );
+        state = LyricSourceHealthState.ok;
+        statusCode = null;
+        errorMessage = null;
       } else {
-        diagnostic = LyricSourceDiagnostic(
-          sourceId: source.id,
-          state: issue?.state ?? LyricSourceHealthState.empty,
-          statusCode: issue?.statusCode,
-          latencyMs: stopwatch.elapsedMilliseconds,
-          candidateCount: 0,
-          errorMessage: issue?.message,
-          checkedAt: DateTime.now(),
-        );
+        state = issue?.state ?? LyricSourceHealthState.empty;
+        statusCode = issue?.statusCode;
+        errorMessage = issue?.message;
       }
-      stopwatch.stop();
-      _lastDiagnostics[source.id] = diagnostic;
-      return results;
     } on Object catch (error) {
-      final (state, statusCode, message) = switch (error) {
+      results = const [];
+      final (
+        resolvedState,
+        resolvedStatusCode,
+        resolvedMessage,
+      ) = switch (error) {
         SourceHttpException e => (
           LyricSourceHealthState.httpError,
           e.statusCode,
@@ -148,19 +200,22 @@ class LyricsRepository {
         ),
         _ => (LyricSourceHealthState.unknown, null, error.toString()),
       };
-      diagnostic = LyricSourceDiagnostic(
-        sourceId: source.id,
-        state: state,
-        statusCode: statusCode,
-        latencyMs: stopwatch.elapsedMilliseconds,
-        candidateCount: 0,
-        errorMessage: message,
-        checkedAt: DateTime.now(),
-      );
+      state = resolvedState;
+      statusCode = resolvedStatusCode;
+      errorMessage = resolvedMessage;
     }
     stopwatch.stop();
+    final diagnostic = LyricSourceDiagnostic(
+      sourceId: source.id,
+      state: state,
+      statusCode: statusCode,
+      latencyMs: stopwatch.elapsedMilliseconds,
+      candidateCount: results.length,
+      errorMessage: errorMessage,
+      checkedAt: DateTime.now(),
+    );
     _lastDiagnostics[source.id] = diagnostic;
-    return const [];
+    return (candidates: results, diagnostic: diagnostic);
   }
 
   /// Concurrently probes registered sources and updates the latest diagnostics.

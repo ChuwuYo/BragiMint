@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
@@ -38,7 +40,7 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
     with DeferredDialogLoadMixin {
   late final TextEditingController _keywordController;
   late final String _initialKeyword;
-  List<LyricMatchResult> _candidates = const [];
+  LyricSearchSnapshot? _snapshot;
   bool _isSearching = true;
   LyricMatchResult? _selected;
   LyricDocument? _previewDocument;
@@ -48,9 +50,22 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
   int _searchSeq = 0;
   int _previewSeq = 0;
   bool _hasUserModifiedSelection = false;
+  bool _userHasManuallySelected = false;
   bool _lastDirty = false;
   bool _isKeywordEmpty = false;
   bool _showEmptyKeywordError = false;
+
+  List<LyricMatchResult> get _candidates => _snapshot?.candidates ?? const [];
+  Set<LyricSourceId> get _failedSources =>
+      _snapshot?.failedSources ?? const <LyricSourceId>{};
+  int get _activeSourceCount => _snapshot?.activeSources.length ?? 0;
+  bool get _allSourcesFailed => _snapshot?.allSourcesFailed ?? false;
+  bool get _hasSettledSource {
+    final snapshot = _snapshot;
+    return snapshot != null &&
+        (snapshot.fetchedSources.isNotEmpty ||
+            snapshot.failedSources.isNotEmpty);
+  }
 
   bool get _hasUnsavedChanges =>
       !_isSaving &&
@@ -113,9 +128,11 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
     setState(() {
       _showEmptyKeywordError = false;
       _isSearching = true;
+      _snapshot = null;
       _selected = null;
       _previewDocument = null;
       _isLoadingPreview = false;
+      _userHasManuallySelected = false;
     });
     final provider = context.read<LyricsProvider>();
     final customKeyword = useStructuredMetadata || trimmed == _initialKeyword
@@ -123,30 +140,61 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
         : trimmed;
     if (customKeyword != null) _hasUserModifiedSelection = true;
     try {
-      final results = await provider.searchCandidatesForItem(
+      await provider.searchCandidatesForItem(
         widget.item,
         customKeyword: customKeyword,
+        onSnapshot: (snapshot) => _applySearchSnapshot(requestSeq, snapshot),
       );
       if (!mounted || requestSeq != _searchSeq) return;
-      setState(() {
-        _candidates = results;
-        _isSearching = false;
-      });
-      if (results.isNotEmpty) {
-        await _selectCandidate(results.first);
+      if (_isSearching) {
+        setState(() => _isSearching = false);
       }
     } catch (error) {
       if (!mounted || requestSeq != _searchSeq) return;
       final l10n = AppLocalizations.of(context)!;
+      _previewSeq++;
       setState(() {
-        _candidates = const [];
+        _snapshot = null;
         _isSearching = false;
+        _selected = null;
+        _previewDocument = null;
+        _isLoadingPreview = false;
+        _userHasManuallySelected = false;
       });
       BragiMintSnackBar.showFloating(
         context,
         message: ErrorMessageMapper.format(error, l10n),
       );
     }
+  }
+
+  void _applySearchSnapshot(int requestSeq, LyricSearchSnapshot snapshot) {
+    if (!mounted || requestSeq != _searchSeq) return;
+    setState(() {
+      _snapshot = snapshot;
+      _isSearching = snapshot.isSearching;
+    });
+    _syncAutoSelection();
+  }
+
+  void _syncAutoSelection() {
+    if (!mounted || _isSaving || _userHasManuallySelected) return;
+    final candidates = _snapshot?.candidates ?? const [];
+    if (candidates.isEmpty) return;
+    final top = candidates.first;
+    if (_selected == top) return;
+    unawaited(_selectCandidate(top));
+  }
+
+  void _handleCandidateTap(LyricMatchResult match) {
+    if (_isSaving) return;
+    setState(() {
+      _userHasManuallySelected = true;
+      if (_selected != match) {
+        _hasUserModifiedSelection = true;
+      }
+    });
+    unawaited(_selectCandidate(match));
   }
 
   Future<void> _selectCandidate(LyricMatchResult match) async {
@@ -188,6 +236,7 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
       );
       if (!mounted) return;
       setState(() => _isSaving = false);
+      _syncAutoSelection();
       if (savedPath != null && savedPath.isNotEmpty) {
         BragiMintSnackBar.showFloating(
           context,
@@ -197,6 +246,7 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
     } catch (error) {
       if (!mounted) return;
       setState(() => _isSaving = false);
+      _syncAutoSelection();
       BragiMintSnackBar.showFloating(
         context,
         message: ErrorMessageMapper.format(error, l10n),
@@ -222,6 +272,7 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
       if (!mounted) return;
       if (!applied) {
         setState(() => _isSaving = false);
+        _syncAutoSelection();
         BragiMintSnackBar.showFloating(
           context,
           message: l10n.errorOperationFailed,
@@ -238,6 +289,7 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
       debugPrint('Error applying lyrics for ${widget.item.filePath}: $error');
       if (!mounted) return;
       setState(() => _isSaving = false);
+      _syncAutoSelection();
       BragiMintSnackBar.showFloating(
         context,
         message: ErrorMessageMapper.format(error, l10n),
@@ -291,75 +343,25 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
         searchActionLabel: l10n.lyricsSearchAction,
         isBusy: _isSaving,
         isSearching: _isSearching,
+        allowSearchWhileSearching: _hasSettledSource,
         isKeywordEmpty: _isKeywordEmpty,
         onSearch: () => _runSearch(),
-        resultsPane: _isSearching
-            ? const Center(child: CircularProgressIndicator())
-            : _candidates.isEmpty
-            ? Center(
+        subHeader:
+            _failedSources.isNotEmpty && !_isSearching && !_allSourcesFailed
+            ? Padding(
+                padding: const EdgeInsets.only(top: AppConstants.spacingSmall),
                 child: Text(
-                  l10n.lyricsSearchEmpty,
-                  style: theme.textTheme.bodyMedium?.copyWith(
+                  l10n.lyricsSearchPartialFailed(
+                    _failedSources.length,
+                    _activeSourceCount,
+                  ),
+                  style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
               )
-            : ListView.separated(
-                itemCount: _candidates.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, index) {
-                  final match = _candidates[index];
-                  final candidate = match.candidate;
-                  final isSelected = _selected == match;
-                  final detail = _candidateDetail(candidate);
-                  return ListTile(
-                    dense: true,
-                    isThreeLine: detail.isNotEmpty,
-                    selected: isSelected,
-                    selectedColor: scheme.primary,
-                    title: Text(
-                      candidate.title,
-                      style: isSelected
-                          ? const TextStyle(fontWeight: FontWeight.w600)
-                          : null,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          [
-                            if (candidate.artists.isNotEmpty)
-                              candidate.artists.join(' / '),
-                            LyricSourceRegistry.labelOf(
-                              candidate.sourceId,
-                              l10n,
-                            ),
-                            '${(match.score * 100).round()}%',
-                          ].join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (detail.isNotEmpty)
-                          Text(
-                            detail,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                      ],
-                    ),
-                    onTap: _isSaving
-                        ? null
-                        : () {
-                            if (_selected != match) {
-                              _hasUserModifiedSelection = true;
-                            }
-                            _selectCandidate(match);
-                          },
-                  );
-                },
-              ),
+            : null,
+        resultsPane: _buildResultsPane(context, l10n, theme, scheme),
         previewPane: _buildPreviewPane(context, l10n, formatOptions),
         footer: SizedBox(
           width: double.infinity,
@@ -403,6 +405,91 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildResultsPane(
+    BuildContext context,
+    AppLocalizations l10n,
+    ThemeData theme,
+    ColorScheme scheme,
+  ) {
+    final candidates = _candidates;
+    if (_isSearching && candidates.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (candidates.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(AppConstants.spacingMedium),
+          child: Text(
+            _allSourcesFailed
+                ? l10n.lyricsSearchAllFailed
+                : l10n.lyricsSearchEmpty,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+    final itemIndexByKey = <Key, int>{
+      for (var i = 0; i < candidates.length; i++)
+        ValueKey((
+          candidates[i].candidate.sourceId,
+          candidates[i].candidate.id,
+        )): i,
+    };
+    final list = ListView.separated(
+      findItemIndexCallback: (key) => itemIndexByKey[key],
+      itemCount: candidates.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (context, index) {
+        final match = candidates[index];
+        final candidate = match.candidate;
+        final isSelected = _selected == match;
+        final detail = _candidateDetail(candidate);
+        return ListTile(
+          key: ValueKey((candidate.sourceId, candidate.id)),
+          dense: true,
+          isThreeLine: detail.isNotEmpty,
+          selected: isSelected,
+          selectedColor: scheme.primary,
+          title: Text(
+            candidate.title,
+            style: isSelected
+                ? const TextStyle(fontWeight: FontWeight.w600)
+                : null,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                [
+                  if (candidate.artists.isNotEmpty)
+                    candidate.artists.join(' / '),
+                  LyricSourceRegistry.labelOf(candidate.sourceId, l10n),
+                  '${(match.score * 100).round()}%',
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (detail.isNotEmpty)
+                Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ],
+          ),
+          onTap: _isSaving ? null : () => _handleCandidateTap(match),
+        );
+      },
+    );
+    return Column(
+      children: [
+        if (_isSearching) const LinearProgressIndicator(minHeight: 2),
+        Expanded(child: list),
+      ],
     );
   }
 

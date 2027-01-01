@@ -908,6 +908,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lyricsSearchEmpty => '未找到匹配的歌词候选';
 
   @override
+  String get lyricsSearchAllFailed => '所有已选来源均请求失败，请检查网络后重试';
+
+  @override
+  String lyricsSearchPartialFailed(int failed, int total) {
+    return '部分来源请求失败（$failed/$total）';
+  }
+
+  @override
   String get lyricsPreviewPlaceholder => '选择左侧候选以预览格式化后的歌词';
 
   @override

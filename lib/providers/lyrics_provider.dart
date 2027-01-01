@@ -12,10 +12,39 @@ import '../services/file_task_coordinator.dart';
 import '../services/lyrics/lyric_formatter.dart';
 import '../services/lyrics/lyric_parser.dart';
 import '../services/lyrics/lyrics_io_service.dart';
+import '../services/lyrics/lyrics_matcher.dart';
 import '../services/lyrics/lyrics_repository.dart';
 import '../services/lyrics/lyrics_source.dart';
 
 part 'lyrics_provider_batch.dart';
+
+/// Immutable snapshot of an in-flight multi-source lyric search.
+@immutable
+class LyricSearchSnapshot {
+  const LyricSearchSnapshot({
+    required this.candidates,
+    required this.activeSources,
+    required this.loadingSources,
+    required this.fetchedSources,
+    required this.failedSources,
+  });
+
+  final List<LyricMatchResult> candidates;
+  final List<LyricSourceId> activeSources;
+  final Set<LyricSourceId> loadingSources;
+  final Set<LyricSourceId> fetchedSources;
+  final Set<LyricSourceId> failedSources;
+
+  bool get isSearching => loadingSources.isNotEmpty;
+
+  bool get allSourcesFailed =>
+      activeSources.isNotEmpty &&
+      activeSources.every(failedSources.contains) &&
+      candidates.isEmpty;
+}
+
+typedef LyricSearchSnapshotCallback =
+    void Function(LyricSearchSnapshot snapshot);
 
 /// 歌词工作台状态与业务逻辑 Provider。
 class LyricsProvider with ChangeNotifier {
@@ -665,10 +694,13 @@ class LyricsProvider with ChangeNotifier {
     _safeNotifyListeners();
   }
 
-  Future<List<LyricMatchResult>> searchCandidatesForItem(
+  /// 并发搜索启用的在线歌词源，每个源返回后立即回调按 [LyricsMatcher] 规则
+  /// 重新排名的快照；单源失败被隔离并记录到 [sourceDiagnostics]。
+  Future<void> searchCandidatesForItem(
     LyricTaskItem item, {
     String? customKeyword,
-  }) {
+    required LyricSearchSnapshotCallback onSnapshot,
+  }) async {
     final trimmed = customKeyword?.trim();
     final query = (trimmed != null && trimmed.isNotEmpty)
         ? LyricSearchQuery(title: trimmed, durationMs: item.durationMs)
@@ -678,10 +710,53 @@ class LyricsProvider with ChangeNotifier {
             album: item.album,
             durationMs: item.durationMs,
           );
-    return _repository.searchAll(
+    final priority = List<LyricSourceId>.unmodifiable(_enabledSources);
+    final activeSources = List<LyricSourceId>.unmodifiable(
+      _repository.resolveActiveSourceIds(priority),
+    );
+    final preferVerbatim = _outputFormat != LyricOutputFormat.lineLrc;
+    final canSearch = activeSources.isNotEmpty && query.keyword.isNotEmpty;
+
+    final resultsBySource = <LyricSourceId, List<LyricCandidate>>{};
+    final loadingSources = <LyricSourceId>{if (canSearch) ...activeSources};
+    final fetchedSources = <LyricSourceId>{};
+    final failedSources = <LyricSourceId>{};
+
+    void emitSnapshot() {
+      final ranked = LyricsMatcher.rankCandidates(
+        query,
+        [for (final sourceId in activeSources) ...?resultsBySource[sourceId]],
+        sourcePriority: priority,
+        preferVerbatim: preferVerbatim,
+      );
+      onSnapshot(
+        LyricSearchSnapshot(
+          candidates: List<LyricMatchResult>.unmodifiable(ranked),
+          activeSources: activeSources,
+          loadingSources: Set<LyricSourceId>.unmodifiable(loadingSources),
+          fetchedSources: Set<LyricSourceId>.unmodifiable(fetchedSources),
+          failedSources: Set<LyricSourceId>.unmodifiable(failedSources),
+        ),
+      );
+    }
+
+    emitSnapshot();
+    if (!canSearch) return;
+
+    await _repository.searchSources(
       query,
-      enabledSources: _enabledSources,
-      preferVerbatim: _outputFormat != LyricOutputFormat.lineLrc,
+      activeSources,
+      onOutcome: (outcome) {
+        final sourceId = outcome.sourceId;
+        resultsBySource[sourceId] = outcome.candidates;
+        loadingSources.remove(sourceId);
+        if (outcome.failed) {
+          failedSources.add(sourceId);
+        } else {
+          fetchedSources.add(sourceId);
+        }
+        emitSnapshot();
+      },
     );
   }
 
