@@ -811,6 +811,58 @@ void main() {
       );
     },
   );
+
+  test(
+    'formatRawLyricsText and shiftRawLyricsText preserve local translation/romanization regardless of global settings',
+    () {
+      final provider = LyricsProvider(
+        repository: LyricsRepository(sources: const []),
+        ioService: FakeLyricsIoService(const {}),
+      );
+      addTearDown(provider.dispose);
+
+      // Turn off all global auxiliary tracks and set global layout to none & format to TTML.
+      provider.setOutputFormat(LyricOutputFormat.ttml);
+      provider.setTranslationLayout(LyricTranslationLayout.none);
+      provider.setTrackOrder(const [LyricTrackType.original]);
+      provider.setIncludeMetadataHeaders(true);
+
+      const raw = '[00:01.00]明日\n[00:01.00]明天\n[00:01.00]ashita';
+
+      expect(
+        provider.detectPreferredOutputFormat(raw),
+        LyricOutputFormat.lineLrc,
+      );
+      expect(
+        provider.detectPreferredTranslationLayout(raw),
+        LyricTranslationLayout.sameTimestamp,
+      );
+
+      final shifted = provider.shiftRawLyricsText(raw, 500);
+      expect(shifted, contains('[00:01.50]明日'));
+      expect(shifted, contains('[00:01.50]明天'));
+      expect(shifted, contains('[00:01.50]ashita'));
+      expect(shifted, isNot(contains('<tt')));
+
+      final slashConverted = provider.formatRawLyricsText(
+        raw,
+        outputFormat: LyricOutputFormat.lineLrc,
+        translationLayout: LyricTranslationLayout.slashInline,
+      );
+      expect(slashConverted, '[00:01.00]明日 / 明天 / ashita');
+
+      final ttmlConverted = provider.formatRawLyricsText(
+        raw,
+        outputFormat: LyricOutputFormat.ttml,
+        translationLayout: LyricTranslationLayout.none,
+      );
+      expect(
+        ttmlConverted,
+        contains('<span ttm:role="x-translation">明天</span>'),
+      );
+      expect(ttmlConverted, contains('<span ttm:role="x-roman">ashita</span>'));
+    },
+  );
 }
 
 FakeLyricsIoService _makeDeferredIo({

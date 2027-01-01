@@ -857,5 +857,66 @@ void main() {
         expect(doc.lines[1].romanizationText, 'echo');
       },
     );
+
+    test(
+      'detectOutputFormat and detectTranslationLayout identify local editor style accurately',
+      () {
+        expect(
+          LyricParser.detectOutputFormat('[00:01.00]Hello'),
+          LyricOutputFormat.lineLrc,
+        );
+        expect(
+          LyricParser.detectOutputFormat('[00:01.00]Hel[00:01.50]lo[00:02.00]'),
+          LyricOutputFormat.verbatimLrc,
+        );
+        expect(
+          LyricParser.detectOutputFormat('[00:01.00]<00:01.00>Hel<00:01.50>lo'),
+          LyricOutputFormat.enhancedLrc,
+        );
+        expect(
+          LyricParser.detectOutputFormat(
+            '<tt xmlns="http://www.w3.org/ns/ttml"><body><div>'
+            '<p begin="00:01.000" end="00:02.000">Hello</p></div></body></tt>',
+          ),
+          LyricOutputFormat.ttml,
+        );
+
+        expect(
+          LyricParser.detectTranslationLayout('[00:01.00]Hello\n[00:01.00]你好'),
+          LyricTranslationLayout.sameTimestamp,
+        );
+        expect(
+          LyricParser.detectTranslationLayout('[00:01.00]Hello / 你好'),
+          LyricTranslationLayout.slashInline,
+        );
+        expect(
+          LyricParser.detectTranslationLayout(
+            '[00:01.00]Hel[00:01.50]lo[00:02.00] / 你好',
+          ),
+          LyricTranslationLayout.slashInline,
+        );
+        expect(
+          LyricParser.detectTranslationLayout(
+            '[00:00.00]作词 / 作曲\n[00:01.00]Hello',
+          ),
+          LyricTranslationLayout.none,
+        );
+        expect(
+          LyricParser.detectTranslationLayout(
+            '<tt xmlns="http://www.w3.org/ns/ttml"><body><div>'
+            '<p begin="00:01.000" end="00:02.000">Hello'
+            '<span ttm:role="x-translation">你好</span></p></div></body></tt>',
+          ),
+          LyricTranslationLayout.sameTimestamp,
+        );
+        expect(
+          LyricParser.detectTranslationLayout(
+            '<tt xmlns="http://www.w3.org/ns/ttml"><body><div>'
+            '<p begin="00:01.000" end="00:02.000">Hello</p></div></body></tt>',
+          ),
+          LyricTranslationLayout.none,
+        );
+      },
+    );
   });
 }
