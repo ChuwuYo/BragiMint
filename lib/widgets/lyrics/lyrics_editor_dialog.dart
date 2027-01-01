@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../constants.dart';
@@ -8,12 +9,13 @@ import '../../l10n/app_localizations.dart';
 import '../../models/lyric_task_item.dart';
 import '../../providers/lyrics_provider.dart';
 import '../../services/error_message_mapper.dart';
+import '../../services/lyrics/lyrics_editor_history.dart';
 import '../../services/lyrics/lyrics_io_service.dart';
 import '../common/bragimint_snack_bar.dart';
 import '../common/dialog_helpers.dart';
 import 'lyrics_editor_toolbar.dart';
 
-/// 离线查看、编辑、偏移调整与导入保存本地歌词对话框。
+/// 离线查看、编辑、即时转换、偏移调整与导入保存本地歌词对话框。
 class LyricsEditorDialog extends StatefulWidget {
   const LyricsEditorDialog({super.key, required this.item});
 
@@ -27,25 +29,42 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
     with DeferredDialogLoadMixin {
   final TextEditingController _textController = TextEditingController();
   final TextEditingController _offsetController = TextEditingController();
+  final FocusNode _offsetFocusNode = FocusNode();
+  final UndoHistoryController _offsetUndoController = UndoHistoryController();
 
   LocalLyricInspection? _inspection;
   LocalLyricSource _activeSource = LocalLyricSource.embedded;
   final Map<LocalLyricSource, String> _draftBySource = {};
   final Map<LocalLyricSource, String> _initialDraftBySource = {};
   final Map<LocalLyricSource, bool> _warningBySource = {};
+  final Map<LocalLyricSource, LyricsEditorHistoryStack> _historyBySource = {};
   late LyricOutputFormat _outputFormat;
+  LyricTranslationLayout _translationLayout = LyricTranslationLayout.none;
   bool _isLoading = true;
   String? _loadErrorMessage;
   bool _isSaving = false;
   bool _isImporting = false;
   bool _isConfirmingDiscard = false;
   bool _hasDecodingWarning = false;
+  bool _isApplyingProgrammaticEdit = false;
   bool _lastDirty = false;
+  bool _lastCanUndo = false;
+  bool _lastCanRedo = false;
   String _lastText = '';
   bool _hasContent = false;
   LyricSyncType _syncType = LyricSyncType.none;
 
   bool get _isBusy => _isSaving || _isImporting;
+
+  LyricsEditorHistoryStack _historyFor(LocalLyricSource source) {
+    return _historyBySource.putIfAbsent(source, LyricsEditorHistoryStack.new);
+  }
+
+  LyricsEditorHistoryStack get _activeHistory => _historyFor(_activeSource);
+
+  bool get _canUndoActive => _activeHistory.canUndo;
+
+  bool get _canRedoActive => _activeHistory.canRedo;
 
   bool get _hasUnsavedChanges {
     if (_isLoading || _loadErrorMessage != null) return false;
@@ -90,35 +109,109 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
     _textController.removeListener(_onTextChanged);
     _textController.dispose();
     _offsetController.dispose();
+    _offsetFocusNode.dispose();
+    _offsetUndoController.dispose();
     super.dispose();
   }
 
-  void _setEditorText(String text) {
+  void _applyEditorText(String text, {TextSelection? selection}) {
     _classifyTimer?.cancel();
-    _lastText = text;
-    _hasContent = text.trim().isNotEmpty;
-    _syncType = context.read<LyricsProvider>().classifyLyricsText(text);
-    _textController.text = text;
-    _lastDirty = _hasUnsavedChanges;
+    _isApplyingProgrammaticEdit = true;
+    try {
+      _lastText = text;
+      _hasContent = text.trim().isNotEmpty;
+      _syncType = context.read<LyricsProvider>().classifyLyricsText(text);
+      final targetSelection =
+          selection ?? TextSelection.collapsed(offset: text.length);
+      final clampedSelection = TextSelection(
+        baseOffset: targetSelection.baseOffset.clamp(0, text.length),
+        extentOffset: targetSelection.extentOffset.clamp(0, text.length),
+        affinity: targetSelection.affinity,
+        isDirectional: targetSelection.isDirectional,
+      );
+      _textController.value = TextEditingValue(
+        text: text,
+        selection: clampedSelection,
+      );
+      _draftBySource[_activeSource] = text;
+      _lastDirty = _hasUnsavedChanges;
+      _lastCanUndo = _canUndoActive;
+      _lastCanRedo = _canRedoActive;
+    } finally {
+      _isApplyingProgrammaticEdit = false;
+    }
+  }
+
+  LyricsEditorSnapshot _buildSnapshot({
+    required String text,
+    required LyricOutputFormat outputFormat,
+    required LyricTranslationLayout translationLayout,
+    required bool hasDecodingWarning,
+    TextSelection? selection,
+  }) {
+    return LyricsEditorSnapshot(
+      text: text,
+      outputFormat: outputFormat,
+      translationLayout: translationLayout,
+      selection: selection ?? TextSelection.collapsed(offset: text.length),
+      hasDecodingWarning: hasDecodingWarning,
+    );
+  }
+
+  void _applySnapshot(LyricsEditorSnapshot snapshot) {
+    _outputFormat = snapshot.outputFormat;
+    _translationLayout = snapshot.translationLayout;
+    _hasDecodingWarning = snapshot.hasDecodingWarning;
+    _warningBySource[_activeSource] = snapshot.hasDecodingWarning;
+    _applyEditorText(snapshot.text, selection: snapshot.clampedSelection());
   }
 
   void _onTextChanged() {
-    if (!mounted) return;
-    final text = _textController.text;
-    // Ignore cursor/selection-only updates to avoid redundant full parses.
-    if (text == _lastText) return;
+    if (!mounted || _isApplyingProgrammaticEdit) return;
+    final value = _textController.value;
+    final text = value.text;
+    // Ignore cursor/selection-only updates to avoid redundant full parses,
+    // while keeping the active snapshot's selection up to date.
+    if (text == _lastText) {
+      if (_activeHistory.isInitialized) {
+        _activeHistory.updateCurrentSelection(value.selection);
+      }
+      return;
+    }
     _lastText = text;
+    _draftBySource[_activeSource] = text;
+
+    final isComposing = value.composing.isValid && !value.composing.isCollapsed;
+    if (!isComposing && _activeHistory.isInitialized) {
+      _activeHistory.recordManualEdit(
+        _buildSnapshot(
+          text: text,
+          outputFormat: _outputFormat,
+          translationLayout: _translationLayout,
+          hasDecodingWarning: _hasDecodingWarning,
+          selection: value.selection,
+        ),
+      );
+    }
+
     final hasContent = text.trim().isNotEmpty;
     final nextDirty = _hasUnsavedChanges;
-    final dirtyChanged = nextDirty != _lastDirty;
+    final nextCanUndo = _canUndoActive;
+    final nextCanRedo = _canRedoActive;
+    final metaChanged =
+        nextDirty != _lastDirty ||
+        nextCanUndo != _lastCanUndo ||
+        nextCanRedo != _lastCanRedo;
 
     if (!hasContent) {
       _classifyTimer?.cancel();
-      if (_hasContent || _syncType != LyricSyncType.none || dirtyChanged) {
+      if (_hasContent || _syncType != LyricSyncType.none || metaChanged) {
         setState(() {
           _hasContent = false;
           _syncType = LyricSyncType.none;
           _lastDirty = nextDirty;
+          _lastCanUndo = nextCanUndo;
+          _lastCanRedo = nextCanRedo;
         });
       }
       return;
@@ -128,20 +221,24 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
         AppConstants.lyricsEditorClassifyDebounceThresholdChars) {
       _classifyTimer?.cancel();
       final nextSync = context.read<LyricsProvider>().classifyLyricsText(text);
-      if (hasContent != _hasContent || nextSync != _syncType || dirtyChanged) {
+      if (hasContent != _hasContent || nextSync != _syncType || metaChanged) {
         setState(() {
           _hasContent = hasContent;
           _syncType = nextSync;
           _lastDirty = nextDirty;
+          _lastCanUndo = nextCanUndo;
+          _lastCanRedo = nextCanRedo;
         });
       }
       return;
     }
 
-    if (hasContent != _hasContent || dirtyChanged) {
+    if (hasContent != _hasContent || metaChanged) {
       setState(() {
         _hasContent = hasContent;
         _lastDirty = nextDirty;
+        _lastCanUndo = nextCanUndo;
+        _lastCanRedo = nextCanRedo;
       });
     }
     _classifyTimer?.cancel();
@@ -201,6 +298,9 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
         initialWarning = inspection.hasDecodingWarning;
       }
 
+      _historyBySource.clear();
+      _draftBySource.clear();
+      _warningBySource.clear();
       _initialDraftBySource[LocalLyricSource.embedded] =
           inspection.embeddedText ?? '';
       _initialDraftBySource[LocalLyricSource.sidecar] =
@@ -215,14 +315,27 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
             inspection.hasDecodingWarning;
       }
 
-      _setEditorText(initialText);
+      final detectedFormat = provider.detectPreferredOutputFormat(initialText);
+      final detectedLayout = provider.detectPreferredTranslationLayout(
+        initialText,
+      );
+
+      _activeSource = initialSource;
+      _outputFormat = detectedFormat;
+      _translationLayout = detectedLayout;
+      _hasDecodingWarning = initialWarning;
+      _historyFor(initialSource).reset(
+        _buildSnapshot(
+          text: initialText,
+          outputFormat: detectedFormat,
+          translationLayout: detectedLayout,
+          hasDecodingWarning: initialWarning,
+        ),
+      );
+      _applyEditorText(initialText);
+
       setState(() {
         _inspection = inspection;
-        _activeSource = initialSource;
-        if (initialText.trim().isNotEmpty) {
-          _outputFormat = provider.detectPreferredOutputFormat(initialText);
-        }
-        _hasDecodingWarning = initialWarning;
         _loadErrorMessage = null;
         _isLoading = false;
       });
@@ -257,24 +370,38 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
     }
     _draftBySource[_activeSource] = _textController.text;
     _warningBySource[_activeSource] = _hasDecodingWarning;
+    if (_activeHistory.isInitialized) {
+      _activeHistory.updateCurrentSelection(_textController.selection);
+    }
 
-    final nextText =
-        _draftBySource[source] ??
-        (source == LocalLyricSource.embedded
-            ? (inspection.embeddedText ?? '')
-            : (inspection.sidecarText ?? ''));
-    final nextWarning =
-        _warningBySource[source] ??
-        (source == LocalLyricSource.sidecar && inspection.hasDecodingWarning);
     final provider = context.read<LyricsProvider>();
-    _setEditorText(nextText);
-    setState(() {
-      _activeSource = source;
-      _hasDecodingWarning = nextWarning;
-      if (nextText.trim().isNotEmpty) {
-        _outputFormat = provider.detectPreferredOutputFormat(nextText);
-      }
-    });
+    _activeSource = source;
+    final targetHistory = _historyFor(source);
+    if (!targetHistory.isInitialized) {
+      final nextText =
+          _draftBySource[source] ??
+          (source == LocalLyricSource.embedded
+              ? (inspection.embeddedText ?? '')
+              : (inspection.sidecarText ?? ''));
+      final nextWarning =
+          _warningBySource[source] ??
+          (source == LocalLyricSource.sidecar && inspection.hasDecodingWarning);
+      final detectedFormat = provider.detectPreferredOutputFormat(nextText);
+      final detectedLayout = provider.detectPreferredTranslationLayout(
+        nextText,
+      );
+      targetHistory.reset(
+        _buildSnapshot(
+          text: nextText,
+          outputFormat: detectedFormat,
+          translationLayout: detectedLayout,
+          hasDecodingWarning: nextWarning,
+        ),
+      );
+    }
+
+    _applySnapshot(targetHistory.current!);
+    setState(() {});
   }
 
   Future<void> _importFromFile() async {
@@ -284,15 +411,19 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
     try {
       final loaded = await provider.pickAndReadExternalLyricFile();
       if (!mounted || loaded == null) return;
-      _setEditorText(loaded.text);
-      _draftBySource[_activeSource] = loaded.text;
-      _warningBySource[_activeSource] = loaded.hasDecodingWarning;
-      setState(() {
-        _hasDecodingWarning = loaded.hasDecodingWarning;
-        if (loaded.text.trim().isNotEmpty) {
-          _outputFormat = provider.detectPreferredOutputFormat(loaded.text);
-        }
-      });
+      final detectedFormat = provider.detectPreferredOutputFormat(loaded.text);
+      final detectedLayout = provider.detectPreferredTranslationLayout(
+        loaded.text,
+      );
+      final snapshot = _buildSnapshot(
+        text: loaded.text,
+        outputFormat: detectedFormat,
+        translationLayout: detectedLayout,
+        hasDecodingWarning: loaded.hasDecodingWarning,
+      );
+      _activeHistory.commit(snapshot);
+      _applySnapshot(snapshot);
+      setState(() {});
     } catch (error) {
       if (!mounted) return;
       final l10n = AppLocalizations.of(context)!;
@@ -305,6 +436,78 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
         setState(() => _isImporting = false);
       }
     }
+  }
+
+  void _onOutputFormatChanged(LyricOutputFormat nextFormat) {
+    if (_isBusy || _isLoading || _loadErrorMessage != null) return;
+    final provider = context.read<LyricsProvider>();
+    final raw = _textController.text;
+
+    var nextLayout = _translationLayout;
+    if (raw.trim().isNotEmpty && nextLayout == LyricTranslationLayout.none) {
+      final detectedLayout = provider.detectPreferredTranslationLayout(raw);
+      if (detectedLayout != LyricTranslationLayout.none) {
+        nextLayout = detectedLayout;
+      }
+    }
+
+    final converted = raw.trim().isEmpty
+        ? raw
+        : provider.formatRawLyricsText(
+            raw,
+            item: widget.item,
+            outputFormat: nextFormat,
+            translationLayout: nextLayout,
+          );
+
+    if (converted == raw &&
+        nextFormat == _outputFormat &&
+        nextLayout == _translationLayout) {
+      return;
+    }
+
+    final snapshot = _buildSnapshot(
+      text: converted,
+      outputFormat: nextFormat,
+      translationLayout: nextLayout,
+      hasDecodingWarning: _hasDecodingWarning,
+    );
+    _activeHistory.commit(snapshot);
+    _applySnapshot(snapshot);
+    setState(() {});
+  }
+
+  void _onTranslationLayoutChanged(LyricTranslationLayout nextLayout) {
+    if (_isBusy ||
+        _isLoading ||
+        _loadErrorMessage != null ||
+        _outputFormat == LyricOutputFormat.ttml) {
+      return;
+    }
+    final provider = context.read<LyricsProvider>();
+    final raw = _textController.text;
+    final converted = raw.trim().isEmpty
+        ? raw
+        : provider.formatRawLyricsText(
+            raw,
+            item: widget.item,
+            outputFormat: _outputFormat,
+            translationLayout: nextLayout,
+          );
+
+    if (converted == raw && nextLayout == _translationLayout) {
+      return;
+    }
+
+    final snapshot = _buildSnapshot(
+      text: converted,
+      outputFormat: _outputFormat,
+      translationLayout: nextLayout,
+      hasDecodingWarning: _hasDecodingWarning,
+    );
+    _activeHistory.commit(snapshot);
+    _applySnapshot(snapshot);
+    setState(() {});
   }
 
   void _applyOffsetDelta(int deltaMs) {
@@ -322,12 +525,28 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
       );
       return;
     }
+    var nextLayout = _translationLayout;
+    if (nextLayout == LyricTranslationLayout.none) {
+      final detectedLayout = provider.detectPreferredTranslationLayout(raw);
+      if (detectedLayout != LyricTranslationLayout.none) {
+        nextLayout = detectedLayout;
+      }
+    }
     final shifted = provider.shiftRawLyricsText(
       raw,
       deltaMs,
       item: widget.item,
+      outputFormat: _outputFormat,
+      translationLayout: nextLayout,
     );
-    _setEditorText(shifted);
+    final snapshot = _buildSnapshot(
+      text: shifted,
+      outputFormat: _outputFormat,
+      translationLayout: nextLayout,
+      hasDecodingWarning: _hasDecodingWarning,
+    );
+    _activeHistory.commit(snapshot);
+    _applySnapshot(snapshot);
     setState(() {});
     BragiMintSnackBar.showFloating(
       context,
@@ -354,15 +573,19 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
     _offsetController.clear();
   }
 
-  void _formatLyrics() {
+  void _undo() {
     if (_isBusy || _isLoading || _loadErrorMessage != null) return;
-    final provider = context.read<LyricsProvider>();
-    final formatted = provider.formatRawLyricsText(
-      _textController.text,
-      item: widget.item,
-      outputFormat: _outputFormat,
-    );
-    _setEditorText(formatted);
+    final previous = _activeHistory.undo();
+    if (previous == null) return;
+    _applySnapshot(previous);
+    setState(() {});
+  }
+
+  void _redo() {
+    if (_isBusy || _isLoading || _loadErrorMessage != null) return;
+    final next = _activeHistory.redo();
+    if (next == null) return;
+    _applySnapshot(next);
     setState(() {});
   }
 
@@ -526,168 +749,210 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _confirmClose();
       },
-      child: Dialog(
-        insetPadding: const EdgeInsets.all(
-          AppConstants.dialogHorizontalPadding,
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: AppConstants.metadataDialogMaxWidth,
-            maxHeight: AppConstants.metadataDialogMaxHeight,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(AppConstants.dialogPadding),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+      child: Shortcuts(
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.keyZ, control: true):
+              UndoTextIntent(SelectionChangedCause.keyboard),
+          SingleActivator(LogicalKeyboardKey.keyY, control: true):
+              RedoTextIntent(SelectionChangedCause.keyboard),
+          SingleActivator(LogicalKeyboardKey.keyZ, control: true, shift: true):
+              RedoTextIntent(SelectionChangedCause.keyboard),
+        },
+        child: Actions(
+          actions: <Type, Action<Intent>>{
+            UndoTextIntent: CallbackAction<UndoTextIntent>(
+              onInvoke: (_) {
+                if (_offsetFocusNode.hasFocus) {
+                  _offsetUndoController.undo();
+                } else if (canEdit && _canUndoActive) {
+                  _undo();
+                }
+                return null;
+              },
+            ),
+            RedoTextIntent: CallbackAction<RedoTextIntent>(
+              onInvoke: (_) {
+                if (_offsetFocusNode.hasFocus) {
+                  _offsetUndoController.redo();
+                } else if (canEdit && _canRedoActive) {
+                  _redo();
+                }
+                return null;
+              },
+            ),
+          },
+          child: Dialog(
+            insetPadding: const EdgeInsets.all(
+              AppConstants.dialogHorizontalPadding,
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: AppConstants.metadataDialogMaxWidth,
+                maxHeight: AppConstants.metadataDialogMaxHeight,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(AppConstants.dialogPadding),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l10n.lyricsEditorTitle,
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: AppConstants.spacingTiny),
-                          Text(
-                            widget.item.displayTitle,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: l10n.close,
-                      onPressed: _isBusy ? null : _confirmClose,
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppConstants.spacingMediumSmall),
-                LyricsEditorToolbar(
-                  hasDualSources: hasEmbedded && hasSidecar,
-                  activeSource: _activeSource,
-                  outputFormat: _outputFormat,
-                  canEdit: canEdit,
-                  canSave: canSave,
-                  offsetController: _offsetController,
-                  onSwitchSource: _switchSource,
-                  onImportFile: _importFromFile,
-                  onOutputFormatChanged: (value) =>
-                      setState(() => _outputFormat = value),
-                  onFormatLyrics: _formatLyrics,
-                  onApplyOffsetDelta: _applyOffsetDelta,
-                  onApplyCustomOffset: _applyCustomOffset,
-                ),
-                if (_hasDecodingWarning) ...[
-                  const SizedBox(height: AppConstants.spacingSmall),
-                  const LyricsEditorDecodingWarningBanner(),
-                ],
-                const SizedBox(height: AppConstants.spacingMediumSmall),
-                Expanded(
-                  child: _isLoading
-                      ? const Center(child: CircularProgressIndicator())
-                      : hasLoadError
-                      ? Center(
+                    Row(
+                      children: [
+                        Expanded(
                           child: Column(
-                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(
-                                Icons.error_outline,
-                                size: AppConstants.iconSizeDefault,
-                                color: scheme.error,
-                              ),
-                              const SizedBox(height: AppConstants.spacingSmall),
                               Text(
-                                _loadErrorMessage!,
-                                textAlign: TextAlign.center,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: scheme.onSurfaceVariant,
+                                l10n.lyricsEditorTitle,
+                                style: theme.textTheme.titleLarge?.copyWith(
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              const SizedBox(
-                                height: AppConstants.spacingMediumSmall,
-                              ),
-                              FilledButton.tonalIcon(
-                                onPressed: _retryLoad,
-                                icon: const Icon(Icons.refresh),
-                                label: Text(l10n.retry),
+                              const SizedBox(height: AppConstants.spacingTiny),
+                              Text(
+                                widget.item.displayTitle,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ],
                           ),
-                        )
-                      : TextField(
-                          controller: _textController,
-                          enabled: canEdit,
-                          expands: true,
-                          maxLines: null,
-                          minLines: null,
-                          textAlignVertical: TextAlignVertical.top,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            height: 1.5,
-                          ),
-                          decoration: InputDecoration(
-                            hintText: l10n.lyricsEditorEmptyHint,
-                            filled: true,
-                            fillColor: scheme.surfaceContainerLowest,
-                            contentPadding: const EdgeInsets.all(
-                              AppConstants.spacingMediumSmall,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(
-                                AppConstants.borderRadiusMedium,
+                        ),
+                        IconButton(
+                          tooltip: l10n.close,
+                          onPressed: _isBusy ? null : _confirmClose,
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppConstants.spacingMediumSmall),
+                    LyricsEditorToolbar(
+                      hasDualSources: hasEmbedded && hasSidecar,
+                      activeSource: _activeSource,
+                      outputFormat: _outputFormat,
+                      translationLayout: _translationLayout,
+                      canEdit: canEdit,
+                      canSave: canSave,
+                      canUndo: _canUndoActive,
+                      canRedo: _canRedoActive,
+                      offsetController: _offsetController,
+                      offsetFocusNode: _offsetFocusNode,
+                      offsetUndoController: _offsetUndoController,
+                      onSwitchSource: _switchSource,
+                      onImportFile: _importFromFile,
+                      onOutputFormatChanged: _onOutputFormatChanged,
+                      onTranslationLayoutChanged: _onTranslationLayoutChanged,
+                      onUndo: _undo,
+                      onRedo: _redo,
+                      onApplyOffsetDelta: _applyOffsetDelta,
+                      onApplyCustomOffset: _applyCustomOffset,
+                    ),
+                    if (_hasDecodingWarning) ...[
+                      const SizedBox(height: AppConstants.spacingSmall),
+                      const LyricsEditorDecodingWarningBanner(),
+                    ],
+                    const SizedBox(height: AppConstants.spacingMediumSmall),
+                    Expanded(
+                      child: _isLoading
+                          ? const Center(child: CircularProgressIndicator())
+                          : hasLoadError
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.error_outline,
+                                    size: AppConstants.iconSizeDefault,
+                                    color: scheme.error,
+                                  ),
+                                  const SizedBox(
+                                    height: AppConstants.spacingSmall,
+                                  ),
+                                  Text(
+                                    _loadErrorMessage!,
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  const SizedBox(
+                                    height: AppConstants.spacingMediumSmall,
+                                  ),
+                                  FilledButton.tonalIcon(
+                                    onPressed: _retryLoad,
+                                    icon: const Icon(Icons.refresh),
+                                    label: Text(l10n.retry),
+                                  ),
+                                ],
                               ),
-                              borderSide: BorderSide(
-                                color: scheme.outlineVariant.withValues(
-                                  alpha: 0.6,
+                            )
+                          : TextField(
+                              controller: _textController,
+                              enabled: canEdit,
+                              expands: true,
+                              maxLines: null,
+                              minLines: null,
+                              textAlignVertical: TextAlignVertical.top,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                height: 1.5,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: l10n.lyricsEditorEmptyHint,
+                                filled: true,
+                                fillColor: scheme.surfaceContainerLowest,
+                                contentPadding: const EdgeInsets.all(
+                                  AppConstants.spacingMediumSmall,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    AppConstants.borderRadiusMedium,
+                                  ),
+                                  borderSide: BorderSide(
+                                    color: scheme.outlineVariant.withValues(
+                                      alpha: 0.6,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                ),
-                const SizedBox(height: AppConstants.spacingMedium),
-                SizedBox(
-                  width: double.infinity,
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: AppConstants.spacingSmall,
-                    runSpacing: AppConstants.spacingSmall,
-                    children: [
-                      Chip(
-                        label: Text(_syncLabel(l10n, syncType)),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      Wrap(
+                    ),
+                    const SizedBox(height: AppConstants.spacingMedium),
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         spacing: AppConstants.spacingSmall,
                         runSpacing: AppConstants.spacingSmall,
                         children: [
-                          TextButton(
-                            onPressed: _isBusy ? null : _confirmClose,
-                            child: Text(l10n.cancel),
+                          Chip(
+                            label: Text(_syncLabel(l10n, syncType)),
+                            visualDensity: VisualDensity.compact,
                           ),
-                          FilledButton.icon(
-                            onPressed: canSave ? _save : null,
-                            icon: const Icon(Icons.save_outlined),
-                            label: Text(
-                              l10n.lyricsEditorSaveToTarget(targetLabel),
-                            ),
+                          Wrap(
+                            spacing: AppConstants.spacingSmall,
+                            runSpacing: AppConstants.spacingSmall,
+                            children: [
+                              TextButton(
+                                onPressed: _isBusy ? null : _confirmClose,
+                                child: Text(l10n.cancel),
+                              ),
+                              FilledButton.icon(
+                                onPressed: canSave ? _save : null,
+                                icon: const Icon(Icons.save_outlined),
+                                label: Text(
+                                  l10n.lyricsEditorSaveToTarget(targetLabel),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
