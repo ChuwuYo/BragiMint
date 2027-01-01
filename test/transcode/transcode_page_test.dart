@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import 'package:bragimint/constants.dart';
-import 'package:bragimint/l10n/app_localizations.dart';
 import 'package:bragimint/main.dart';
 import 'package:bragimint/providers/audio_provider.dart';
 import 'package:bragimint/providers/ffmpeg_binary_provider.dart';
@@ -23,6 +22,7 @@ import 'package:bragimint/services/ffmpeg_binary_service.dart';
 import 'package:bragimint/widgets/transcode/transcode_control_panel.dart';
 
 import '../support/process_fakes.dart';
+import '../support/widget_test_harness.dart';
 
 void main() {
   testWidgets('navigates to transcode page and shows binary error', (
@@ -146,12 +146,7 @@ void main() {
             ),
             ChangeNotifierProvider(create: (_) => NavigationController()),
           ],
-          child: const MaterialApp(
-            locale: Locale('en'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Scaffold(body: TranscodeControlPanel()),
-          ),
+          child: wrapTestApp(const TranscodeControlPanel()),
         ),
       );
       await tester.pumpAndSettle();
@@ -199,7 +194,7 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider.value(
           value: provider,
-          child: _wrapApp(TranscodeItemCard(item: skippedItem)),
+          child: wrapTestApp(TranscodeItemCard(item: skippedItem)),
         ),
       );
 
@@ -213,7 +208,7 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider.value(
           value: provider,
-          child: _wrapApp(TranscodeItemCard(item: probingItem)),
+          child: wrapTestApp(TranscodeItemCard(item: probingItem)),
         ),
       );
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
@@ -227,10 +222,3 @@ class _NotifyingTranscodeProvider extends TranscodeProvider {
 
   void triggerUnrelatedNotification() => notifyListeners();
 }
-
-Widget _wrapApp(Widget child) => MaterialApp(
-  locale: const Locale('en'),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: Scaffold(body: child),
-);

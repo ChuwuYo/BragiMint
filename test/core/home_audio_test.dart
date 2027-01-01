@@ -2,13 +2,11 @@ import 'dart:io';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import 'package:bragimint/constants.dart';
-import 'package:bragimint/l10n/app_localizations.dart';
 import 'package:bragimint/l10n/app_localizations_en.dart';
 import 'package:bragimint/providers/audio_provider.dart';
 import 'package:bragimint/widgets/common/selectable_card.dart';
@@ -16,30 +14,7 @@ import 'package:bragimint/widgets/home/file_list_item.dart';
 import 'package:bragimint/widgets/home/rename_control_panel.dart';
 import 'package:bragimint/widgets/settings/rename_settings.dart';
 
-Widget _wrapApp(
-  Widget child, {
-  Locale locale = const Locale('en'),
-  TextScaler? textScaler,
-}) {
-  Widget app = MaterialApp(
-    locale: locale,
-    localizationsDelegates: const [
-      AppLocalizations.delegate,
-      GlobalMaterialLocalizations.delegate,
-      GlobalWidgetsLocalizations.delegate,
-      GlobalCupertinoLocalizations.delegate,
-    ],
-    supportedLocales: const [Locale('en'), Locale('zh')],
-    home: Scaffold(body: child),
-  );
-  if (textScaler != null) {
-    app = MediaQuery(
-      data: MediaQueryData(size: const Size(800, 600), textScaler: textScaler),
-      child: app,
-    );
-  }
-  return app;
-}
+import '../support/widget_test_harness.dart';
 
 void main() {
   group('artist separator selection', () {
@@ -199,7 +174,7 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider<AudioProvider>.value(
           value: audioProvider,
-          child: _wrapApp(const RenameControlPanel()),
+          child: wrapTestApp(const RenameControlPanel()),
         ),
       );
 
@@ -241,7 +216,7 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider.value(
           value: provider,
-          child: _wrapApp(FileListItem(file: item)),
+          child: wrapTestApp(FileListItem(file: item)),
         ),
       );
 
@@ -333,7 +308,9 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider<AudioProvider>.value(
           value: audioProvider,
-          child: _wrapApp(const SingleChildScrollView(child: RenameSettings())),
+          child: wrapTestApp(
+            const SingleChildScrollView(child: RenameSettings()),
+          ),
         ),
       );
 
