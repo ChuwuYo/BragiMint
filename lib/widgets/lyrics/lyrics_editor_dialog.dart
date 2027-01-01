@@ -325,6 +325,11 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
     if (!(_classifyTimer?.isActive ?? false)) return;
     _classifyTimer?.cancel();
     final detected = _detectSyncAndFormat(provider, text);
+    final changed =
+        detected.syncType != _syncType ||
+        detected.outputFormat != _outputFormat ||
+        detected.translationLayout != _translationLayout;
+    if (!changed) return;
     _syncType = detected.syncType;
     _outputFormat = detected.outputFormat;
     _translationLayout = detected.translationLayout;
@@ -333,6 +338,9 @@ class _LyricsEditorDialogState extends State<LyricsEditorDialog>
         outputFormat: _outputFormat,
         translationLayout: _translationLayout,
       );
+    }
+    if (mounted) {
+      setState(() {});
     }
   }
 

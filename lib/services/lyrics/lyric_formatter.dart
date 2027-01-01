@@ -233,14 +233,13 @@ class LyricFormatter {
         _trackText(line, LyricTrackType.translation) == null &&
         _trackText(line, LyricTrackType.romanization) != null;
     for (final track in tracks) {
-      if (track == LyricTrackType.translation &&
+      final text = _trackText(line, track);
+      if (text == null) continue;
+      if (track == LyricTrackType.romanization &&
           needsEmptyTranslationPlaceholder) {
         final isFirst = segments.isEmpty;
         segments.add(isFirst ? '[$timestamp]//' : '//');
-        continue;
       }
-      final text = _trackText(line, track);
-      if (text == null) continue;
       final isFirst = segments.isEmpty;
       if (track == LyricTrackType.original) {
         final rendered = _formatOriginalTrack(
