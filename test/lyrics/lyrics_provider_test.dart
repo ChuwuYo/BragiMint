@@ -863,6 +863,45 @@ void main() {
       expect(ttmlConverted, contains('<span ttm:role="x-roman">ashita</span>'));
     },
   );
+
+  test(
+    'shiftLocalLyricsText and formatLocalLyricsText keep existing partial metadata headers without injecting extra tags',
+    () {
+      final provider = LyricsProvider(
+        repository: LyricsRepository(sources: const []),
+        ioService: FakeLyricsIoService(const {}),
+      );
+      addTearDown(provider.dispose);
+
+      const raw = '[ti:Only Title]\n[00:01.00]Hello\n[00:01.00]你好';
+
+      final shifted = provider.shiftLocalLyricsText(
+        raw,
+        200,
+        outputFormat: LyricOutputFormat.lineLrc,
+        translationLayout: LyricTranslationLayout.none,
+      );
+      expect(shifted.translationLayout, LyricTranslationLayout.sameTimestamp);
+      expect(shifted.text, contains('[ti:Only Title]'));
+      expect(shifted.text, contains('[00:01.20]Hello'));
+      expect(shifted.text, contains('[00:01.20]你好'));
+      expect(shifted.text, isNot(contains('[ar:')));
+      expect(shifted.text, isNot(contains('[al:')));
+      expect(shifted.text, isNot(contains('[re:')));
+      expect(shifted.text, isNot(contains('[ve:')));
+
+      final formatted = provider.formatLocalLyricsText(
+        raw,
+        outputFormat: LyricOutputFormat.lineLrc,
+        translationLayout: LyricTranslationLayout.slashInline,
+      );
+      expect(formatted.translationLayout, LyricTranslationLayout.slashInline);
+      expect(formatted.text, contains('[ti:Only Title]'));
+      expect(formatted.text, contains('[00:01.00]Hello / 你好'));
+      expect(formatted.text, isNot(contains('[re:')));
+      expect(formatted.text, isNot(contains('[ve:')));
+    },
+  );
 }
 
 FakeLyricsIoService _makeDeferredIo({

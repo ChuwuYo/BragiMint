@@ -918,5 +918,24 @@ void main() {
         );
       },
     );
+
+    test(
+      'slashInline parsing preserves separate translation and romanization tracks for standard and verbatim LRC',
+      () {
+        final standardDoc = LyricParser.parse('[00:01.00]明日 / 明天 / ashita');
+        expect(standardDoc.lines, hasLength(1));
+        expect(standardDoc.lines.single.originalText, '明日');
+        expect(standardDoc.lines.single.translationText, '明天');
+        expect(standardDoc.lines.single.romanizationText, 'ashita');
+
+        final verbatimDoc = LyricParser.parse(
+          '[00:01.00]明[00:01.50]日[00:02.00] / 明天 / ashita',
+        );
+        expect(verbatimDoc.lines, hasLength(1));
+        expect(verbatimDoc.lines.single.originalText, '明日');
+        expect(verbatimDoc.lines.single.translationText, '明天');
+        expect(verbatimDoc.lines.single.romanizationText, 'ashita');
+      },
+    );
   });
 }
