@@ -60,6 +60,12 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
       _snapshot?.failedSources ?? const <LyricSourceId>{};
   int get _activeSourceCount => _snapshot?.activeSources.length ?? 0;
   bool get _allSourcesFailed => _snapshot?.allSourcesFailed ?? false;
+  bool get _hasSettledSource {
+    final snapshot = _snapshot;
+    return snapshot != null &&
+        (snapshot.fetchedSources.isNotEmpty ||
+            snapshot.failedSources.isNotEmpty);
+  }
 
   bool get _hasUnsavedChanges =>
       !_isSaving &&
@@ -178,6 +184,17 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
     final top = candidates.first;
     if (_selected == top) return;
     unawaited(_selectCandidate(top));
+  }
+
+  void _handleCandidateTap(LyricMatchResult match) {
+    if (_isSaving) return;
+    setState(() {
+      _userHasManuallySelected = true;
+      if (_selected != match) {
+        _hasUserModifiedSelection = true;
+      }
+    });
+    unawaited(_selectCandidate(match));
   }
 
   Future<void> _selectCandidate(LyricMatchResult match) async {
@@ -326,7 +343,7 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
         searchActionLabel: l10n.lyricsSearchAction,
         isBusy: _isSaving,
         isSearching: _isSearching,
-        allowSearchWhileSearching: _snapshot != null,
+        allowSearchWhileSearching: _hasSettledSource,
         isKeywordEmpty: _isKeywordEmpty,
         onSearch: () => _runSearch(),
         subHeader:
@@ -417,7 +434,15 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
         ),
       );
     }
+    final itemIndexByKey = <Key, int>{
+      for (var i = 0; i < candidates.length; i++)
+        ValueKey((
+          candidates[i].candidate.sourceId,
+          candidates[i].candidate.id,
+        )): i,
+    };
     final list = ListView.separated(
+      findItemIndexCallback: (key) => itemIndexByKey[key],
       itemCount: candidates.length,
       separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (context, index) {
@@ -426,6 +451,7 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
         final isSelected = _selected == match;
         final detail = _candidateDetail(candidate);
         return ListTile(
+          key: ValueKey((candidate.sourceId, candidate.id)),
           dense: true,
           isThreeLine: detail.isNotEmpty,
           selected: isSelected,
@@ -455,22 +481,13 @@ class _LyricsSearchDialogState extends State<LyricsSearchDialog>
                 Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis),
             ],
           ),
-          onTap: _isSaving
-              ? null
-              : () {
-                  _userHasManuallySelected = true;
-                  if (_selected != match) {
-                    _hasUserModifiedSelection = true;
-                  }
-                  _selectCandidate(match);
-                },
+          onTap: _isSaving ? null : () => _handleCandidateTap(match),
         );
       },
     );
-    if (!_isSearching) return list;
     return Column(
       children: [
-        const LinearProgressIndicator(minHeight: 2),
+        if (_isSearching) const LinearProgressIndicator(minHeight: 2),
         Expanded(child: list),
       ],
     );

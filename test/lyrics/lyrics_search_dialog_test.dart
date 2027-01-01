@@ -122,6 +122,26 @@ class _FailingSearchProvider extends LyricsProvider {
   }
 }
 
+List<LyricMatchResult> _matchesForIds(List<String> ids) => [
+  for (final id in ids)
+    LyricMatchResult(
+      candidate: LyricCandidate(
+        sourceId: LyricSourceId.netease,
+        id: id,
+        title: '候选 $id',
+        artists: const ['Artist'],
+      ),
+      score: 1.0,
+    ),
+];
+
+bool _tileSelected(WidgetTester tester, String title) {
+  final tile = tester.widget<ListTile>(
+    find.ancestor(of: find.text(title), matching: find.byType(ListTile)).first,
+  );
+  return tile.selected;
+}
+
 LyricSearchSnapshot _snapshotFor(
   String title, {
   Set<LyricSourceId> loadingSources = const <LyricSourceId>{},
@@ -626,6 +646,275 @@ void main() {
         ),
       );
       expect(fastTile.selected, isFalse);
+    },
+  );
+
+  testWidgets(
+    'selects the pressed candidate when a re-ranked snapshot arrives before pointer up',
+    (tester) async {
+      final provider = _ManualSearchProvider();
+      addTearDown(provider.dispose);
+
+      await _pumpDialog(tester, provider);
+      provider.requests[0].onSnapshot(
+        LyricSearchSnapshot(
+          candidates: _matchesForIds(const ['a', 'b']),
+          activeSources: const [LyricSourceId.netease, LyricSourceId.qq],
+          loadingSources: const {LyricSourceId.qq},
+          fetchedSources: const {LyricSourceId.netease},
+          failedSources: const <LyricSourceId>{},
+        ),
+      );
+      await _pumpFrames(tester);
+      expect(_tileSelected(tester, '候选 a'), isTrue);
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('候选 b')),
+      );
+      await tester.pump(const Duration(milliseconds: 10));
+
+      provider.requests[0].onSnapshot(
+        LyricSearchSnapshot(
+          candidates: _matchesForIds(const ['x', 'c', 'a', 'b']),
+          activeSources: const [LyricSourceId.netease, LyricSourceId.qq],
+          loadingSources: const {LyricSourceId.qq},
+          fetchedSources: const {LyricSourceId.netease},
+          failedSources: const <LyricSourceId>{},
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 10));
+      await gesture.up();
+      await _pumpFrames(tester);
+
+      expect(_tileSelected(tester, '候选 b'), isTrue);
+      expect(_tileSelected(tester, '候选 c'), isFalse);
+      expect(_tileSelected(tester, '候选 x'), isFalse);
+    },
+  );
+
+  testWidgets(
+    'ignores a pre-save row tap callback that runs after saving has started',
+    (tester) async {
+      final slowGate = Completer<void>();
+      final saveGate = Completer<String?>();
+      final netease = StubLyricsSource(
+        id: LyricSourceId.netease,
+        candidates: const [
+          LyricCandidate(
+            sourceId: LyricSourceId.netease,
+            id: 'keep-fast',
+            title: '晴天',
+            artists: ['周杰伦'],
+            album: '保存前首选专辑',
+            durationMs: 269000,
+          ),
+        ],
+        documents: const {
+          'keep-fast': LyricDocument(
+            lines: [LyricLine(startMs: 1000, originalText: '保存前首选歌词')],
+          ),
+        },
+      );
+      final qq = StubLyricsSource(
+        id: LyricSourceId.qq,
+        onSearch: (_, _) async {
+          await slowGate.future;
+          return const [
+            LyricCandidate(
+              sourceId: LyricSourceId.qq,
+              id: 'keep-slow',
+              title: '晴天',
+              artists: ['周杰伦'],
+              album: '保存期间慢源专辑',
+              durationMs: 269000,
+              hasVerbatimHint: true,
+            ),
+          ];
+        },
+        documents: const {
+          'keep-slow': LyricDocument(
+            lines: [LyricLine(startMs: 1000, originalText: '保存期间慢源歌词')],
+          ),
+        },
+      );
+      final provider = LyricsProvider(
+        repository: LyricsRepository(sources: [netease, qq]),
+        ioService: FakeLyricsIoService(),
+      );
+      addTearDown(provider.dispose);
+      provider.setEnabledSources(const [
+        LyricSourceId.netease,
+        LyricSourceId.qq,
+      ]);
+
+      await _pumpDialog(
+        tester,
+        provider,
+        saveTextFile:
+            ({
+              required String fileName,
+              required String content,
+              String? dialogTitle,
+              String? initialDirectory,
+              List<String>? allowedExtensions,
+            }) {
+              return saveGate.future;
+            },
+      );
+      expect(find.textContaining('保存前首选歌词'), findsOneWidget);
+
+      final staleOnTap = tester
+          .widget<ListTile>(
+            find.ancestor(
+              of: find.textContaining('保存前首选专辑'),
+              matching: find.byType(ListTile),
+            ),
+          )
+          .onTap!;
+
+      await tester.tap(find.text('下载文件'));
+      await tester.pump();
+      slowGate.complete();
+      await _pumpFrames(tester);
+      expect(find.textContaining('保存期间慢源歌词'), findsNothing);
+
+      staleOnTap();
+      await tester.pump();
+      saveGate.complete('/tmp/sunny.lrc');
+      await _pumpFrames(tester);
+
+      expect(find.textContaining('保存期间慢源歌词'), findsOneWidget);
+      expect(find.textContaining('保存前首选歌词'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'locks auto-selection when tapping the already selected candidate',
+    (tester) async {
+      final provider = _ManualSearchProvider();
+      addTearDown(provider.dispose);
+
+      await _pumpDialog(tester, provider);
+      provider.requests[0].onSnapshot(
+        LyricSearchSnapshot(
+          candidates: _matchesForIds(const ['a', 'b']),
+          activeSources: const [LyricSourceId.netease, LyricSourceId.qq],
+          loadingSources: const {LyricSourceId.qq},
+          fetchedSources: const {LyricSourceId.netease},
+          failedSources: const <LyricSourceId>{},
+        ),
+      );
+      await _pumpFrames(tester);
+      expect(_tileSelected(tester, '候选 a'), isTrue);
+
+      await tester.tap(find.text('候选 a'));
+      await _pumpFrames(tester);
+
+      provider.requests[0].onSnapshot(
+        LyricSearchSnapshot(
+          candidates: _matchesForIds(const ['c', 'a', 'b']),
+          activeSources: const [LyricSourceId.netease, LyricSourceId.qq],
+          loadingSources: const {LyricSourceId.qq},
+          fetchedSources: const {LyricSourceId.netease},
+          failedSources: const <LyricSourceId>{},
+        ),
+      );
+      await _pumpFrames(tester);
+
+      expect(_tileSelected(tester, '候选 a'), isTrue);
+      expect(_tileSelected(tester, '候选 c'), isFalse);
+    },
+  );
+
+  testWidgets('preserves list scroll offset when the search finishes', (
+    tester,
+  ) async {
+    final provider = _ManualSearchProvider();
+    addTearDown(provider.dispose);
+
+    await _pumpDialog(tester, provider);
+    final ids = [for (var i = 0; i < 30; i++) 'item-$i'];
+    provider.requests[0].onSnapshot(
+      LyricSearchSnapshot(
+        candidates: _matchesForIds(ids),
+        activeSources: const [LyricSourceId.netease, LyricSourceId.qq],
+        loadingSources: const {LyricSourceId.qq},
+        fetchedSources: const {LyricSourceId.netease},
+        failedSources: const <LyricSourceId>{},
+      ),
+    );
+    await _pumpFrames(tester);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+    final listFinder = find.byType(ListView).first;
+    await tester.drag(listFinder, const Offset(0, -240));
+    await _pumpFrames(tester);
+    final scrollableFinder = find
+        .descendant(of: listFinder, matching: find.byType(Scrollable))
+        .first;
+    final offsetBefore = tester
+        .state<ScrollableState>(scrollableFinder)
+        .position
+        .pixels;
+    expect(offsetBefore, greaterThan(0));
+
+    provider.requests[0].onSnapshot(
+      LyricSearchSnapshot(
+        candidates: _matchesForIds(ids),
+        activeSources: const [LyricSourceId.netease, LyricSourceId.qq],
+        loadingSources: const <LyricSourceId>{},
+        fetchedSources: const {LyricSourceId.netease, LyricSourceId.qq},
+        failedSources: const <LyricSourceId>{},
+      ),
+    );
+    await _pumpFrames(tester);
+
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(
+      tester.state<ScrollableState>(scrollableFinder).position.pixels,
+      moreOrLessEquals(offsetBefore),
+    );
+  });
+
+  testWidgets(
+    'keeps search disabled on the initial loading-only snapshot until a source settles',
+    (tester) async {
+      final provider = _ManualSearchProvider();
+      addTearDown(provider.dispose);
+
+      await _pumpDialog(tester, provider);
+      expect(provider.requests, hasLength(1));
+
+      final searchButton = find.widgetWithText(FilledButton, '搜索');
+      provider.requests[0].onSnapshot(
+        const LyricSearchSnapshot(
+          candidates: [],
+          activeSources: [LyricSourceId.netease, LyricSourceId.qq],
+          loadingSources: {LyricSourceId.netease, LyricSourceId.qq},
+          fetchedSources: <LyricSourceId>{},
+          failedSources: <LyricSourceId>{},
+        ),
+      );
+      await _pumpFrames(tester);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(tester.widget<FilledButton>(searchButton).onPressed, isNull);
+
+      await tester.enterText(find.byType(TextField).first, '提前重搜');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await _pumpFrames(tester);
+      expect(provider.requests, hasLength(1));
+
+      provider.requests[0].onSnapshot(
+        const LyricSearchSnapshot(
+          candidates: [],
+          activeSources: [LyricSourceId.netease, LyricSourceId.qq],
+          loadingSources: {LyricSourceId.qq},
+          fetchedSources: <LyricSourceId>{},
+          failedSources: {LyricSourceId.netease},
+        ),
+      );
+      await _pumpFrames(tester);
+      expect(tester.widget<FilledButton>(searchButton).onPressed, isNotNull);
     },
   );
 
