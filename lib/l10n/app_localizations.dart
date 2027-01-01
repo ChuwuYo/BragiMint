@@ -78,8 +78,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -2222,11 +2219,23 @@ abstract class AppLocalizations {
   /// **'No synced timestamps found to shift'**
   String get lyricsEditorOffsetNoSynced;
 
-  /// No description provided for @lyricsEditorFormatAction.
+  /// No description provided for @lyricsEditorFormatLabel.
   ///
   /// In en, this message translates to:
-  /// **'Format / Convert'**
-  String get lyricsEditorFormatAction;
+  /// **'Lyrics format'**
+  String get lyricsEditorFormatLabel;
+
+  /// No description provided for @lyricsEditorUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get lyricsEditorUndo;
+
+  /// No description provided for @lyricsEditorRedo.
+  ///
+  /// In en, this message translates to:
+  /// **'Redo'**
+  String get lyricsEditorRedo;
 
   /// No description provided for @lyricsBatchCancelled.
   ///
