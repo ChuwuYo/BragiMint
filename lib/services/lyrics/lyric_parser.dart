@@ -210,7 +210,8 @@ class LyricParser {
         var inlineCount = 0;
         var sameTimestampCount = 0;
         for (final line in parsedLines) {
-          if (cleanTranslationText(line.translationText) != null) {
+          if (cleanTranslationText(line.translationText) != null ||
+              cleanTranslationText(line.romanizationText) != null) {
             inlineCount++;
           }
         }
