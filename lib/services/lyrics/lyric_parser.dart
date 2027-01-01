@@ -217,9 +217,7 @@ class LyricParser {
         for (var i = 0; i + 1 < parsedLines.length; i++) {
           final first = parsedLines[i];
           final second = parsedLines[i + 1];
-          if (first.startMs > 0 &&
-              first.startMs == second.startMs &&
-              !second.hasVerbatimTiming &&
+          if (_isSameTimestampAuxPair(first, second) &&
               first.originalText.trim().isNotEmpty &&
               cleanTranslationText(second.originalText) != null) {
             sameTimestampCount++;
@@ -557,6 +555,7 @@ class LyricParser {
     var lastTimeMs = lineStartMs;
     int? lineEndMs;
     String? translation;
+    String? romanization;
 
     final prefix = body.substring(0, matches.first.start);
     if (prefix.trim().isNotEmpty) {
@@ -592,7 +591,9 @@ class LyricParser {
           final closed = math.max(lastTimeMs, rawTs);
           _closeLastSyllable(syllables, closed);
           lineEndMs = closed;
-          translation = cleanTranslationText(tailMatch.group(1));
+          final aux = _splitInlineAuxTracks(tailMatch.group(1)!);
+          translation = aux.translation;
+          romanization = aux.romanization;
           continue;
         }
       }
@@ -616,6 +617,7 @@ class LyricParser {
         endMs: lineEndMs,
         originalText: '',
         translationText: translation,
+        romanizationText: romanization,
       );
     }
 
@@ -625,6 +627,7 @@ class LyricParser {
       originalText: syllables.map((s) => s.text).join().trim(),
       syllables: List<LyricSyllable>.unmodifiable(syllables),
       translationText: translation,
+      romanizationText: romanization,
     );
   }
 
@@ -644,6 +647,28 @@ class LyricParser {
     _closeLastSyllable(syllables, endMs);
   }
 
+  static ({String? translation, String? romanization}) _splitInlineAuxTracks(
+    String rawTail,
+  ) {
+    const sep = AppConstants.lyricInlineTranslationSeparator;
+    final sepIndex = rawTail.indexOf(sep);
+    if (sepIndex < 0) {
+      return (translation: cleanTranslationText(rawTail), romanization: null);
+    }
+    return (
+      translation: cleanTranslationText(rawTail.substring(0, sepIndex)),
+      romanization: cleanTranslationText(
+        rawTail.substring(sepIndex + sep.length),
+      ),
+    );
+  }
+
+  static bool _isSameTimestampAuxPair(LyricLine first, LyricLine second) {
+    return first.startMs > 0 &&
+        first.startMs == second.startMs &&
+        !second.hasVerbatimTiming;
+  }
+
   static LyricLine _buildStandardLrcLine(
     int startMs,
     String body, {
@@ -651,25 +676,28 @@ class LyricParser {
   }) {
     var text = body.trim();
     String? translation;
+    String? romanization;
     if (splitInlineTranslation &&
         startMs > 0 &&
         text.contains(AppConstants.lyricInlineTranslationSeparator)) {
       final index = text.indexOf(AppConstants.lyricInlineTranslationSeparator);
       final left = text.substring(0, index).trimRight();
-      final right = cleanTranslationText(
+      final aux = _splitInlineAuxTracks(
         text.substring(
           index + AppConstants.lyricInlineTranslationSeparator.length,
         ),
       );
       if (left.isNotEmpty) {
         text = left;
-        translation = right;
+        translation = aux.translation;
+        romanization = aux.romanization;
       }
     }
     return LyricLine(
       startMs: startMs,
       originalText: text,
       translationText: translation,
+      romanizationText: romanization,
     );
   }
 
@@ -678,9 +706,7 @@ class LyricParser {
     while (i + 1 < lines.length) {
       final first = lines[i];
       final second = lines[i + 1];
-      if (first.startMs > 0 &&
-          first.startMs == second.startMs &&
-          !second.hasVerbatimTiming) {
+      if (_isSameTimestampAuxPair(first, second)) {
         if (first.originalText.trim().isEmpty &&
             second.originalText.trim().isNotEmpty) {
           lines[i] = second.copyWith(
