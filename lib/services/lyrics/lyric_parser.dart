@@ -64,6 +64,10 @@ class LyricParser {
     r'<\s*ttm:title\b[^>]*>([\s\S]*?)</\s*ttm:title\s*>',
     caseSensitive: false,
   );
+  static final RegExp _ttmlDesc = RegExp(
+    r'<\s*ttm:desc\b[^>]*>([\s\S]*?)</\s*ttm:desc\s*>',
+    caseSensitive: false,
+  );
   static final RegExp _ttmlAmllMeta = RegExp(
     r'<\s*amll:meta\b([^>]*)/?\s*>',
     caseSensitive: false,
@@ -200,28 +204,53 @@ class LyricParser {
       case LyricFormat.lineLrc:
       case LyricFormat.verbatimLrc:
       case LyricFormat.enhancedLrc:
-        final parsedLines = <LyricLine>[];
+        final entries = <({LyricLine line, String rawLine})>[];
         for (final rawLine in normalized.split('\n')) {
           final line = rawLine.trim();
           if (line.isEmpty || _metadataTag.hasMatch(line)) continue;
-          parsedLines.addAll(_parseLrcLine(line, splitInlineTranslation: true));
-        }
-        _stableSort(parsedLines);
-        var inlineCount = 0;
-        var sameTimestampCount = 0;
-        for (final line in parsedLines) {
-          if (cleanTranslationText(line.translationText) != null ||
-              cleanTranslationText(line.romanizationText) != null) {
-            inlineCount++;
+          for (final parsed in _parseLrcLine(
+            line,
+            splitInlineTranslation: false,
+          )) {
+            entries.add((line: parsed, rawLine: line));
           }
         }
-        for (var i = 0; i + 1 < parsedLines.length; i++) {
-          final first = parsedLines[i];
-          final second = parsedLines[i + 1];
+        // Stable sort by timestamp to match _parseLrc ordering.
+        final indexed =
+            [
+              for (var i = 0; i < entries.length; i++)
+                (idx: i, entry: entries[i]),
+            ]..sort((a, b) {
+              final cmp = a.entry.line.startMs.compareTo(b.entry.line.startMs);
+              return cmp != 0 ? cmp : a.idx.compareTo(b.idx);
+            });
+        final sorted = [for (final item in indexed) item.entry];
+        final inSameTimestampGroup = List<bool>.filled(sorted.length, false);
+        var sameTimestampCount = 0;
+        for (var i = 0; i + 1 < sorted.length; i++) {
+          final first = sorted[i].line;
+          final second = sorted[i + 1].line;
           if (_isSameTimestampAuxPair(first, second) &&
               first.originalText.trim().isNotEmpty &&
               cleanTranslationText(second.originalText) != null) {
             sameTimestampCount++;
+            inSameTimestampGroup[i] = true;
+            inSameTimestampGroup[i + 1] = true;
+          }
+        }
+        var inlineCount = 0;
+        for (var i = 0; i < sorted.length; i++) {
+          if (inSameTimestampGroup[i]) continue;
+          final inlineLines = _parseLrcLine(
+            sorted[i].rawLine,
+            splitInlineTranslation: true,
+          );
+          if (inlineLines.any(
+            (line) =>
+                cleanTranslationText(line.translationText) != null ||
+                cleanTranslationText(line.romanizationText) != null,
+          )) {
+            inlineCount++;
           }
         }
         if (sameTimestampCount > 0 && sameTimestampCount >= inlineCount) {
@@ -722,14 +751,16 @@ class LyricParser {
           continue;
         }
         final secondText = cleanTranslationText(second.originalText);
-        var updated = first;
-        if (cleanTranslationText(updated.translationText) == null) {
-          updated = updated.copyWith(translationText: secondText);
-        } else if (cleanTranslationText(updated.romanizationText) == null) {
-          updated = updated.copyWith(romanizationText: secondText);
+        if (cleanTranslationText(first.translationText) == null) {
+          lines[i] = first.copyWith(translationText: secondText);
+          lines.removeAt(i + 1);
+        } else if (cleanTranslationText(first.romanizationText) == null) {
+          lines[i] = first.copyWith(romanizationText: secondText);
+          lines.removeAt(i + 1);
+        } else {
+          // Both auxiliary slots are filled; keep subsequent lines intact.
+          i++;
         }
-        lines[i] = updated;
-        lines.removeAt(i + 1);
       } else {
         i++;
       }
@@ -1190,6 +1221,7 @@ class LyricParser {
     final artists = <String>[];
     String? album;
     String? by;
+    var offsetMs = 0;
     for (final metaMatch in _ttmlAmllMeta.allMatches(withoutComments)) {
       final attrs = _readXmlAttributes(metaMatch.group(1)!);
       final key = attrs['key']?.trim();
@@ -1206,12 +1238,35 @@ class LyricParser {
           by ??= value;
       }
     }
+    for (final descMatch in _ttmlDesc.allMatches(withoutComments)) {
+      final descText = _stripXmlTags(descMatch.group(1)!).trim();
+      if (descText.isEmpty) continue;
+      for (final rawPart in descText.split(' | ')) {
+        final part = rawPart.trim();
+        final colonIndex = part.indexOf(':');
+        if (colonIndex <= 0) continue;
+        final key = part.substring(0, colonIndex).trim().toLowerCase();
+        final value = part.substring(colonIndex + 1).trim();
+        if (value.isEmpty) continue;
+        switch (key) {
+          case 'artist':
+            if (artists.isEmpty) artists.add(value);
+          case 'album':
+            album ??= value;
+          case 'source':
+            by ??= value;
+          case 'offset':
+            offsetMs = int.tryParse(value) ?? offsetMs;
+        }
+      }
+    }
     return LyricDocument(
       metadata: LyricMetadata(
         title: title,
         artist: artists.isEmpty ? null : artists.join(', '),
         album: album,
         by: by,
+        offsetMs: offsetMs,
         source: source,
         rawFormat: LyricFormat.ttml,
       ),
