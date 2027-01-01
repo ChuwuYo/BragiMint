@@ -151,9 +151,10 @@ class LyricsEditorHistoryStack {
     return true;
   }
 
-  /// Records a manual text edit. Rapid single-character edits without newlines
-  /// within [manualEditCoalesceWindow] coalesce into the current manual entry,
-  /// while never overwriting the baseline or a discrete operation.
+  /// Records a manual text edit. Rapid single-character insertions/deletions
+  /// without newlines within [manualEditCoalesceWindow] coalesce into the
+  /// current manual entry, while never overwriting the baseline, discrete
+  /// commits, or multi-character / same-length replacements.
   bool recordManualEdit(LyricsEditorSnapshot next, {DateTime? now}) {
     final timestamp = now ?? DateTime.now();
     if (_index < 0) {
@@ -173,9 +174,11 @@ class LyricsEditorHistoryStack {
         _lastManualEditAt != null &&
         timestamp.difference(_lastManualEditAt!) <= manualEditCoalesceWindow;
 
-    final isSmallSingleStep =
-        (next.text.length - prev.text.length).abs() <= 1 &&
-        !_changedNewlineCount(prev.text, next.text);
+    final isSmallSingleStep = _isSingleCharStepWithoutNewline(
+      prev.text,
+      next.text,
+      next.selection,
+    );
 
     if (isWithinWindow && isSmallSingleStep) {
       _entries[_index] = next;
@@ -219,15 +222,35 @@ class LyricsEditorHistoryStack {
     _index = _entries.length - 1;
   }
 
-  static bool _changedNewlineCount(String a, String b) {
-    var countA = 0;
-    for (var i = 0; i < a.length; i++) {
-      if (a.codeUnitAt(i) == 0x0A) countA++;
+  static bool _isSingleCharStepWithoutNewline(
+    String prev,
+    String next,
+    TextSelection nextSelection,
+  ) {
+    if (!nextSelection.isCollapsed) return false;
+    if ((next.length - prev.length).abs() != 1) return false;
+
+    final minLen = prev.length < next.length ? prev.length : next.length;
+    var prefix = 0;
+    while (prefix < minLen &&
+        prev.codeUnitAt(prefix) == next.codeUnitAt(prefix)) {
+      prefix++;
     }
-    var countB = 0;
-    for (var i = 0; i < b.length; i++) {
-      if (b.codeUnitAt(i) == 0x0A) countB++;
+    var suffix = 0;
+    while (suffix < minLen - prefix &&
+        prev.codeUnitAt(prev.length - 1 - suffix) ==
+            next.codeUnitAt(next.length - 1 - suffix)) {
+      suffix++;
     }
-    return countA != countB;
+
+    final removedLen = prev.length - prefix - suffix;
+    final insertedLen = next.length - prefix - suffix;
+    if (removedLen == 0 && insertedLen == 1) {
+      return next.codeUnitAt(prefix) != 0x0A;
+    }
+    if (insertedLen == 0 && removedLen == 1) {
+      return prev.codeUnitAt(prefix) != 0x0A;
+    }
+    return false;
   }
 }

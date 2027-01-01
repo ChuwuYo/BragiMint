@@ -875,7 +875,7 @@ void main() {
         );
         expect(
           LyricParser.detectOutputFormat(
-            '<tt xmlns="http://www.w3.org/ns/ttml"><body><div>'
+            '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>'
             '<p begin="00:01.000" end="00:02.000">Hello</p></div></body></tt>',
           ),
           LyricOutputFormat.ttml,
@@ -903,7 +903,7 @@ void main() {
         );
         expect(
           LyricParser.detectTranslationLayout(
-            '<tt xmlns="http://www.w3.org/ns/ttml"><body><div>'
+            '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>'
             '<p begin="00:01.000" end="00:02.000">Hello'
             '<span ttm:role="x-translation">你好</span></p></div></body></tt>',
           ),
@@ -911,7 +911,7 @@ void main() {
         );
         expect(
           LyricParser.detectTranslationLayout(
-            '<tt xmlns="http://www.w3.org/ns/ttml"><body><div>'
+            '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>'
             '<p begin="00:01.000" end="00:02.000">Hello</p></div></body></tt>',
           ),
           LyricTranslationLayout.none,

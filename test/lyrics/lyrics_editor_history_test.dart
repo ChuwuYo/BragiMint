@@ -164,10 +164,63 @@ void main() {
         );
         expect(stack.length, 5);
 
+        // Discrete commit boundary is never overwritten by rapid typing afterward.
+        expect(stack.commit(_snap('abcd\nformatted')), isTrue);
+        expect(stack.length, 6);
+        expect(
+          stack.recordManualEdit(
+            _snap('abcd\nformatted!'),
+            now: t0.add(const Duration(milliseconds: 850)),
+          ),
+          isTrue,
+        );
+        expect(stack.length, 7);
+
+        expect(stack.undo()?.text, 'abcd\nformatted');
+        expect(stack.undo()?.text, 'abcd\nhello world');
         expect(stack.undo()?.text, 'abcd\n');
         expect(stack.undo()?.text, 'abcd');
         expect(stack.undo()?.text, 'abc');
         expect(stack.undo()?.text, 'a');
+      },
+    );
+
+    test(
+      'recordManualEdit does not coalesce same-length or multi-char replacements within window',
+      () {
+        final stack = LyricsEditorHistoryStack(
+          manualEditCoalesceWindow: const Duration(milliseconds: 500),
+        );
+        final t0 = DateTime(2027, 1, 1, 12, 0, 0);
+        stack.reset(_snap('hello'));
+
+        // Start a coalesceable single-char typing burst.
+        expect(stack.recordManualEdit(_snap('hello!'), now: t0), isTrue);
+        expect(stack.length, 2);
+
+        // Same-length replacement within window must push a new entry.
+        expect(
+          stack.recordManualEdit(
+            _snap('world!'),
+            now: t0.add(const Duration(milliseconds: 100)),
+          ),
+          isTrue,
+        );
+        expect(stack.length, 3);
+
+        // Multi-character replacement whose net length delta is +1 must also push.
+        expect(
+          stack.recordManualEdit(
+            _snap('goodbye'),
+            now: t0.add(const Duration(milliseconds: 200)),
+          ),
+          isTrue,
+        );
+        expect(stack.length, 4);
+
+        expect(stack.undo()?.text, 'world!');
+        expect(stack.undo()?.text, 'hello!');
+        expect(stack.undo()?.text, 'hello');
       },
     );
 
