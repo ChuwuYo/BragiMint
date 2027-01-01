@@ -28,19 +28,22 @@ class LyricsEditorSnapshot {
         hasDecodingWarning == other.hasDecodingWarning;
   }
 
-  /// Returns a [TextSelection] clamped within `0..text.length`.
-  TextSelection clampedSelection() {
-    final len = text.length;
+  /// Clamps [selection] within `0..textLength`, falling back to the end of text
+  /// when [selection] is invalid.
+  static TextSelection clampSelection(TextSelection selection, int textLength) {
     if (!selection.isValid) {
-      return TextSelection.collapsed(offset: len);
+      return TextSelection.collapsed(offset: textLength);
     }
     return TextSelection(
-      baseOffset: selection.baseOffset.clamp(0, len),
-      extentOffset: selection.extentOffset.clamp(0, len),
+      baseOffset: selection.baseOffset.clamp(0, textLength),
+      extentOffset: selection.extentOffset.clamp(0, textLength),
       affinity: selection.affinity,
       isDirectional: selection.isDirectional,
     );
   }
+
+  /// Returns a [TextSelection] clamped within `0..text.length`.
+  TextSelection clampedSelection() => clampSelection(selection, text.length);
 
   LyricsEditorSnapshot copyWith({
     String? text,

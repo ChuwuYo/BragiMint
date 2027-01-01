@@ -340,6 +340,7 @@ class LyricFormatOptions {
     this.trackOrder = AppConstants.defaultLyricTrackOrder,
     this.timestampPrecision = AppConstants.defaultLyricTimestampPrecision,
     this.includeMetadataHeaders = false,
+    this.includeAppSignatureHeaders = true,
     this.stripEmptyLines = true,
   });
 
@@ -348,6 +349,7 @@ class LyricFormatOptions {
   final List<LyricTrackType> trackOrder;
   final int timestampPrecision;
   final bool includeMetadataHeaders;
+  final bool includeAppSignatureHeaders;
   final bool stripEmptyLines;
 
   LyricFormatOptions copyWith({
@@ -356,6 +358,7 @@ class LyricFormatOptions {
     List<LyricTrackType>? trackOrder,
     int? timestampPrecision,
     bool? includeMetadataHeaders,
+    bool? includeAppSignatureHeaders,
     bool? stripEmptyLines,
   }) {
     return LyricFormatOptions(
@@ -365,6 +368,8 @@ class LyricFormatOptions {
       timestampPrecision: timestampPrecision ?? this.timestampPrecision,
       includeMetadataHeaders:
           includeMetadataHeaders ?? this.includeMetadataHeaders,
+      includeAppSignatureHeaders:
+          includeAppSignatureHeaders ?? this.includeAppSignatureHeaders,
       stripEmptyLines: stripEmptyLines ?? this.stripEmptyLines,
     );
   }
@@ -377,6 +382,7 @@ class LyricFormatOptions {
             other.translationLayout == translationLayout &&
             other.timestampPrecision == timestampPrecision &&
             other.includeMetadataHeaders == includeMetadataHeaders &&
+            other.includeAppSignatureHeaders == includeAppSignatureHeaders &&
             other.stripEmptyLines == stripEmptyLines &&
             listEquals(other.trackOrder, trackOrder);
   }
@@ -388,6 +394,7 @@ class LyricFormatOptions {
     Object.hashAll(trackOrder),
     timestampPrecision,
     includeMetadataHeaders,
+    includeAppSignatureHeaders,
     stripEmptyLines,
   );
 
@@ -397,5 +404,6 @@ class LyricFormatOptions {
       'translationLayout: $translationLayout, trackOrder: $trackOrder, '
       'timestampPrecision: $timestampPrecision, '
       'includeMetadataHeaders: $includeMetadataHeaders, '
+      'includeAppSignatureHeaders: $includeAppSignatureHeaders, '
       'stripEmptyLines: $stripEmptyLines)';
 }

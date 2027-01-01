@@ -88,8 +88,10 @@ class LyricFormatter {
       _appendHeader(output, 'ar', metadata.artist);
       _appendHeader(output, 'al', metadata.album);
       _appendHeader(output, 'by', _formatByHeader(metadata));
-      _appendHeader(output, 're', AppConstants.appName);
-      _appendHeader(output, 've', AppConstants.appVersion);
+      if (options.includeAppSignatureHeaders) {
+        _appendHeader(output, 're', AppConstants.appName);
+        _appendHeader(output, 've', AppConstants.appVersion);
+      }
     }
     if (metadata.offsetMs != 0) {
       output.add('[offset:${metadata.offsetMs}]');
