@@ -332,12 +332,11 @@ void main() {
       expect(find.byType(Tooltip), findsNothing);
 
       // Focus the field and enter long text without losing focus
+      const longText =
+          'This is a long text that definitely exceeds twenty five characters';
       await tester.tap(find.byType(TextFormField));
       await tester.pump();
-      await tester.enterText(
-        find.byType(TextFormField),
-        'This is a long text that definitely exceeds twenty five characters',
-      );
+      await tester.enterText(find.byType(TextFormField), longText);
       await tester.pumpAndSettle();
 
       // Still no duplicate hover Tooltip, and keyboard focus is preserved.
@@ -349,6 +348,8 @@ void main() {
             .hasFocus,
         isTrue,
       );
+      expect(controller.text, equals(longText));
+      expect(find.text(longText), findsOneWidget);
     },
   );
 

@@ -208,6 +208,34 @@ void main() {
     },
   );
 
+  test('OverflowTooltipText rejects both text and textSpan', () {
+    expect(
+      () => OverflowTooltipText(
+        text: 'a',
+        textSpan: const TextSpan(text: 'b'),
+      ),
+      throwsAssertionError,
+    );
+  });
+
+  testWidgets(
+    'OverflowTooltipText rejects WidgetSpan children instead of mis-measuring',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: OverflowTooltipText(
+              textSpan: TextSpan(
+                children: [WidgetSpan(child: SizedBox(width: 10, height: 10))],
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isA<AssertionError>());
+    },
+  );
+
   testWidgets(
     'OverflowTooltipText respects maxLines when detecting truncation',
     (tester) async {

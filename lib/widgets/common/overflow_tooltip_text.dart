@@ -8,6 +8,10 @@ import 'package:flutter/material.dart';
 /// [Text.rich] renders (ambient [DefaultTextStyle], accessibility overrides,
 /// locale and text scaler), so overflow detection never disagrees with the
 /// rendered ellipsis.
+///
+/// Only plain text and [TextSpan] trees are supported; [WidgetSpan] children
+/// require placeholder dimensions that cannot be measured before layout, so
+/// they are rejected.
 class OverflowTooltipText extends StatelessWidget {
   const OverflowTooltipText({
     super.key,
@@ -16,7 +20,10 @@ class OverflowTooltipText extends StatelessWidget {
     this.style,
     this.maxLines = 1,
     this.textAlign = TextAlign.start,
-  }) : assert(text != null || textSpan != null);
+  }) : assert(
+         (text != null) != (textSpan != null),
+         'Provide exactly one of text or textSpan.',
+       );
 
   final String? text;
   final TextSpan? textSpan;
@@ -41,6 +48,12 @@ class OverflowTooltipText extends StatelessWidget {
             ? TextSpan(style: effectiveStyle, children: <InlineSpan>[textSpan!])
             : TextSpan(text: text, style: effectiveStyle);
         final effectiveSpan = _applySpacingOverrides(context, rootSpan);
+        assert(
+          !_containsPlaceholderSpan(effectiveSpan),
+          'OverflowTooltipText does not support WidgetSpan or other '
+          'PlaceholderSpan children because their dimensions are unknown '
+          'before layout.',
+        );
 
         final painter = TextPainter(
           text: effectiveSpan,
@@ -70,6 +83,19 @@ class OverflowTooltipText extends StatelessWidget {
     );
   }
 
+  static bool _containsPlaceholderSpan(InlineSpan span) {
+    if (span is PlaceholderSpan) return true;
+    var contains = false;
+    span.visitChildren((child) {
+      if (child is PlaceholderSpan) {
+        contains = true;
+        return false;
+      }
+      return true;
+    });
+    return contains;
+  }
+
   /// Mirrors Flutter's Text.build spacing overrides on every nested [TextSpan].
   static TextSpan _applySpacingOverrides(BuildContext context, TextSpan span) {
     final lineHeightScaleFactor =
@@ -89,7 +115,11 @@ class OverflowTooltipText extends StatelessWidget {
     TextSpan apply(TextSpan current) => TextSpan(
       text: current.text,
       children: current.children
-          ?.map((child) => child is TextSpan ? apply(child) : child)
+          ?.map(
+            (child) => child is TextSpan && child.runtimeType == TextSpan
+                ? apply(child)
+                : child,
+          )
           .toList(),
       style: current.style?.merge(override) ?? override,
       recognizer: current.recognizer,
