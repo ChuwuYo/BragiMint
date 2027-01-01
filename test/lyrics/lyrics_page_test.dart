@@ -1016,6 +1016,269 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'LyricsEditorDialog auto-detects format/layout, converts immediately, disables layout under TTML, and preserves tracks regardless of global settings',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      const bilingualVerbatim =
+          '[00:01.00]明[00:01.50]日[00:02.00]\n'
+          '[00:01.00]明天\n'
+          '[00:01.00]ashita';
+
+      final io = FakeLyricsIoService(
+        {
+          '/music/bilingual.flac': const LyricTaskItem(
+            filePath: '/music/bilingual.flac',
+            fileName: 'bilingual.flac',
+            title: 'Ashita',
+            artists: ['Aimer'],
+            localSyncType: LyricSyncType.verbatim,
+            hasEmbeddedLyric: true,
+            existingLyricsText: bilingualVerbatim,
+          ),
+        },
+        {
+          '/music/bilingual.flac': const LocalLyricInspection(
+            syncType: LyricSyncType.verbatim,
+            hasEmbeddedLyric: true,
+            rawText: bilingualVerbatim,
+            embeddedText: bilingualVerbatim,
+          ),
+        },
+      );
+      final provider = LyricsProvider(
+        repository: LyricsRepository(sources: const []),
+        ioService: io,
+      );
+      addTearDown(provider.dispose);
+
+      // Global settings set to opposite values to verify strict separation.
+      provider.setOutputFormat(LyricOutputFormat.ttml);
+      provider.setTranslationLayout(LyricTranslationLayout.none);
+      provider.setTrackOrder(const [LyricTrackType.original]);
+      await provider.addFiles(['/music/bilingual.flac']);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: provider,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: LyricsEditorDialog(item: provider.items.single),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Legacy Format / Convert button is removed and no shortcut hints appear.
+      expect(find.text('格式化 / 转换'), findsNothing);
+      expect(find.textContaining('Ctrl+Z'), findsNothing);
+      expect(find.textContaining('Ctrl+Y'), findsNothing);
+
+      // Format and translation layout selectors auto-detected local lyrics.
+      final formatSelector = tester.widget<AppMenuSelector<LyricOutputFormat>>(
+        find.byType(AppMenuSelector<LyricOutputFormat>),
+      );
+      final layoutSelector = tester
+          .widget<AppMenuSelector<LyricTranslationLayout>>(
+            find.byType(AppMenuSelector<LyricTranslationLayout>),
+          );
+      expect(formatSelector.value, LyricOutputFormat.verbatimLrc);
+      expect(layoutSelector.value, LyricTranslationLayout.sameTimestamp);
+      expect(layoutSelector.enabled, isTrue);
+
+      final editorField = find.byType(TextField).last;
+
+      // Selecting translation layout converts immediately while preserving tracks.
+      await tester.tap(find.byType(AppMenuSelector<LyricTranslationLayout>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('同行 / 分隔').last);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<TextField>(editorField).controller!.text,
+        '[00:01.00]明[00:01.50]日[00:02.00] / 明天 / ashita',
+      );
+
+      // Switching format to TTML converts immediately and disables layout selector.
+      await tester.tap(find.byType(AppMenuSelector<LyricOutputFormat>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('TTML').last);
+      await tester.pumpAndSettle();
+
+      final ttmlText = tester.widget<TextField>(editorField).controller!.text;
+      expect(ttmlText, contains('<tt'));
+      expect(
+        ttmlText,
+        contains('<span ttm:role="x-translation">明天 / ashita</span>'),
+      );
+      expect(
+        tester
+            .widget<AppMenuSelector<LyricTranslationLayout>>(
+              find.byType(AppMenuSelector<LyricTranslationLayout>),
+            )
+            .enabled,
+        isFalse,
+      );
+
+      // Undo reverts TTML back to slashInline verbatim LRC and re-enables layout selector.
+      await tester.tap(find.text('上一步'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(editorField).controller!.text,
+        '[00:01.00]明[00:01.50]日[00:02.00] / 明天 / ashita',
+      );
+      expect(
+        tester
+            .widget<AppMenuSelector<LyricTranslationLayout>>(
+              find.byType(AppMenuSelector<LyricTranslationLayout>),
+            )
+            .enabled,
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'LyricsEditorDialog maintains independent per-source undo/redo stacks and silent Ctrl+Z/Ctrl+Y across all edit operations',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final io =
+          FakeLyricsIoService(
+              {
+                '/music/dual_hist.flac': const LyricTaskItem(
+                  filePath: '/music/dual_hist.flac',
+                  fileName: 'dual_hist.flac',
+                  title: 'DualHist',
+                  artists: ['Artist'],
+                  localSyncType: LyricSyncType.line,
+                  hasEmbeddedLyric: true,
+                  sidecarPath: '/music/dual_hist.lrc',
+                  existingLyricsText: '[00:01.00]Hello\n[00:01.00]你好',
+                ),
+              },
+              {
+                '/music/dual_hist.flac': const LocalLyricInspection(
+                  syncType: LyricSyncType.line,
+                  hasEmbeddedLyric: true,
+                  sidecarPath: '/music/dual_hist.lrc',
+                  rawText: '[00:01.00]Hello\n[00:01.00]你好',
+                  embeddedText: '[00:01.00]Hello\n[00:01.00]你好',
+                  sidecarText: '[00:02.00]Sidecar line',
+                ),
+              },
+            )
+            ..onReadLyricFile = (_) async =>
+                (text: '[00:05.00]Imported / 导入译文', hasDecodingWarning: false);
+      final provider = LyricsProvider(
+        repository: LyricsRepository(sources: const []),
+        ioService: io,
+        pickFiles: ({List<String>? allowedExtensions}) async => const [
+          '/music/imported.lrc',
+        ],
+      );
+      addTearDown(provider.dispose);
+      await provider.addFiles(['/music/dual_hist.flac']);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: provider,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: LyricsEditorDialog(item: provider.items.single),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final editorField = find.byType(TextField).last;
+      String currentText() =>
+          tester.widget<TextField>(editorField).controller!.text;
+
+      // 1. Offset on embedded.
+      await tester.tap(find.text('+100 ms'));
+      await tester.pumpAndSettle();
+      expect(currentText(), '[00:01.10]Hello\n[00:01.10]你好');
+
+      // 2. Translation layout conversion on embedded.
+      await tester.tap(find.byType(AppMenuSelector<LyricTranslationLayout>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('同行 / 分隔').last);
+      await tester.pumpAndSettle();
+      expect(currentText(), '[00:01.10]Hello / 你好');
+
+      // 3. File import on embedded (also auto-detects slashInline).
+      await tester.tap(find.text('导入文件'));
+      await tester.pumpAndSettle();
+      expect(currentText(), '[00:05.00]Imported / 导入译文');
+
+      // Switch to sidecar: its history stack starts clean (cannot undo).
+      await tester.tap(find.text('外挂文件'));
+      await tester.pumpAndSettle();
+      expect(currentText(), '[00:02.00]Sidecar line');
+      final undoButtonOnSidecar = tester.widget<OutlinedButton>(
+        find.ancestor(
+          of: find.text('上一步'),
+          matching: find.byType(OutlinedButton),
+        ),
+      );
+      expect(undoButtonOnSidecar.onPressed, isNull);
+
+      // Manual edit on sidecar, then silent Ctrl+Z / Ctrl+Y.
+      await tester.enterText(editorField, '[00:02.00]Sidecar edited');
+      await tester.pump();
+      expect(currentText(), '[00:02.00]Sidecar edited');
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(currentText(), '[00:02.00]Sidecar line');
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyY);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyY);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(currentText(), '[00:02.00]Sidecar edited');
+
+      // Switch back to embedded: embedded history stack is untouched!
+      await tester.tap(find.text('内嵌歌词'));
+      await tester.pumpAndSettle();
+      expect(currentText(), '[00:05.00]Imported / 导入译文');
+
+      // Undo import -> slashInline -> offset -> initial.
+      await tester.tap(find.text('上一步'));
+      await tester.pumpAndSettle();
+      expect(currentText(), '[00:01.10]Hello / 你好');
+
+      await tester.tap(find.text('上一步'));
+      await tester.pumpAndSettle();
+      expect(currentText(), '[00:01.10]Hello\n[00:01.10]你好');
+
+      await tester.tap(find.text('上一步'));
+      await tester.pumpAndSettle();
+      expect(currentText(), '[00:01.00]Hello\n[00:01.00]你好');
+
+      // Redo step via button.
+      await tester.tap(find.text('下一步'));
+      await tester.pumpAndSettle();
+      expect(currentText(), '[00:01.10]Hello\n[00:01.10]你好');
+    },
+  );
 }
 
 class _FlakyInspectLyricsIoService extends FakeLyricsIoService {
