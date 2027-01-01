@@ -224,6 +224,53 @@ void main() {
       },
     );
 
+    test(
+      'updateCurrentSelection breaks typing coalesce window and updateCurrentMetadata edits tip in place',
+      () {
+        final stack = LyricsEditorHistoryStack(
+          manualEditCoalesceWindow: const Duration(milliseconds: 500),
+        );
+        final t0 = DateTime(2027, 1, 1, 12, 0, 0);
+        stack.reset(_snap('hello'));
+
+        expect(
+          stack.recordManualEdit(
+            _snap(
+              'ahello',
+            ).copyWith(selection: const TextSelection.collapsed(offset: 1)),
+            now: t0,
+          ),
+          isTrue,
+        );
+        expect(stack.length, 2);
+
+        // Moving cursor to end ends the coalesce window even within 500 ms.
+        stack.updateCurrentSelection(const TextSelection.collapsed(offset: 6));
+        expect(
+          stack.recordManualEdit(
+            _snap('ahellob'),
+            now: t0.add(const Duration(milliseconds: 100)),
+          ),
+          isTrue,
+        );
+        expect(stack.length, 3);
+        expect(stack.undo()?.text, 'ahello');
+        expect(stack.undo()?.text, 'hello');
+
+        // Updating metadata in place does not push a new undo entry.
+        stack.updateCurrentMetadata(
+          outputFormat: LyricOutputFormat.verbatimLrc,
+          translationLayout: LyricTranslationLayout.slashInline,
+        );
+        expect(stack.canUndo, isFalse);
+        expect(stack.current?.outputFormat, LyricOutputFormat.verbatimLrc);
+        expect(
+          stack.current?.translationLayout,
+          LyricTranslationLayout.slashInline,
+        );
+      },
+    );
+
     test('clampedSelection bounds out-of-range offsets safely', () {
       const snap = LyricsEditorSnapshot(
         text: 'hi',

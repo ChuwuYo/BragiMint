@@ -941,5 +941,23 @@ void main() {
         expect(verbatimDoc.lines.single.romanizationText, 'ashita');
       },
     );
+
+    test(
+      'sameTimestamp layout detection ignores slashes in aux lines and preserves 4th+ lines',
+      () {
+        const raw =
+            '[00:01.00]Hello\n[00:01.00]Say / hi\n[00:01.00]A / B\n[00:01.00]Fourth';
+        expect(
+          LyricParser.detectTranslationLayout(raw),
+          LyricTranslationLayout.sameTimestamp,
+        );
+        final doc = LyricParser.parse(raw, splitInlineTranslation: false);
+        expect(doc.lines, hasLength(2));
+        expect(doc.lines[0].originalText, 'Hello');
+        expect(doc.lines[0].translationText, 'Say / hi');
+        expect(doc.lines[0].romanizationText, 'A / B');
+        expect(doc.lines[1].originalText, 'Fourth');
+      },
+    );
   });
 }
