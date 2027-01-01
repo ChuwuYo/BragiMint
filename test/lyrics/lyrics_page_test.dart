@@ -1114,10 +1114,8 @@ void main() {
 
       final ttmlText = tester.widget<TextField>(editorField).controller!.text;
       expect(ttmlText, contains('<tt'));
-      expect(
-        ttmlText,
-        contains('<span ttm:role="x-translation">明天 / ashita</span>'),
-      );
+      expect(ttmlText, contains('<span ttm:role="x-translation">明天</span>'));
+      expect(ttmlText, contains('<span ttm:role="x-roman">ashita</span>'));
       expect(
         tester
             .widget<AppMenuSelector<LyricTranslationLayout>>(
@@ -1127,7 +1125,31 @@ void main() {
         isFalse,
       );
 
-      // Undo reverts TTML back to slashInline verbatim LRC and re-enables layout selector.
+      // Switching format actively from TTML back to verbatim LRC re-enables layout selector.
+      await tester.tap(find.byType(AppMenuSelector<LyricOutputFormat>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('方括号逐字 LRC').last);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(editorField).controller!.text,
+        '[00:01.00]明[00:01.50]日[00:02.00] / 明天 / ashita',
+      );
+      expect(
+        tester
+            .widget<AppMenuSelector<LyricTranslationLayout>>(
+              find.byType(AppMenuSelector<LyricTranslationLayout>),
+            )
+            .enabled,
+        isTrue,
+      );
+
+      // Undo twice reverts verbatim LRC -> TTML -> slashInline verbatim LRC.
+      await tester.tap(find.text('上一步'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(editorField).controller!.text,
+        contains('<tt'),
+      );
       await tester.tap(find.text('上一步'));
       await tester.pumpAndSettle();
       expect(
@@ -1219,15 +1241,47 @@ void main() {
       await tester.pumpAndSettle();
       expect(currentText(), '[00:01.10]Hello / 你好');
 
-      // 3. File import on embedded (also auto-detects slashInline).
+      // 3. File import on embedded (also auto-detects lineLrc + slashInline).
       await tester.tap(find.text('导入文件'));
       await tester.pumpAndSettle();
       expect(currentText(), '[00:05.00]Imported / 导入译文');
+      expect(
+        tester
+            .widget<AppMenuSelector<LyricOutputFormat>>(
+              find.byType(AppMenuSelector<LyricOutputFormat>),
+            )
+            .value,
+        LyricOutputFormat.lineLrc,
+      );
+      expect(
+        tester
+            .widget<AppMenuSelector<LyricTranslationLayout>>(
+              find.byType(AppMenuSelector<LyricTranslationLayout>),
+            )
+            .value,
+        LyricTranslationLayout.slashInline,
+      );
 
-      // Switch to sidecar: its history stack starts clean (cannot undo).
+      // Switch to sidecar: its history stack starts clean (cannot undo) and selectors auto-detect.
       await tester.tap(find.text('外挂文件'));
       await tester.pumpAndSettle();
       expect(currentText(), '[00:02.00]Sidecar line');
+      expect(
+        tester
+            .widget<AppMenuSelector<LyricOutputFormat>>(
+              find.byType(AppMenuSelector<LyricOutputFormat>),
+            )
+            .value,
+        LyricOutputFormat.lineLrc,
+      );
+      expect(
+        tester
+            .widget<AppMenuSelector<LyricTranslationLayout>>(
+              find.byType(AppMenuSelector<LyricTranslationLayout>),
+            )
+            .value,
+        LyricTranslationLayout.none,
+      );
       final undoButtonOnSidecar = tester.widget<OutlinedButton>(
         find.ancestor(
           of: find.text('上一步'),
@@ -1277,6 +1331,198 @@ void main() {
       await tester.tap(find.text('下一步'));
       await tester.pumpAndSettle();
       expect(currentText(), '[00:01.10]Hello\n[00:01.10]你好');
+    },
+  );
+
+  testWidgets(
+    'LyricsEditorDialog shortcuts avoid EditableText hijack, delegate offset focus, record IME commits, guard plain text TTML, and sync dirty state on undo/save',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final io = FakeLyricsIoService(
+        {
+          '/music/edge.flac': const LyricTaskItem(
+            filePath: '/music/edge.flac',
+            fileName: 'edge.flac',
+            title: 'Edge',
+            artists: ['Artist'],
+            localSyncType: LyricSyncType.line,
+            hasEmbeddedLyric: true,
+            existingLyricsText: '[00:01.00]Hello\n[00:01.00]你好',
+          ),
+        },
+        {
+          '/music/edge.flac': const LocalLyricInspection(
+            syncType: LyricSyncType.line,
+            hasEmbeddedLyric: true,
+            rawText: '[00:01.00]Hello\n[00:01.00]你好',
+            embeddedText: '[00:01.00]Hello\n[00:01.00]你好',
+          ),
+        },
+      );
+      final provider = LyricsProvider(
+        repository: LyricsRepository(sources: const []),
+        ioService: io,
+      );
+      addTearDown(provider.dispose);
+      await provider.addFiles(['/music/edge.flac']);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: provider,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () {
+                    showDialog<void>(
+                      context: context,
+                      builder: (_) =>
+                          LyricsEditorDialog(item: provider.items.single),
+                    );
+                  },
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final offsetField = find.byType(TextField).first;
+      final editorField = find.byType(TextField).last;
+      TextEditingController editorController() =>
+          tester.widget<TextField>(editorField).controller!;
+      OutlinedButton undoButton() => tester.widget<OutlinedButton>(
+        find.ancestor(
+          of: find.text('上一步'),
+          matching: find.byType(OutlinedButton),
+        ),
+      );
+      OutlinedButton redoButton() => tester.widget<OutlinedButton>(
+        find.ancestor(
+          of: find.text('下一步'),
+          matching: find.byType(OutlinedButton),
+        ),
+      );
+
+      // 1. Perform discrete layout conversion, then focus main TextField and press Ctrl+Z / Ctrl+Shift+Z.
+      await tester.tap(find.byType(AppMenuSelector<LyricTranslationLayout>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('同行 / 分隔').last);
+      await tester.pumpAndSettle();
+      expect(editorController().text, '[00:01.00]Hello / 你好');
+
+      await tester.tap(editorField);
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(editorController().text, '[00:01.00]Hello\n[00:01.00]你好');
+      expect(
+        tester
+            .widget<AppMenuSelector<LyricTranslationLayout>>(
+              find.byType(AppMenuSelector<LyricTranslationLayout>),
+            )
+            .value,
+        LyricTranslationLayout.sameTimestamp,
+      );
+      expect(undoButton().onPressed, isNull);
+      expect(redoButton().onPressed, isNotNull);
+
+      // Ctrl+Shift+Z redoes layout conversion even while main TextField is focused.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(editorController().text, '[00:01.00]Hello / 你好');
+      expect(
+        tester
+            .widget<AppMenuSelector<LyricTranslationLayout>>(
+              find.byType(AppMenuSelector<LyricTranslationLayout>),
+            )
+            .value,
+        LyricTranslationLayout.slashInline,
+      );
+
+      // 2. Offset TextField focus delegates Ctrl+Z to offset field without undoing main lyrics stack.
+      await tester.enterText(offsetField, '250');
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(editorController().text, '[00:01.00]Hello / 你好');
+
+      // 3. IME composing commit with identical final text still records in undo stack.
+      const imeText = '[00:01.00]Hello / 你好世界';
+      editorController().value = const TextEditingValue(
+        text: imeText,
+        selection: TextSelection.collapsed(offset: imeText.length),
+        composing: TextRange(start: imeText.length - 2, end: imeText.length),
+      );
+      await tester.pump();
+      // Commit IME with identical text and collapsed composing range.
+      editorController().value = const TextEditingValue(
+        text: imeText,
+        selection: TextSelection.collapsed(offset: imeText.length),
+        composing: TextRange.empty,
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('上一步'));
+      await tester.pumpAndSettle();
+      expect(editorController().text, '[00:01.00]Hello / 你好');
+
+      // 4. Plain text switching format to TTML is a no-op (no fake history entry, layout stays enabled).
+      await tester.enterText(editorField, 'Plain line without timestamp');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(AppMenuSelector<LyricOutputFormat>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('TTML').last);
+      await tester.pumpAndSettle();
+      expect(editorController().text, 'Plain line without timestamp');
+      expect(
+        tester
+            .widget<AppMenuSelector<LyricOutputFormat>>(
+              find.byType(AppMenuSelector<LyricOutputFormat>),
+            )
+            .value,
+        LyricOutputFormat.lineLrc,
+      );
+      expect(
+        tester
+            .widget<AppMenuSelector<LyricTranslationLayout>>(
+              find.byType(AppMenuSelector<LyricTranslationLayout>),
+            )
+            .enabled,
+        isTrue,
+      );
+
+      // 5. Undo back to clean clears dirty state so Esc closes without discard prompt.
+      await tester.tap(find.text('上一步'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('上一步'));
+      await tester.pumpAndSettle();
+      expect(editorController().text, '[00:01.00]Hello\n[00:01.00]你好');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(LyricsEditorDialog), findsNothing);
     },
   );
 }
