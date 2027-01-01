@@ -1523,6 +1523,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.byType(LyricsEditorDialog), findsNothing);
+
+      // 6. Saving edited lyrics succeeds and closes cleanly without discard prompt.
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        editorField,
+        '[00:01.00]Hello Saved\n[00:01.00]你好',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.save_outlined));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(LyricsEditorDialog), findsNothing);
+      expect(
+        provider.items.single.existingLyricsText,
+        '[00:01.00]Hello Saved\n[00:01.00]你好',
+      );
     },
   );
 }
