@@ -6,6 +6,7 @@ import '../../l10n/app_localizations.dart';
 import '../../providers/lyrics_provider.dart';
 import '../../services/lyrics/lyric_source_registry.dart';
 import '../../services/lyrics/lyrics_source.dart';
+import '../common/overflow_tooltip_text.dart';
 import '../common/selectable_card.dart';
 import '../common/setting_item_header.dart';
 
@@ -226,15 +227,10 @@ class _SidecarDirectorySelector extends StatelessWidget {
                 ),
                 const SizedBox(width: AppConstants.spacingSmall),
                 Expanded(
-                  child: Tooltip(
-                    message: directory!,
-                    child: Text(
-                      directory!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurface,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  child: OverflowTooltipText(
+                    text: directory!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurface,
                     ),
                   ),
                 ),

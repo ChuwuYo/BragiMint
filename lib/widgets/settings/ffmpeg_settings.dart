@@ -9,6 +9,7 @@ import '../../services/error_message_mapper.dart';
 import '../../services/ffmpeg_binary_service.dart';
 import '../../services/ffmpeg_installer_service.dart';
 import '../common/bragimint_snack_bar.dart';
+import '../common/overflow_tooltip_text.dart';
 import '../common/selectable_card.dart';
 import '../common/setting_item_header.dart';
 import '../common/status_callout.dart';
@@ -103,15 +104,10 @@ class FfmpegSettings extends StatelessWidget {
           ),
         ),
       );
-      final pathWidget = Tooltip(
-        message: effectivePath ?? '',
-        child: Text(
-          effectivePath ?? '',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: isError ? scheme.error : scheme.onSurfaceVariant,
-          ),
+      final pathWidget = OverflowTooltipText(
+        text: effectivePath ?? '',
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: isError ? scheme.error : scheme.onSurfaceVariant,
         ),
       );
       final versionBadge = status.isFound && status.version != null

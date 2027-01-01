@@ -6,6 +6,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/audio_file.dart';
 import '../../providers/audio_provider.dart';
 import '../../services/error_message_mapper.dart';
+import '../common/overflow_tooltip_text.dart';
 import '../metadata/metadata_edit_dialog.dart';
 import '../metadata/metadata_search_dialog.dart';
 
@@ -29,14 +30,7 @@ class FileListItem extends StatelessWidget {
       ),
       child: ListTile(
         leading: _buildLeading(colorScheme),
-        title: Tooltip(
-          message: file.originalFileName,
-          child: Text(
-            file.originalFileName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
+        title: OverflowTooltipText(text: file.originalFileName),
         subtitle: _buildSubtitle(context, colorScheme),
         trailing: _buildTrailing(context, l10n, colorScheme),
       ),
@@ -192,24 +186,19 @@ class FileListItem extends StatelessWidget {
       );
     }
 
-    return Tooltip(
-      message: '${l10n.renameToPrefix}${file.newFileName ?? ''}',
-      child: Text.rich(
-        TextSpan(
-          style: Theme.of(context).textTheme.bodyMedium,
-          children: [
-            TextSpan(text: l10n.renameToPrefix),
-            TextSpan(
-              text: file.newFileName ?? '',
-              style: TextStyle(
-                color: colorScheme.primary,
-                fontWeight: FontWeight.bold,
-              ),
+    return OverflowTooltipText(
+      textSpan: TextSpan(
+        style: Theme.of(context).textTheme.bodyMedium,
+        children: [
+          TextSpan(text: l10n.renameToPrefix),
+          TextSpan(
+            text: file.newFileName ?? '',
+            style: TextStyle(
+              color: colorScheme.primary,
+              fontWeight: FontWeight.bold,
             ),
-          ],
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ),
     );
   }

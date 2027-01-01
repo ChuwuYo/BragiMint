@@ -5,6 +5,7 @@ import '../../constants.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/spectrogram_models.dart';
 import '../../providers/spectrogram_provider.dart';
+import '../common/overflow_tooltip_text.dart';
 
 /// Builds a concise objective audio spec line from probe metadata.
 String formatSpectrogramSpecs(
@@ -144,14 +145,9 @@ class _SpectrogramItemCardState extends State<SpectrogramItemCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Tooltip(
-                      message: item.fileName,
-                      child: Text(
-                        item.fileName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
+                    OverflowTooltipText(
+                      text: item.fileName,
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: AppConstants.spacingTiny),
                     Row(

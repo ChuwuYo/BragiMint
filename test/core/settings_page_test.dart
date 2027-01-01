@@ -868,6 +868,57 @@ void main() {
   );
 
   testWidgets(
+    'FfmpegSettings shows path Tooltip only when the path is truncated',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1600, 900);
+      addTearDown(tester.view.reset);
+      const longPath = r'C:\very\long\directory\path\to\ffmpeg\bin\ffmpeg.exe';
+      final provider = FfmpegBinaryProvider(
+        binaryService: _FfmpegSettingsTestBinaryService(
+          resolution: const FfmpegBinaryResolution.found(
+            FfmpegBinaryPaths(
+              ffmpegPath: longPath,
+              ffprobePath: r'C:\ffmpeg\bin\ffprobe.exe',
+              ffmpegSource: FfmpegBinarySource.systemPath,
+              ffprobeSource: FfmpegBinarySource.systemPath,
+            ),
+          ),
+          onOpenContainingFolder: (_) async => true,
+        ),
+        installerService: _OneClickTestInstallerService(),
+        autoRefresh: false,
+      );
+      await provider.refreshBinaryStatus();
+
+      Future<void> pumpWithWidth(double width) async {
+        await tester.pumpWidget(
+          ChangeNotifierProvider<FfmpegBinaryProvider>.value(
+            value: provider,
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: const Locale('zh'),
+              home: Scaffold(
+                body: SizedBox(
+                  width: width,
+                  child: const SingleChildScrollView(child: FfmpegSettings()),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await pumpWithWidth(540);
+      expect(find.byTooltip(longPath), findsOneWidget);
+      await pumpWithWidth(1400);
+      expect(find.byTooltip(longPath), findsNothing);
+    },
+  );
+
+  testWidgets(
     'FfmpegSettings shows toast on cancel without persistent callout and dismisses terminal callouts',
     (tester) async {
       final gate = Completer<void>();

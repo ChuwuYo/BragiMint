@@ -24,7 +24,6 @@ class _UnsignedDecimalFormatter extends TextInputFormatter {
 ///
 /// Complies with Material Design 3, Fluent Design, and W3C accessibility guidelines:
 /// - Supports multiline expansion ([minLines], [maxLines]) to avoid clipping.
-/// - Provides a hover [Tooltip] displaying the full text content.
 /// - Offers an optional popout modal editor ([enablePopout]) for comfortably editing long content.
 class OverflowTextField extends StatefulWidget {
   final TextEditingController controller;
@@ -67,10 +66,6 @@ class OverflowTextField extends StatefulWidget {
 }
 
 class _OverflowTextFieldState extends State<OverflowTextField> {
-  // Preserves TextFormField Element, FocusNode, and IME connection even when
-  // Flutter's Tooltip changes its internal subtree depth at the 25-char boundary.
-  final GlobalKey _fieldKey = GlobalKey();
-
   void _openPopoutEditor(BuildContext context) async {
     final l10n = AppLocalizations.of(context);
     final cancelText = l10n?.cancel ?? 'Cancel';
@@ -117,7 +112,6 @@ class _OverflowTextFieldState extends State<OverflowTextField> {
         ];
 
         final field = TextFormField(
-          key: _fieldKey,
           controller: widget.controller,
           enabled: widget.enabled,
           keyboardType: widget.keyboardType,
@@ -159,11 +153,7 @@ class _OverflowTextFieldState extends State<OverflowTextField> {
           },
         );
 
-        return Tooltip(
-          message: currentText.length > 25 ? currentText : '',
-          waitDuration: const Duration(milliseconds: 600),
-          child: field,
-        );
+        return field;
       },
     );
   }

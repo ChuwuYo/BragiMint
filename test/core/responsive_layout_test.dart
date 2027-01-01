@@ -576,6 +576,60 @@ void main() {
     },
   );
 
+  testWidgets('MyApp theme prefers plain tooltips above the target', (
+    tester,
+  ) async {
+    final ffmpegProvider = FfmpegBinaryProvider(
+      binaryService: _FakeFfmpegBinaryService(),
+      autoRefresh: false,
+    );
+    final themeController = ThemeController(
+      fontService: const _FakeSystemFontService(),
+    );
+    final localeController = LocaleController();
+    final audioProvider = AudioProvider();
+    final transcodeProvider = TranscodeProvider(ffmpegProvider: ffmpegProvider);
+    final lyricsProvider = _NoopLyricsProvider();
+    final spectrogramProvider = SpectrogramProvider(
+      ffmpegProvider: ffmpegProvider,
+    );
+    final navController = NavigationController();
+    final updateProvider = UpdateProvider();
+
+    addTearDown(() {
+      updateProvider.dispose();
+      navController.dispose();
+      spectrogramProvider.dispose();
+      lyricsProvider.dispose();
+      transcodeProvider.dispose();
+      audioProvider.dispose();
+      localeController.dispose();
+      themeController.dispose();
+      ffmpegProvider.dispose();
+    });
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: ffmpegProvider),
+          ChangeNotifierProvider.value(value: themeController),
+          ChangeNotifierProvider.value(value: localeController),
+          ChangeNotifierProvider.value(value: audioProvider),
+          ChangeNotifierProvider.value(value: transcodeProvider),
+          ChangeNotifierProvider<LyricsProvider>.value(value: lyricsProvider),
+          ChangeNotifierProvider.value(value: spectrogramProvider),
+          ChangeNotifierProvider.value(value: navController),
+          ChangeNotifierProvider.value(value: updateProvider),
+        ],
+        child: const MyApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final context = tester.element(find.byType(Navigator));
+    expect(Theme.of(context).tooltipTheme.preferBelow, isFalse);
+  });
+
   testWidgets(
     'FontPickerDialog, PopoutEditorDialog, LeftSidebar, SearchSplitDialogShell, MetadataCoverSection, and BragiMintTitleBar handle tight constraints at 1.25x text',
     (tester) async {

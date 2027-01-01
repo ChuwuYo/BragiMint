@@ -13,6 +13,7 @@ import '../common/app_menu_selector.dart';
 import '../common/bragimint_snack_bar.dart';
 import '../common/control_panel_card.dart';
 import '../common/ffmpeg_binary_banner.dart';
+import '../common/overflow_tooltip_text.dart';
 import '../common/sort_filter_buttons.dart';
 import 'spectrogram_canvas.dart';
 import 'spectrogram_item_card.dart';
@@ -595,14 +596,9 @@ class _SpectrogramDetailHeader extends StatelessWidget {
               final titleColumn = Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Tooltip(
-                    message: trackName,
-                    child: Text(
-                      trackName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium,
-                    ),
+                  OverflowTooltipText(
+                    text: trackName,
+                    style: theme.textTheme.titleMedium,
                   ),
                   Text(
                     specs,

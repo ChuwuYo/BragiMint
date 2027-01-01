@@ -245,7 +245,16 @@ void main() {
         ),
       );
 
-      expect(find.byType(Tooltip), findsAtLeastNWidgets(2));
+      final l10n = AppLocalizationsEn();
+      expect(find.byTooltip(l10n.editTags), findsOneWidget);
+      expect(find.byTooltip(l10n.metadataOnlineMatch), findsOneWidget);
+      expect(find.byTooltip(l10n.removeItem), findsOneWidget);
+      expect(find.byType(Tooltip), findsNWidgets(3));
+      expect(find.byTooltip('old_song_name.mp3'), findsNothing);
+      expect(
+        find.byTooltip('${l10n.renameToPrefix}Artist - New Title.mp3'),
+        findsNothing,
+      );
       expect(find.byIcon(Icons.close), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.close));
