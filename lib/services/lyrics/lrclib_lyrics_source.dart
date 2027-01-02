@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/lyric_document.dart';
 import 'package:bragimint/services/http_source_support.dart';
@@ -24,22 +22,38 @@ class LrclibLyricsSource extends HttpLyricsSource {
     LyricSearchQuery query, {
     int limit = AppConstants.lyricSearchLimit,
   }) async {
+    final result = await searchWithDiagnostics(query, limit: limit);
+    if (result.candidates.isEmpty) {
+      LyricSourceHelpers.throwSearchIssue(
+        result.issue,
+        uri: Uri.https('lrclib.net', '/api/search', {'q': query.keyword}),
+      );
+    }
+    return result.candidates;
+  }
+
+  @override
+  Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
+  searchWithDiagnostics(
+    LyricSearchQuery query, {
+    int limit = AppConstants.lyricSearchLimit,
+  }) async {
     final keyword = query.keyword;
-    if (keyword.isEmpty || limit <= 0) return const [];
+    if (keyword.isEmpty || limit <= 0) {
+      return (candidates: const <LyricCandidate>[], issue: null);
+    }
 
     final uri = Uri.https('lrclib.net', '/api/search', {'q': keyword});
     final response = await client.get(uri, headers: _headers).timeout(timeout);
 
-    HttpSourceSupport.ensureOk(
+    final parsed = LyricSourceHelpers.decodeSearchJsonListResponse(
       response,
-      'LRCLIB search failed with status ${response.statusCode}',
-      uri,
+      sourceLabel: 'LRCLIB',
     );
-
-    final decoded = jsonDecode(
-      utf8.decode(response.bodyBytes, allowMalformed: true),
-    );
-    if (decoded is! List) return const [];
+    final decoded = parsed.json;
+    if (decoded == null) {
+      return (candidates: const <LyricCandidate>[], issue: parsed.issue);
+    }
 
     final candidates = <LyricCandidate>[];
     for (final item in decoded) {
@@ -90,7 +104,7 @@ class LrclibLyricsSource extends HttpLyricsSource {
       );
       if (candidates.length >= limit) break;
     }
-    return candidates;
+    return (candidates: candidates, issue: null);
   }
 
   @override

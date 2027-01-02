@@ -48,7 +48,11 @@ class LyricBackedMetadataSource extends MetadataSource {
       if (issue.state == LyricSourceHealthState.parseError) {
         throw FormatException(issue.message ?? 'Invalid response');
       }
-      throw http.ClientException(issue.message ?? 'Metadata source failed');
+      if (issue.state == LyricSourceHealthState.networkError &&
+          issue.retryable) {
+        throw http.ClientException(issue.message ?? 'Metadata source failed');
+      }
+      throw StateError(issue.message ?? 'Metadata source failed');
     }
 
     return result.candidates

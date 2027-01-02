@@ -1,8 +1,5 @@
-import 'dart:convert';
-
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/lyric_document.dart';
-import 'package:bragimint/services/http_source_support.dart';
 import 'package:bragimint/services/lyrics/lyric_parser.dart';
 import 'package:bragimint/services/lyrics/lyrics_source.dart';
 
@@ -39,11 +36,31 @@ class LrcApiLyricsSource extends HttpLyricsSource {
     LyricSearchQuery query, {
     int limit = AppConstants.lyricSearchLimit,
   }) async {
-    if (limit <= 0) return const [];
+    final result = await searchWithDiagnostics(query, limit: limit);
+    if (result.candidates.isEmpty) {
+      LyricSourceHelpers.throwSearchIssue(
+        result.issue,
+        uri: Uri.parse(AppConstants.lrcApiJsonEndpoint),
+      );
+    }
+    return result.candidates;
+  }
+
+  @override
+  Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
+  searchWithDiagnostics(
+    LyricSearchQuery query, {
+    int limit = AppConstants.lyricSearchLimit,
+  }) async {
+    if (limit <= 0) {
+      return (candidates: const <LyricCandidate>[], issue: null);
+    }
     final title = query.title.trim().isNotEmpty
         ? query.title.trim()
         : query.keyword;
-    if (title.isEmpty) return const [];
+    if (title.isEmpty) {
+      return (candidates: const <LyricCandidate>[], issue: null);
+    }
 
     final artist = query.artists
         .map((a) => a.trim())
@@ -61,16 +78,14 @@ class LrcApiLyricsSource extends HttpLyricsSource {
     ).replace(queryParameters: params);
     final response = await client.get(uri, headers: _headers).timeout(timeout);
 
-    HttpSourceSupport.ensureOk(
+    final parsed = LyricSourceHelpers.decodeSearchJsonListResponse(
       response,
-      'LrcApi search failed with status ${response.statusCode}',
-      uri,
+      sourceLabel: 'LrcApi',
     );
-
-    final decoded = jsonDecode(
-      utf8.decode(response.bodyBytes, allowMalformed: true),
-    );
-    if (decoded is! List) return const [];
+    final decoded = parsed.json;
+    if (decoded == null) {
+      return (candidates: const <LyricCandidate>[], issue: parsed.issue);
+    }
 
     final candidates = <LyricCandidate>[];
     for (final item in decoded) {
@@ -127,7 +142,7 @@ class LrcApiLyricsSource extends HttpLyricsSource {
       );
       if (candidates.length >= limit) break;
     }
-    return candidates;
+    return (candidates: candidates, issue: null);
   }
 
   @override

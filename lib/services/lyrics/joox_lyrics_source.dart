@@ -59,25 +59,36 @@ class JooxLyricsSource extends HttpLyricsSource {
     if (decoded == null) {
       return (candidates: const <LyricCandidate>[], issue: parsed.issue);
     }
+    final code = decoded['code'] ?? decoded['retcode'] ?? decoded['error_code'];
+    final isSuccessCode =
+        code == null ||
+        (code is num && code == 0) ||
+        (code is String && code.trim() == '0');
+    if (!isSuccessCode) {
+      final msg = LyricSourceHelpers.firstNonEmptyString(
+        LyricSourceHelpers.firstNonEmptyString(
+          decoded['msg'],
+          decoded['message'],
+        ),
+        decoded['error'],
+      );
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          msg.isNotEmpty
+              ? 'JOOX API error $code: $msg'
+              : 'JOOX API error $code',
+        ),
+      );
+    }
     final tracks = decoded['tracks'];
     if (tracks is! List) {
-      final code = decoded['code'] ?? decoded['retcode'];
-      if (code is num && code != 0) {
-        final msg = LyricSourceHelpers.nonEmptyString(
-          decoded['msg'] ?? decoded['message'],
-        );
-        return (
-          candidates: const <LyricCandidate>[],
-          issue: LyricSourceIssue(
-            state: LyricSourceHealthState.parseError,
-            message: msg.isNotEmpty
-                ? 'JOOX API error $code: $msg'
-                : 'JOOX API error $code',
-            retryable: false,
-          ),
-        );
-      }
-      return (candidates: const <LyricCandidate>[], issue: null);
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'JOOX search returned invalid tracks payload',
+        ),
+      );
     }
 
     final candidates = <LyricCandidate>[];

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart'
     show immutable, listEquals, mapEquals, protected;
@@ -321,6 +322,89 @@ class LyricSourceHelpers {
     r'^(\d+):(\d{1,2})(?:\.(\d{1,3}))?$',
   );
 
+  static LyricSourceIssue parseError(String message) => LyricSourceIssue(
+    state: LyricSourceHealthState.parseError,
+    message: message,
+    retryable: false,
+  );
+
+  static bool isZeroCount(Object? value) {
+    if (value is num) return value == 0;
+    if (value is String) return num.tryParse(value.trim()) == 0;
+    return false;
+  }
+
+  static void throwSearchIssue(
+    LyricSourceIssue? issue, {
+    Uri? uri,
+    Duration? timeout,
+    bool includeNetworkError = false,
+  }) {
+    if (issue == null) return;
+    if (issue.statusCode != null) {
+      throw SourceHttpException(
+        issue.statusCode!,
+        issue.message ?? 'HTTP ${issue.statusCode}',
+        uri,
+        issue.retryAfterHeader,
+      );
+    }
+    if (issue.state == LyricSourceHealthState.timeout) {
+      throw TimeoutException(issue.message ?? 'Search timed out', timeout);
+    }
+    if (includeNetworkError &&
+        issue.state == LyricSourceHealthState.networkError) {
+      throw http.ClientException(issue.message ?? 'Search failed', uri);
+    }
+  }
+
+  static LyricSourceIssue issueFromError(Object error) {
+    if (error is TimeoutException) {
+      return LyricSourceIssue(
+        state: LyricSourceHealthState.timeout,
+        message: error.toString(),
+      );
+    }
+    if (error is IOException) {
+      return LyricSourceIssue(
+        state: LyricSourceHealthState.networkError,
+        message: error.toString(),
+      );
+    }
+    if (error is http.ClientException) {
+      return LyricSourceIssue(
+        state: LyricSourceHealthState.networkError,
+        message: error.toString(),
+        retryable: error is! http.RequestAbortedException,
+      );
+    }
+    return LyricSourceIssue(
+      state: LyricSourceHealthState.unknown,
+      message: error.toString(),
+      retryable: false,
+    );
+  }
+
+  static ({List<LyricCandidate> candidates, LyricSourceIssue? issue})
+  selectFallbackSearchResult({
+    required ({List<LyricCandidate> candidates, LyricSourceIssue? issue})
+    fallback,
+    required LyricSourceIssue? primaryIssue,
+  }) {
+    if (fallback.candidates.isNotEmpty) {
+      return fallback;
+    }
+    if (fallback.issue != null) {
+      if (primaryIssue != null &&
+          primaryIssue.retryable &&
+          !fallback.issue!.retryable) {
+        return (candidates: const <LyricCandidate>[], issue: primaryIssue);
+      }
+      return fallback;
+    }
+    return (candidates: const <LyricCandidate>[], issue: primaryIssue);
+  }
+
   static ({Map<String, dynamic>? json, LyricSourceIssue? issue})
   decodeSearchJsonResponse(
     http.Response response, {
@@ -343,19 +427,49 @@ class LyricSourceHelpers {
     } on FormatException {
       return (
         json: null,
-        issue: LyricSourceIssue(
-          state: LyricSourceHealthState.parseError,
-          message: '$sourceLabel search returned invalid JSON',
-        ),
+        issue: parseError('$sourceLabel search returned invalid JSON'),
       );
     }
     if (decoded == null) {
       return (
         json: null,
+        issue: parseError('$sourceLabel search returned non-object JSON'),
+      );
+    }
+    return (json: decoded, issue: null);
+  }
+
+  static ({List<dynamic>? json, LyricSourceIssue? issue})
+  decodeSearchJsonListResponse(
+    http.Response response, {
+    required String sourceLabel,
+  }) {
+    if (response.statusCode != 200) {
+      return (
+        json: null,
         issue: LyricSourceIssue(
-          state: LyricSourceHealthState.parseError,
-          message: '$sourceLabel search returned non-object JSON',
+          state: LyricSourceHealthState.httpError,
+          statusCode: response.statusCode,
+          message: '$sourceLabel search HTTP ${response.statusCode}',
+          retryAfterHeader: response.headers['retry-after'],
         ),
+      );
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(
+        utf8.decode(response.bodyBytes, allowMalformed: true),
+      );
+    } on FormatException {
+      return (
+        json: null,
+        issue: parseError('$sourceLabel search returned invalid JSON'),
+      );
+    }
+    if (decoded is! List) {
+      return (
+        json: null,
+        issue: parseError('$sourceLabel search returned non-list JSON'),
       );
     }
     return (json: decoded, issue: null);

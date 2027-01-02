@@ -1,8 +1,5 @@
-import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:http/http.dart' as http;
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/lyric_document.dart';
 import 'package:bragimint/services/http_source_support.dart';
@@ -41,7 +38,11 @@ class KugouLyricsSource extends HttpLyricsSource {
     LyricSearchQuery query, {
     int limit = AppConstants.lyricSearchLimit,
   }) async {
-    return (await searchWithDiagnostics(query, limit: limit)).candidates;
+    final result = await searchWithDiagnostics(query, limit: limit);
+    if (!_allowLyricFallback && result.candidates.isEmpty) {
+      LyricSourceHelpers.throwSearchIssue(result.issue, uri: _songSearchUri);
+    }
+    return result.candidates;
   }
 
   @override
@@ -55,57 +56,27 @@ class KugouLyricsSource extends HttpLyricsSource {
       return (candidates: const <LyricCandidate>[], issue: null);
     }
     if (!_allowLyricFallback) {
-      final primary = await _searchSongs(keyword, limit, throwOnError: true);
-      return (candidates: primary, issue: null);
+      return _searchSongs(keyword, limit);
     }
     LyricSourceIssue? primaryIssue;
     try {
-      final primary = await _searchSongs(keyword, limit, throwOnError: true);
-      if (primary.isNotEmpty) {
-        return (candidates: primary, issue: null);
+      final primary = await _searchSongs(keyword, limit);
+      if (primary.candidates.isNotEmpty) {
+        return primary;
       }
-    } on SourceHttpException catch (error) {
-      primaryIssue = LyricSourceIssue(
-        state: LyricSourceHealthState.httpError,
-        statusCode: error.statusCode,
-        message: error.message,
-        retryAfterHeader: error.retryAfterHeader,
-      );
-    } on TimeoutException catch (error) {
-      primaryIssue = LyricSourceIssue(
-        state: LyricSourceHealthState.timeout,
-        message: error.toString(),
-      );
-    } on FormatException catch (error) {
-      primaryIssue = LyricSourceIssue(
-        state: LyricSourceHealthState.parseError,
-        message: error.message,
-      );
-    } on IOException catch (error) {
-      primaryIssue = LyricSourceIssue(
-        state: LyricSourceHealthState.networkError,
-        message: error.toString(),
-      );
-    } on http.ClientException catch (error) {
-      primaryIssue = LyricSourceIssue(
-        state: LyricSourceHealthState.networkError,
-        message: error.toString(),
-      );
-    } on Object {
-      // The mobile CDN is occasionally unavailable; fall back below.
+      primaryIssue = primary.issue;
+    } on Object catch (error) {
+      primaryIssue = LyricSourceHelpers.issueFromError(error);
     }
     final fallback = await _searchLyrics(keyword, query.durationMs, limit);
-    if (fallback.candidates.isNotEmpty || fallback.issue != null) {
-      return fallback;
-    }
-    return (candidates: const <LyricCandidate>[], issue: primaryIssue);
+    return LyricSourceHelpers.selectFallbackSearchResult(
+      fallback: fallback,
+      primaryIssue: primaryIssue,
+    );
   }
 
-  Future<List<LyricCandidate>> _searchSongs(
-    String keyword,
-    int limit, {
-    bool throwOnError = false,
-  }) async {
+  Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
+  _searchSongs(String keyword, int limit) async {
     final uri = _songSearchUri.replace(
       queryParameters: {
         'format': 'json',
@@ -116,31 +87,62 @@ class KugouLyricsSource extends HttpLyricsSource {
       },
     );
     final response = await client.get(uri).timeout(timeout);
-    if (response.statusCode != 200) {
-      if (throwOnError) {
-        HttpSourceSupport.ensureOk(
-          response,
-          'Kugou song search HTTP ${response.statusCode}',
-          uri,
-        );
-      }
-      return const [];
-    }
-    final decoded = HttpSourceSupport.tryDecodeJsonObject(response.bodyBytes);
+    final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
+      response,
+      sourceLabel: 'Kugou',
+    );
+    final decoded = parsed.json;
     if (decoded == null) {
-      if (throwOnError) {
-        throw const FormatException('Kugou song search returned invalid JSON');
-      }
-      return const [];
+      return (candidates: const <LyricCandidate>[], issue: parsed.issue);
     }
     final errcode = decoded['errcode'];
-    if (errcode is num && errcode != 0) return const [];
+    if (errcode != null && (errcode is! num || errcode != 0)) {
+      final errmsg = LyricSourceHelpers.firstNonEmptyString(
+        decoded['error'],
+        decoded['errmsg'],
+      );
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          errmsg.isNotEmpty
+              ? 'Kugou song search API error $errcode: $errmsg'
+              : 'Kugou song search API error $errcode',
+        ),
+      );
+    }
     final status = decoded['status'];
-    if (status is num && status != 1) return const [];
+    if (status != null && (status is! num || status != 1)) {
+      final errmsg = LyricSourceHelpers.firstNonEmptyString(
+        decoded['error'],
+        decoded['errmsg'],
+      );
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          errmsg.isNotEmpty
+              ? 'Kugou song search status $status: $errmsg'
+              : 'Kugou song search status $status',
+        ),
+      );
+    }
     final data = decoded['data'];
-    if (data is! Map<String, dynamic>) return const [];
+    if (data is! Map<String, dynamic>) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'Kugou song search returned invalid data payload',
+        ),
+      );
+    }
     final info = data['info'];
-    if (info is! List) return const [];
+    if (info is! List) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'Kugou song search returned invalid info payload',
+        ),
+      );
+    }
 
     final candidates = <LyricCandidate>[];
     for (final item in info) {
@@ -185,7 +187,7 @@ class KugouLyricsSource extends HttpLyricsSource {
       );
       if (candidates.length >= limit) break;
     }
-    return candidates;
+    return (candidates: candidates, issue: null);
   }
 
   static ({String primary, String fallback}) _extractCoverUrls(
@@ -231,9 +233,41 @@ class KugouLyricsSource extends HttpLyricsSource {
     if (decoded == null) {
       return (candidates: const <LyricCandidate>[], issue: parsed.issue);
     }
+    final errcode = decoded['errcode'];
+    final status = decoded['status'];
+    final errcodeOk =
+        errcode == null || (errcode is num && (errcode == 0 || errcode == 200));
+    final statusOk =
+        status == null || (status is num && (status == 1 || status == 200));
+    if (!errcodeOk || !statusOk) {
+      final code = !errcodeOk ? errcode : status;
+      final errmsg = LyricSourceHelpers.firstNonEmptyString(
+        decoded['errmsg'],
+        decoded['info'],
+      );
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          errmsg.isNotEmpty
+              ? 'Kugou lyric search API error $code: $errmsg'
+              : 'Kugou lyric search API error $code',
+        ),
+      );
+    }
     final candidates = decoded['candidates'];
     if (candidates is! List) {
-      return (candidates: const <LyricCandidate>[], issue: null);
+      final errmsg = LyricSourceHelpers.firstNonEmptyString(
+        decoded['errmsg'],
+        decoded['info'],
+      );
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          errmsg.isNotEmpty
+              ? 'Kugou lyric search error: $errmsg'
+              : 'Kugou lyric search returned invalid candidates payload',
+        ),
+      );
     }
 
     final results = <LyricCandidate>[];

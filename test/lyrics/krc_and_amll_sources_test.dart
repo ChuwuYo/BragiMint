@@ -423,6 +423,160 @@ void main() {
     );
 
     test(
+      'reports parseError on business error codes and malformed payloads',
+      () async {
+        for (final primaryBody in <Map<String, dynamic>>[
+          {'status': 1, 'errcode': 500, 'error': 'denied'},
+          {'status': 0, 'errcode': 0},
+          {'status': 1, 'errcode': 0, 'data': 'bad'},
+          {
+            'status': 1,
+            'errcode': 0,
+            'data': {'info': 'bad'},
+          },
+        ]) {
+          final withFallback = KugouLyricsSource(
+            client: MockClient((request) async {
+              if (request.url.host.contains('mobilecdn')) {
+                return jsonHttpResponse(primaryBody);
+              }
+              return jsonHttpResponse({'candidates': <Object?>[]});
+            }),
+          );
+          addTearDown(withFallback.close);
+          final res = await withFallback.searchWithDiagnostics(
+            const LyricSearchQuery(title: 'Hello'),
+          );
+          expect(res.candidates, isEmpty);
+          expect(res.issue?.state, LyricSourceHealthState.parseError);
+
+          final withoutFallback = KugouLyricsSource(
+            allowLyricFallback: false,
+            client: MockClient((_) async => jsonHttpResponse(primaryBody)),
+          );
+          addTearDown(withoutFallback.close);
+          final directRes = await withoutFallback.searchWithDiagnostics(
+            const LyricSearchQuery(title: 'Hello'),
+          );
+          expect(directRes.candidates, isEmpty);
+          expect(directRes.issue?.state, LyricSourceHealthState.parseError);
+        }
+
+        final fallbackMalformed = KugouLyricsSource(
+          client: MockClient((request) async {
+            if (request.url.host.contains('mobilecdn')) {
+              return jsonHttpResponse({
+                'status': 1,
+                'errcode': 0,
+                'data': {'info': <Object?>[]},
+              });
+            }
+            return jsonHttpResponse({'errcode': 400, 'errmsg': 'bad query'});
+          }),
+        );
+        addTearDown(fallbackMalformed.close);
+        final fallbackRes = await fallbackMalformed.searchWithDiagnostics(
+          const LyricSearchQuery(title: 'Hello'),
+        );
+        expect(fallbackRes.candidates, isEmpty);
+        expect(fallbackRes.issue?.state, LyricSourceHealthState.parseError);
+        expect(fallbackRes.issue?.message, contains('bad query'));
+
+        final bothEmpty = KugouLyricsSource(
+          client: MockClient((request) async {
+            if (request.url.host.contains('mobilecdn')) {
+              return jsonHttpResponse({
+                'status': 1,
+                'errcode': 0,
+                'data': {'info': <Object?>[]},
+              });
+            }
+            return jsonHttpResponse({
+              'status': 200,
+              'errcode': 200,
+              'candidates': <Object?>[],
+            });
+          }),
+        );
+        addTearDown(bothEmpty.close);
+        final emptyRes = await bothEmpty.searchWithDiagnostics(
+          const LyricSearchQuery(title: 'Hello'),
+        );
+        expect(emptyRes.candidates, isEmpty);
+        expect(emptyRes.issue, isNull);
+
+        final fallbackErrWithEmptyList = KugouLyricsSource(
+          client: MockClient((request) async {
+            if (request.url.host.contains('mobilecdn')) {
+              return jsonHttpResponse({
+                'status': 1,
+                'errcode': 0,
+                'data': {'info': <Object?>[]},
+              });
+            }
+            return jsonHttpResponse({
+              'status': 403,
+              'errcode': 403,
+              'errmsg': 'forbidden',
+              'candidates': <Object?>[],
+            });
+          }),
+        );
+        addTearDown(fallbackErrWithEmptyList.close);
+        final fallbackErrListRes = await fallbackErrWithEmptyList
+            .searchWithDiagnostics(const LyricSearchQuery(title: 'Hello'));
+        expect(fallbackErrListRes.candidates, isEmpty);
+        expect(
+          fallbackErrListRes.issue?.state,
+          LyricSourceHealthState.parseError,
+        );
+        expect(fallbackErrListRes.issue?.message, contains('forbidden'));
+
+        final primaryRetryablePreserved = KugouLyricsSource(
+          client: MockClient((request) async {
+            if (request.url.host.contains('mobilecdn')) {
+              return http.Response('busy', 503);
+            }
+            return jsonHttpResponse({'errcode': 500, 'errmsg': 'bad'});
+          }),
+        );
+        addTearDown(primaryRetryablePreserved.close);
+        final preservedRes = await primaryRetryablePreserved
+            .searchWithDiagnostics(const LyricSearchQuery(title: 'Hello'));
+        expect(preservedRes.candidates, isEmpty);
+        expect(preservedRes.issue?.state, LyricSourceHealthState.httpError);
+        expect(preservedRes.issue?.statusCode, 503);
+
+        final fallbackRecovery = KugouLyricsSource(
+          client: MockClient((request) async {
+            if (request.url.host.contains('mobilecdn')) {
+              return jsonHttpResponse({'status': 0, 'errcode': 1001});
+            }
+            return jsonHttpResponse({
+              'status': 200,
+              'errcode': 200,
+              'candidates': [
+                {
+                  'id': '42',
+                  'accesskey': 'key42',
+                  'song': 'Hello',
+                  'singer': 'Adele',
+                  'duration': 200000,
+                },
+              ],
+            });
+          }),
+        );
+        addTearDown(fallbackRecovery.close);
+        final recoveryRes = await fallbackRecovery.searchWithDiagnostics(
+          const LyricSearchQuery(title: 'Hello'),
+        );
+        expect(recoveryRes.candidates, hasLength(1));
+        expect(recoveryRes.issue, isNull);
+      },
+    );
+
+    test(
       'fetchLyrics throws SourceHttpException when download stage returns 503',
       () async {
         final source = KugouLyricsSource(

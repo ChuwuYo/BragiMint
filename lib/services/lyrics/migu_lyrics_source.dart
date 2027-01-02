@@ -69,12 +69,46 @@ class MiguLyricsSource extends HttpLyricsSource {
     if (decoded == null) {
       return (candidates: const <LyricCandidate>[], issue: parsed.issue);
     }
+    final code = decoded['code'];
+    final isSuccessCode =
+        code == null ||
+        (code is num && code == 0) ||
+        (code is String && (code.trim() == '000000' || code.trim() == '0'));
+    if (!isSuccessCode) {
+      final info = LyricSourceHelpers.firstNonEmptyString(
+        decoded['info'],
+        decoded['msg'],
+      );
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          info.isNotEmpty
+              ? 'Migu search API error $code: $info'
+              : 'Migu search API error $code',
+        ),
+      );
+    }
     final songResultData = decoded['songResultData'];
-    final results = songResultData is Map<String, dynamic>
-        ? songResultData['result']
-        : null;
-    if (results is! List) {
+    if (songResultData is! Map<String, dynamic>) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'Migu search returned invalid songResultData payload',
+        ),
+      );
+    }
+    final results = songResultData['result'];
+    if (results == null &&
+        LyricSourceHelpers.isZeroCount(songResultData['totalCount'])) {
       return (candidates: const <LyricCandidate>[], issue: null);
+    }
+    if (results is! List) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'Migu search returned invalid songResultData.result payload',
+        ),
+      );
     }
 
     final candidates = <LyricCandidate>[];

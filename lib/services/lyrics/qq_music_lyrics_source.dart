@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:bragimint/constants.dart';
@@ -30,8 +29,28 @@ class QqMusicLyricsSource extends HttpLyricsSource {
     LyricSearchQuery query, {
     int limit = AppConstants.lyricSearchLimit,
   }) async {
+    final result = await searchWithDiagnostics(query, limit: limit);
+    if (result.candidates.isEmpty) {
+      LyricSourceHelpers.throwSearchIssue(
+        result.issue,
+        uri: _musicuUri,
+        timeout: timeout,
+        includeNetworkError: true,
+      );
+    }
+    return result.candidates;
+  }
+
+  @override
+  Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
+  searchWithDiagnostics(
+    LyricSearchQuery query, {
+    int limit = AppConstants.lyricSearchLimit,
+  }) async {
     final keyword = query.keyword;
-    if (keyword.isEmpty || limit <= 0) return const [];
+    if (keyword.isEmpty || limit <= 0) {
+      return (candidates: const <LyricCandidate>[], issue: null);
+    }
 
     final deadline = DateTime.now().add(timeout);
     final primaryTimeoutMs = (timeout.inMilliseconds * 0.6).round().clamp(
@@ -40,41 +59,40 @@ class QqMusicLyricsSource extends HttpLyricsSource {
     );
     final primaryTimeout = Duration(milliseconds: primaryTimeoutMs);
 
-    Object? primaryError;
-    StackTrace? primaryStack;
+    LyricSourceIssue? primaryIssue;
     try {
       final primary = await _searchMusicu(
         keyword,
         limit,
         timeout: primaryTimeout,
       );
-      if (primary.isNotEmpty) return primary;
-    } on Object catch (error, stack) {
-      // 主接口受限或异常时回退至 smartbox 搜索，若回退无结果则保留主接口错误
-      primaryError = error;
-      primaryStack = stack;
+      if (primary.candidates.isNotEmpty) return primary;
+      primaryIssue = primary.issue;
+    } on Object catch (error) {
+      primaryIssue = LyricSourceHelpers.issueFromError(error);
     }
 
     final remaining = deadline.difference(DateTime.now());
     if (remaining <= Duration.zero) {
-      if (primaryError != null) {
-        Error.throwWithStackTrace(primaryError, primaryStack!);
-      }
-      throw TimeoutException('QQ Music search timed out', timeout);
+      return (
+        candidates: const <LyricCandidate>[],
+        issue:
+            primaryIssue ??
+            const LyricSourceIssue(
+              state: LyricSourceHealthState.timeout,
+              message: 'QQ Music search timed out',
+            ),
+      );
     }
     final fallback = await _searchSmartbox(keyword, limit, timeout: remaining);
-    if (fallback.isNotEmpty) return fallback;
-    if (primaryError != null) {
-      Error.throwWithStackTrace(primaryError, primaryStack!);
-    }
-    return const [];
+    return LyricSourceHelpers.selectFallbackSearchResult(
+      fallback: fallback,
+      primaryIssue: primaryIssue,
+    );
   }
 
-  Future<List<LyricCandidate>> _searchMusicu(
-    String keyword,
-    int limit, {
-    required Duration timeout,
-  }) async {
+  Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
+  _searchMusicu(String keyword, int limit, {required Duration timeout}) async {
     final payload = jsonEncode({
       'comm': {
         'ct': 20,
@@ -106,26 +124,73 @@ class QqMusicLyricsSource extends HttpLyricsSource {
         )
         .timeout(timeout);
 
-    HttpSourceSupport.ensureOk(
+    final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
-      'QQ Music musicu search failed with status ${response.statusCode}',
-      _musicuUri,
+      sourceLabel: 'QQ Music musicu',
     );
-    final decoded = HttpSourceSupport.tryDecodeJsonObject(response.bodyBytes);
-    if (decoded == null) return const [];
+    final decoded = parsed.json;
+    if (decoded == null) {
+      return (candidates: const <LyricCandidate>[], issue: parsed.issue);
+    }
+    final rootCode = decoded['code'];
+    if (rootCode != null && (rootCode is! num || rootCode != 0)) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'QQ Music musicu API error $rootCode',
+        ),
+      );
+    }
     final req1 = decoded['req_1'];
-    if (req1 is! Map<String, dynamic> || req1['code'] != 0) return const [];
+    if (req1 is! Map<String, dynamic>) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'QQ Music musicu search returned invalid req_1 payload',
+        ),
+      );
+    }
+    final reqCode = req1['code'];
+    if (reqCode is! num || reqCode != 0) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'QQ Music musicu API error $reqCode',
+        ),
+      );
+    }
     final data = req1['data'];
-    if (data is! Map<String, dynamic>) return const [];
+    if (data is! Map<String, dynamic>) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'QQ Music musicu search returned invalid data payload',
+        ),
+      );
+    }
     final body = data['body'];
-    if (body is! Map<String, dynamic>) return const [];
+    if (body is! Map<String, dynamic>) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'QQ Music musicu search returned invalid body payload',
+        ),
+      );
+    }
 
     final songList =
         (body['song'] is Map<String, dynamic>
             ? (body['song'] as Map<String, dynamic>)['list']
             : null) ??
         body['item_song'];
-    if (songList is! List) return const [];
+    if (songList is! List) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'QQ Music musicu search returned invalid song list payload',
+        ),
+      );
+    }
 
     final candidates = <LyricCandidate>[];
     for (final item in songList) {
@@ -198,10 +263,11 @@ class QqMusicLyricsSource extends HttpLyricsSource {
       );
       if (candidates.length >= limit) break;
     }
-    return candidates;
+    return (candidates: candidates, issue: null);
   }
 
-  Future<List<LyricCandidate>> _searchSmartbox(
+  Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
+  _searchSmartbox(
     String keyword,
     int limit, {
     required Duration timeout,
@@ -214,20 +280,56 @@ class QqMusicLyricsSource extends HttpLyricsSource {
         .get(uri, headers: const {'Referer': 'https://y.qq.com/'})
         .timeout(timeout);
 
-    HttpSourceSupport.ensureOk(
+    final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
-      'QQ Music smartbox search failed with status ${response.statusCode}',
-      uri,
+      sourceLabel: 'QQ Music smartbox',
     );
-
-    final decoded = HttpSourceSupport.tryDecodeJsonObject(response.bodyBytes);
-    if (decoded == null) return const [];
+    final decoded = parsed.json;
+    if (decoded == null) {
+      return (candidates: const <LyricCandidate>[], issue: parsed.issue);
+    }
+    final code = decoded['code'];
+    if (code != null && (code is! num || code != 0)) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'QQ Music smartbox API error $code',
+        ),
+      );
+    }
     final data = decoded['data'];
-    if (data is! Map<String, dynamic>) return const [];
+    if (data is! Map<String, dynamic>) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'QQ Music smartbox search returned invalid data payload',
+        ),
+      );
+    }
     final song = data['song'];
-    if (song is! Map<String, dynamic>) return const [];
+    if (song == null && code == 0) {
+      return (candidates: const <LyricCandidate>[], issue: null);
+    }
+    if (song is! Map<String, dynamic>) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'QQ Music smartbox search returned invalid song payload',
+        ),
+      );
+    }
     final items = song['itemlist'];
-    if (items is! List) return const [];
+    if (items == null && LyricSourceHelpers.isZeroCount(song['count'])) {
+      return (candidates: const <LyricCandidate>[], issue: null);
+    }
+    if (items is! List) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'QQ Music smartbox search returned invalid itemlist payload',
+        ),
+      );
+    }
 
     final candidates = <LyricCandidate>[];
     for (final item in items) {
@@ -261,7 +363,7 @@ class QqMusicLyricsSource extends HttpLyricsSource {
       );
       if (candidates.length >= limit) break;
     }
-    return candidates;
+    return (candidates: candidates, issue: null);
   }
 
   @override

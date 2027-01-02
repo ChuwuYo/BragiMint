@@ -68,11 +68,42 @@ class KuwoLyricsSource extends HttpLyricsSource {
     if (decoded == null) {
       return (candidates: const <LyricCandidate>[], issue: parsed.issue);
     }
-    if (decoded['abslist'] is! List) {
-      return (candidates: const <LyricCandidate>[], issue: null);
+    final code = decoded['code'];
+    final isSuccessCode =
+        code == null ||
+        (code is num && (code == 0 || code == 200)) ||
+        (code is String && (code.trim() == '0' || code.trim() == '200'));
+    if (!isSuccessCode) {
+      final msg = LyricSourceHelpers.firstNonEmptyString(
+        decoded['msg'],
+        decoded['message'],
+      );
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          msg.isNotEmpty
+              ? 'Kuwo search API error $code: $msg'
+              : 'Kuwo search API error $code',
+        ),
+      );
+    }
+    final abslist = decoded['abslist'];
+    if (abslist is! List) {
+      final msg = LyricSourceHelpers.firstNonEmptyString(
+        decoded['msg'],
+        decoded['message'],
+      );
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          msg.isNotEmpty
+              ? 'Kuwo search error: $msg'
+              : 'Kuwo search returned invalid abslist payload',
+        ),
+      );
     }
     final results = <LyricCandidate>[];
-    for (final item in decoded['abslist'] as List) {
+    for (final item in abslist) {
       if (item is! Map<String, dynamic>) continue;
       final rid = _unescape(_string(item['MUSICRID'])).isNotEmpty
           ? _unescape(_string(item['MUSICRID']))
