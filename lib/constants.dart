@@ -772,12 +772,8 @@ class AppConstants {
   static const double sidebarBadgeTopOffset = -5.0;
   static const double sidebarBadgeEndOffset = -6.0;
 
-  /// 清空列表从禁用变为可用时的短暂高亮提示（自动淡出，不留持久标记）。
-  static const Duration clearListHighlightDuration = Duration(
-    milliseconds: 1400,
-  );
-  static const double clearListHighlightAlpha = 0.14;
-  static const double clearListHighlightBorderAlpha = 0.4;
+  /// 清空列表可用时常驻的浅主题色底不透明度（禁用时不叠加底色）。
+  static const double clearListHighlightAlpha = 0.12;
   static const String monospaceFontFamily = 'monospace';
   static const String updateAssetPlatformWindowsX64 = 'windows-x64';
   static const String updateAssetPlatformLinuxX64 = 'linux-x64';

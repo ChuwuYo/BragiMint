@@ -264,12 +264,12 @@ class _LeftSidebarState extends State<LeftSidebar> {
                                     };
                                     tooltipOverride = null;
                                   }
-                                  return _SidebarClearItem(
+                                  return _SidebarItem(
                                     icon: Icons.delete_sweep_outlined,
                                     label: l10n.clearList,
                                     tooltipOverride: tooltipOverride,
                                     expanded: expanded,
-                                    canClear: canClear,
+                                    highlighted: canClear,
                                     onPressed: !canClear
                                         ? null
                                         : () async {
@@ -312,7 +312,7 @@ class _LeftSidebarState extends State<LeftSidebar> {
   }
 }
 
-/// 普通可点击侧边栏项，支持可选小圆点标记与短暂高亮提示。
+/// 普通可点击侧边栏项，支持可选小圆点标记与浅底色强调。
 class _SidebarItem extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -322,7 +322,7 @@ class _SidebarItem extends StatelessWidget {
   final bool showBadge;
   final Key? badgeKey;
   final bool isActive;
-  final double highlightIntensity;
+  final bool highlighted;
   final VoidCallback? onPressed;
 
   const _SidebarItem({
@@ -335,22 +335,15 @@ class _SidebarItem extends StatelessWidget {
     this.showBadge = false,
     this.badgeKey,
     this.isActive = false,
-    this.highlightIntensity = 0.0,
+    this.highlighted = false,
   });
 
   Widget _wrapHighlight(Widget child, ColorScheme scheme) {
-    if (highlightIntensity <= 0) return child;
+    if (!highlighted) return child;
     return DecoratedBox(
-      key: const Key('clear-list-highlight'),
       decoration: BoxDecoration(
         color: scheme.primary.withValues(
-          alpha: AppConstants.clearListHighlightAlpha * highlightIntensity,
-        ),
-        border: Border.all(
-          color: scheme.primary.withValues(
-            alpha:
-                AppConstants.clearListHighlightBorderAlpha * highlightIntensity,
-          ),
+          alpha: AppConstants.clearListHighlightAlpha,
         ),
       ),
       child: child,
@@ -444,81 +437,11 @@ class _SidebarItem extends StatelessWidget {
         ),
       ),
     );
-    final highlighted = _wrapHighlight(button, scheme);
+    final wrapped = _wrapHighlight(button, scheme);
     if (tooltipOverride != null) {
-      return Tooltip(message: tooltipOverride!, child: highlighted);
+      return Tooltip(message: tooltipOverride!, child: wrapped);
     }
-    return highlighted;
-  }
-}
-
-/// 清空列表按钮：仅在可清空状态由不可用变为可用（如刚添加文件）时，
-/// 短暂叠一层主题色高亮并自动淡出，帮助首次使用者注意到入口位置。
-class _SidebarClearItem extends StatefulWidget {
-  const _SidebarClearItem({
-    required this.icon,
-    required this.label,
-    required this.expanded,
-    required this.canClear,
-    required this.onPressed,
-    this.tooltipOverride,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool expanded;
-  final bool canClear;
-  final String? tooltipOverride;
-  final VoidCallback? onPressed;
-
-  @override
-  State<_SidebarClearItem> createState() => _SidebarClearItemState();
-}
-
-class _SidebarClearItemState extends State<_SidebarClearItem>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: AppConstants.clearListHighlightDuration,
-    value: 1.0,
-  );
-
-  @override
-  void didUpdateWidget(covariant _SidebarClearItem oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!oldWidget.canClear && widget.canClear) {
-      if (MediaQuery.disableAnimationsOf(context)) {
-        _controller.value = 1.0;
-      } else {
-        _controller.forward(from: 0.0);
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        final intensity = _controller.isCompleted
-            ? 0.0
-            : 1.0 - Curves.easeOut.transform(_controller.value);
-        return _SidebarItem(
-          icon: widget.icon,
-          label: widget.label,
-          expanded: widget.expanded,
-          tooltipOverride: widget.tooltipOverride,
-          highlightIntensity: intensity,
-          onPressed: widget.onPressed,
-        );
-      },
-    );
+    return wrapped;
   }
 }
 
