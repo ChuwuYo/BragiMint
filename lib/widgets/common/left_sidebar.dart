@@ -154,6 +154,7 @@ class _LeftSidebarState extends State<LeftSidebar> {
                             label: l10n.navSettings,
                             expanded: expanded,
                             showBadge: hasUpdateBadge,
+                            badgeKey: const Key('settings-update-dot'),
                             isActive: currentPage == AppPage.settings,
                             onPressed: () => context
                                 .read<NavigationController>()
@@ -268,6 +269,7 @@ class _LeftSidebarState extends State<LeftSidebar> {
                                     label: l10n.clearList,
                                     tooltipOverride: tooltipOverride,
                                     expanded: expanded,
+                                    highlighted: canClear,
                                     onPressed: !canClear
                                         ? null
                                         : () async {
@@ -310,7 +312,7 @@ class _LeftSidebarState extends State<LeftSidebar> {
   }
 }
 
-/// 普通可点击侧边栏项，支持可选 Badge 点标记。
+/// 普通可点击侧边栏项，支持可选小圆点标记与浅底色强调。
 class _SidebarItem extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -318,7 +320,9 @@ class _SidebarItem extends StatelessWidget {
   final bool expanded;
   final bool showLabel;
   final bool showBadge;
+  final Key? badgeKey;
   final bool isActive;
+  final bool highlighted;
   final VoidCallback? onPressed;
 
   const _SidebarItem({
@@ -329,8 +333,22 @@ class _SidebarItem extends StatelessWidget {
     required this.onPressed,
     this.showLabel = true,
     this.showBadge = false,
+    this.badgeKey,
     this.isActive = false,
+    this.highlighted = false,
   });
+
+  Widget _wrapHighlight(Widget child, ColorScheme scheme) {
+    if (!highlighted) return child;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.primary.withValues(
+          alpha: AppConstants.clearListHighlightAlpha,
+        ),
+      ),
+      child: child,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -341,29 +359,58 @@ class _SidebarItem extends StatelessWidget {
 
     Widget iconWidget = Icon(icon);
     if (showBadge) {
-      iconWidget = Badge(
-        smallSize: AppConstants.sidebarBadgeSize,
-        backgroundColor: scheme.primary,
-        child: iconWidget,
+      // 不用 Material Badge：其纯圆点模式忽略 offset，且直接贴死图标右上角内边缘。
+      // 这里放在图标外侧右上方，并套一圈与按钮底色一致的镂空圈，避免圆点压住齿轮线条，
+      // 保证任意主题色、亮暗色下圆点都与图标轮廓清晰分离。
+      iconWidget = Stack(
+        clipBehavior: Clip.none,
+        children: [
+          iconWidget,
+          PositionedDirectional(
+            top: AppConstants.sidebarBadgeTopOffset,
+            end: AppConstants.sidebarBadgeEndOffset,
+            child: Container(
+              key: badgeKey,
+              width: AppConstants.sidebarBadgeOuterSize,
+              height: AppConstants.sidebarBadgeOuterSize,
+              padding: const EdgeInsets.all(AppConstants.spacingTiny),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isActive
+                    ? scheme.secondaryContainer
+                    : scheme.surfaceContainerLow,
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: scheme.primary,
+                ),
+              ),
+            ),
+          ),
+        ],
       );
     }
 
     if (!showText) {
-      return ConstrainedBox(
-        constraints: const BoxConstraints(
-          minHeight: AppConstants.sidebarItemMinHeight,
-          minWidth: double.infinity,
-        ),
-        child: IconButton(
-          tooltip: tooltipOverride ?? label,
-          icon: iconWidget,
-          onPressed: onPressed,
-          style: IconButton.styleFrom(
-            shape: const RoundedRectangleBorder(),
-            backgroundColor: activeBg,
-            foregroundColor: activeFg,
+      return _wrapHighlight(
+        ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: AppConstants.sidebarItemMinHeight,
+            minWidth: double.infinity,
+          ),
+          child: IconButton(
+            tooltip: tooltipOverride ?? label,
+            icon: iconWidget,
+            onPressed: onPressed,
+            style: IconButton.styleFrom(
+              shape: const RoundedRectangleBorder(),
+              backgroundColor: activeBg,
+              foregroundColor: activeFg,
+            ),
           ),
         ),
+        scheme,
       );
     }
 
@@ -390,10 +437,11 @@ class _SidebarItem extends StatelessWidget {
         ),
       ),
     );
+    final wrapped = _wrapHighlight(button, scheme);
     if (tooltipOverride != null) {
-      return Tooltip(message: tooltipOverride!, child: button);
+      return Tooltip(message: tooltipOverride!, child: wrapped);
     }
-    return button;
+    return wrapped;
   }
 }
 

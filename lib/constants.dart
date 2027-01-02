@@ -764,7 +764,18 @@ class AppConstants {
   );
   static const double updateProgressNotifyMinDelta = 0.01;
   static const double updateNotesInlineMaxHeight = 180.0;
-  static const double sidebarBadgeSize = 6.0;
+
+  /// 侧边栏小圆点内芯直径（外圈复用 spacingTiny 作为底色镂空宽度）。
+  static const double sidebarBadgeSize = 8.0;
+  static const double sidebarBadgeOuterSize =
+      sidebarBadgeSize + spacingTiny * 2;
+  // 对称 45° 对角偏移：在展开态 18px（TextButton）与收起态 24px（IconButton）图标下，
+  // 均保证内芯与外圈底色环不覆盖齿轮字形像素，且与上方分割线保持间距。
+  static const double sidebarBadgeTopOffset = -8.0;
+  static const double sidebarBadgeEndOffset = -8.0;
+
+  /// 清空列表可用时常驻的浅主题色底不透明度（禁用时不叠加底色）。
+  static const double clearListHighlightAlpha = 0.12;
   static const String monospaceFontFamily = 'monospace';
   static const String updateAssetPlatformWindowsX64 = 'windows-x64';
   static const String updateAssetPlatformLinuxX64 = 'linux-x64';
