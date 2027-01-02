@@ -449,6 +449,7 @@ void main() {
           );
           expect(res.candidates, isEmpty);
           expect(res.issue?.state, LyricSourceHealthState.parseError);
+          expect(res.issue?.retryable, isFalse);
 
           final withoutFallback = KugouLyricsSource(
             allowLyricFallback: false,
@@ -460,6 +461,7 @@ void main() {
           );
           expect(directRes.candidates, isEmpty);
           expect(directRes.issue?.state, LyricSourceHealthState.parseError);
+          expect(directRes.issue?.retryable, isFalse);
         }
 
         final fallbackMalformed = KugouLyricsSource(
@@ -480,6 +482,7 @@ void main() {
         );
         expect(fallbackRes.candidates, isEmpty);
         expect(fallbackRes.issue?.state, LyricSourceHealthState.parseError);
+        expect(fallbackRes.issue?.retryable, isFalse);
         expect(fallbackRes.issue?.message, contains('bad query'));
 
         final bothEmpty = KugouLyricsSource(
@@ -530,6 +533,7 @@ void main() {
           fallbackErrListRes.issue?.state,
           LyricSourceHealthState.parseError,
         );
+        expect(fallbackErrListRes.issue?.retryable, isFalse);
         expect(fallbackErrListRes.issue?.message, contains('forbidden'));
 
         final primaryRetryablePreserved = KugouLyricsSource(

@@ -348,8 +348,24 @@ void main() {
     );
 
     test(
-      'lyric-backed metadata throws non-retryable StateError on unknown issues and FormatException on real HTTP 200 API errors',
+      'lyric-backed metadata throws StateError on non-retryable network/unknown issues and FormatException on real HTTP 200 API errors',
       () async {
+        final nonRetryableNetworkSource = LyricBackedMetadataSource(
+          id: MetadataSourceId.qq,
+          inner: StubLyricsSource(
+            id: LyricSourceId.qq,
+            issue: const LyricSourceIssue(
+              state: LyricSourceHealthState.networkError,
+              message: 'request aborted',
+              retryable: false,
+            ),
+          ),
+        );
+        await expectLater(
+          nonRetryableNetworkSource.search(_searchQuery),
+          throwsA(isA<StateError>()),
+        );
+
         final unknownSource = LyricBackedMetadataSource(
           id: MetadataSourceId.qq,
           inner: StubLyricsSource(
