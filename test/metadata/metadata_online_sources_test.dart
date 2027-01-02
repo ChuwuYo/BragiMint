@@ -8,6 +8,7 @@ import 'package:bragimint/services/http_source_support.dart';
 import 'package:bragimint/services/lyrics/kugou_lyrics_source.dart';
 import 'package:bragimint/services/lyrics/kuwo_lyrics_source.dart';
 import 'package:bragimint/services/lyrics/lyrics_source.dart';
+import 'package:bragimint/services/lyrics/migu_lyrics_source.dart';
 import 'package:bragimint/services/lyrics/netease_lyrics_source.dart';
 import 'package:bragimint/services/lyrics/qq_music_lyrics_source.dart';
 import 'package:bragimint/services/metadata/deezer_metadata_source.dart';
@@ -343,6 +344,82 @@ void main() {
             ),
           ),
         );
+      },
+    );
+
+    test(
+      'lyric-backed metadata throws StateError on non-retryable network/unknown issues and FormatException on real HTTP 200 API errors',
+      () async {
+        final nonRetryableNetworkSource = LyricBackedMetadataSource(
+          id: MetadataSourceId.qq,
+          inner: StubLyricsSource(
+            id: LyricSourceId.qq,
+            issue: const LyricSourceIssue(
+              state: LyricSourceHealthState.networkError,
+              message: 'request aborted',
+              retryable: false,
+            ),
+          ),
+        );
+        await expectLater(
+          nonRetryableNetworkSource.search(_searchQuery),
+          throwsA(isA<StateError>()),
+        );
+
+        final unknownSource = LyricBackedMetadataSource(
+          id: MetadataSourceId.qq,
+          inner: StubLyricsSource(
+            id: LyricSourceId.qq,
+            issue: const LyricSourceIssue(
+              state: LyricSourceHealthState.unknown,
+              message: 'unexpected failure',
+              retryable: false,
+            ),
+          ),
+        );
+        await expectLater(
+          unknownSource.search(_searchQuery),
+          throwsA(isA<StateError>()),
+        );
+
+        final miguErr = LyricBackedMetadataSource(
+          id: MetadataSourceId.migu,
+          inner: MiguLyricsSource(
+            client: MockClient(
+              (_) async => jsonHttpResponse({
+                'code': '999999',
+                'info': 'quota exceeded',
+              }),
+            ),
+          ),
+          ownsInner: true,
+        );
+        addTearDown(miguErr.close);
+        await expectLater(
+          miguErr.search(_searchQuery),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains('quota exceeded'),
+            ),
+          ),
+        );
+
+        final miguEmpty = LyricBackedMetadataSource(
+          id: MetadataSourceId.migu,
+          inner: MiguLyricsSource(
+            client: MockClient(
+              (_) async => jsonHttpResponse({
+                'code': '000000',
+                'songResultData': {'totalCount': '0'},
+              }),
+            ),
+          ),
+          ownsInner: true,
+        );
+        addTearDown(miguEmpty.close);
+        expect(await miguEmpty.search(_searchQuery), isEmpty);
       },
     );
   });

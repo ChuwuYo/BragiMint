@@ -2,16 +2,23 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/lyric_document.dart';
 import 'package:bragimint/models/lyric_task_item.dart';
 import 'package:bragimint/providers/lyrics_provider.dart';
+import 'package:bragimint/services/lyrics/kuwo_lyrics_source.dart';
 import 'package:bragimint/services/lyrics/lyrics_io_service.dart';
 import 'package:bragimint/services/lyrics/lyrics_matcher.dart';
 import 'package:bragimint/services/lyrics/lyrics_repository.dart';
 import 'package:bragimint/services/lyrics/lyrics_source.dart';
+import 'package:bragimint/services/lyrics/migu_lyrics_source.dart';
+import 'package:bragimint/services/lyrics/netease_lyrics_source.dart';
+import 'package:bragimint/services/lyrics/qq_music_lyrics_source.dart';
 import 'package:bragimint/services/retry_policy.dart';
 
+import '../support/http_fixtures.dart';
 import '../support/lyrics_fakes.dart';
 
 void main() {
@@ -398,6 +405,240 @@ void main() {
       provider.setOutputFormat(LyricOutputFormat.verbatimLrc);
       expect(await searchIds(), ['qq', 'netease']);
     });
+
+    test(
+      'counts HTTP 200 API errors and malformed payloads as failedSources in incremental search',
+      () async {
+        const item = LyricTaskItem(
+          filePath: '/music/sunny.flac',
+          fileName: 'sunny.flac',
+          title: '晴天',
+          artists: ['周杰伦'],
+        );
+
+        final allFailedClient = MockClient((request) async {
+          switch (request.url.host) {
+            case 'music.163.com':
+              return jsonHttpResponse({
+                'code': 200,
+                'result': {'songs': 'broken'},
+              });
+            case 'u.y.qq.com':
+              return jsonHttpResponse({
+                'code': 0,
+                'req_1': {'code': 2001, 'data': <String, dynamic>{}},
+              });
+            case 'c.y.qq.com':
+              return jsonHttpResponse({
+                'code': 0,
+                'data': {
+                  'song': {'itemlist': <Object?>[]},
+                },
+              });
+            case 'search.kuwo.cn':
+              return jsonHttpResponse({'abslist': 'broken'});
+            case 'c.musicapp.migu.cn':
+              return jsonHttpResponse({
+                'code': '000000',
+                'songResultData': {'result': 'broken'},
+              });
+            default:
+              throw StateError('Unexpected host ${request.url.host}');
+          }
+        });
+        final allFailedProvider = LyricsProvider(
+          repository: LyricsRepository(
+            retryPolicy: RetryPolicy.none,
+            sources: [
+              NeteaseLyricsSource(client: allFailedClient),
+              QqMusicLyricsSource(client: allFailedClient),
+              KuwoLyricsSource(client: allFailedClient),
+              MiguLyricsSource(client: allFailedClient),
+            ],
+          ),
+          ioService: FakeLyricsIoService(),
+        );
+        addTearDown(allFailedProvider.dispose);
+        allFailedProvider.setEnabledSources(const [
+          LyricSourceId.netease,
+          LyricSourceId.qq,
+          LyricSourceId.kuwo,
+          LyricSourceId.migu,
+        ]);
+
+        final allFailedSnapshots = <LyricSearchSnapshot>[];
+        await allFailedProvider.searchCandidatesForItem(
+          item,
+          onSnapshot: allFailedSnapshots.add,
+        );
+        final allFailedFinal = allFailedSnapshots.last;
+        expect(allFailedFinal.candidates, isEmpty);
+        expect(allFailedFinal.fetchedSources, isEmpty);
+        expect(allFailedFinal.failedSources, {
+          LyricSourceId.netease,
+          LyricSourceId.qq,
+          LyricSourceId.kuwo,
+          LyricSourceId.migu,
+        });
+        expect(allFailedFinal.allSourcesFailed, isTrue);
+        for (final id in const [
+          LyricSourceId.netease,
+          LyricSourceId.qq,
+          LyricSourceId.kuwo,
+          LyricSourceId.migu,
+        ]) {
+          expect(
+            allFailedProvider.sourceDiagnostics[id]?.state,
+            LyricSourceHealthState.parseError,
+          );
+        }
+
+        final partialClient = MockClient((request) async {
+          switch (request.url.host) {
+            case 'music.163.com':
+              return jsonHttpResponse({
+                'code': 200,
+                'result': {
+                  'songs': [
+                    {
+                      'id': 1,
+                      'name': '晴天',
+                      'ar': [
+                        {'name': '周杰伦'},
+                      ],
+                    },
+                  ],
+                },
+              });
+            case 'u.y.qq.com':
+              return jsonHttpResponse({
+                'code': 0,
+                'req_1': {'code': 2001, 'data': <String, dynamic>{}},
+              });
+            case 'c.y.qq.com':
+              return jsonHttpResponse({
+                'code': 0,
+                'data': {
+                  'song': {'itemlist': <Object?>[]},
+                },
+              });
+            case 'search.kuwo.cn':
+              return jsonHttpResponse({'abslist': <Object?>[]});
+            case 'c.musicapp.migu.cn':
+              return jsonHttpResponse({
+                'code': '100001',
+                'info': 'rate limited',
+              });
+            default:
+              throw StateError('Unexpected host ${request.url.host}');
+          }
+        });
+        final partialProvider = LyricsProvider(
+          repository: LyricsRepository(
+            retryPolicy: RetryPolicy.none,
+            sources: [
+              NeteaseLyricsSource(client: partialClient),
+              QqMusicLyricsSource(client: partialClient),
+              KuwoLyricsSource(client: partialClient),
+              MiguLyricsSource(client: partialClient),
+            ],
+          ),
+          ioService: FakeLyricsIoService(),
+        );
+        addTearDown(partialProvider.dispose);
+        partialProvider.setEnabledSources(const [
+          LyricSourceId.netease,
+          LyricSourceId.qq,
+          LyricSourceId.kuwo,
+          LyricSourceId.migu,
+        ]);
+
+        final partialSnapshots = <LyricSearchSnapshot>[];
+        await partialProvider.searchCandidatesForItem(
+          item,
+          onSnapshot: partialSnapshots.add,
+        );
+        final partialFinal = partialSnapshots.last;
+        expect(partialFinal.candidates, hasLength(1));
+        expect(partialFinal.fetchedSources, {
+          LyricSourceId.netease,
+          LyricSourceId.kuwo,
+        });
+        expect(partialFinal.failedSources, {
+          LyricSourceId.qq,
+          LyricSourceId.migu,
+        });
+        expect(partialFinal.allSourcesFailed, isFalse);
+        expect(
+          partialProvider.sourceDiagnostics[LyricSourceId.netease]?.state,
+          LyricSourceHealthState.ok,
+        );
+        expect(
+          partialProvider.sourceDiagnostics[LyricSourceId.kuwo]?.state,
+          LyricSourceHealthState.empty,
+        );
+        expect(
+          partialProvider.sourceDiagnostics[LyricSourceId.qq]?.state,
+          LyricSourceHealthState.parseError,
+        );
+        expect(
+          partialProvider.sourceDiagnostics[LyricSourceId.migu]?.state,
+          LyricSourceHealthState.parseError,
+        );
+      },
+    );
+
+    test(
+      'LyricsRepository does not retry parseError business failures while retrying HTTP 503',
+      () async {
+        var miguRequests = 0;
+        var neteaseRequests = 0;
+        final migu = MiguLyricsSource(
+          client: MockClient((_) async {
+            miguRequests++;
+            return jsonHttpResponse({'code': '999999', 'info': 'quota'});
+          }),
+        );
+        final netease = NeteaseLyricsSource(
+          client: MockClient((_) async {
+            neteaseRequests++;
+            return http.Response('busy', 503);
+          }),
+        );
+        final repo = LyricsRepository(
+          sources: [migu, netease],
+          retryPolicy: RetryPolicy(
+            maxRetries: 2,
+            baseDelay: Duration.zero,
+            maxDelay: Duration.zero,
+            delay: (_) async {},
+          ),
+        );
+        addTearDown(repo.close);
+
+        final outcomes = <LyricSourceSearchOutcome>[];
+        await repo.searchSources(const LyricSearchQuery(title: '晴天'), const [
+          LyricSourceId.migu,
+          LyricSourceId.netease,
+        ], onOutcome: outcomes.add);
+        expect(miguRequests, 1);
+        expect(neteaseRequests, 3);
+        expect(
+          outcomes
+              .firstWhere((o) => o.sourceId == LyricSourceId.migu)
+              .diagnostic
+              .state,
+          LyricSourceHealthState.parseError,
+        );
+        expect(
+          outcomes
+              .firstWhere((o) => o.sourceId == LyricSourceId.netease)
+              .diagnostic
+              .state,
+          LyricSourceHealthState.httpError,
+        );
+      },
+    );
   });
 
   group('LyricsProvider settings and ordering', () {

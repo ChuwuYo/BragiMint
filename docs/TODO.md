@@ -19,7 +19,3 @@
 > 现状：Flutter `Tooltip` 的 `_ExclusiveMouseRegion` 会吞掉浮窗矩形的命中测试（`ignorePointer` 只作用于内容），鼠标移到被浮窗覆盖的相邻图标上时不会触发其提示，需先移出浮窗边缘；社区 issue #142465 / #161169 尚未修复。
 
 - [ ] 若实测影响明显，给收起态侧边栏图标通过 `Tooltip.positionDelegate` 将提示弹出到图标右侧以避开竖直按钮列；保留图标提示，不删浮窗、不自绘 Overlay。
-
-### 4. 修正歌词源错误响应被误判为成功空结果
-> 现状：部分歌词源在 HTTP 200 但业务错误码或 JSON 结构异常时直接返回空候选且不附带 `LyricSourceIssue`（如 `qq_music_lyrics_source.dart` 的 `req_1['code'] != 0`、`netease_lyrics_source.dart` 的 `result` / `songs` 结构异常、`kuwo_lyrics_source.dart` 的 `abslist` 非列表、`migu_lyrics_source.dart` 的 `result` 非列表），被仓储记为 `empty` 而非失败，导致增量搜索的部分失败统计与全失败提示漏报。
-- [ ] 让上述源在业务错误码或结构异常时返回对应的 `LyricSourceIssue`（如 `httpError` / `parseError`），并补充源层与增量搜索失败计数的回归测试。

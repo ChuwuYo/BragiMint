@@ -1,8 +1,4 @@
-import 'dart:async';
-
-import 'package:http/http.dart' as http;
 import 'package:bragimint/constants.dart';
-import 'package:bragimint/services/http_source_support.dart';
 import 'package:bragimint/services/lyrics/lyrics_source.dart';
 import 'package:bragimint/services/metadata/metadata_source.dart';
 
@@ -33,22 +29,12 @@ class LyricBackedMetadataSource extends MetadataSource {
       limit: limit,
     );
     if (result.candidates.isEmpty && result.issue != null) {
-      final issue = result.issue!;
-      if (issue.statusCode != null) {
-        throw SourceHttpException(
-          issue.statusCode!,
-          issue.message ?? 'HTTP ${issue.statusCode}',
-          null,
-          issue.retryAfterHeader,
-        );
-      }
-      if (issue.state == LyricSourceHealthState.timeout) {
-        throw TimeoutException(issue.message ?? 'Metadata source timed out');
-      }
-      if (issue.state == LyricSourceHealthState.parseError) {
-        throw FormatException(issue.message ?? 'Invalid response');
-      }
-      throw http.ClientException(issue.message ?? 'Metadata source failed');
+      LyricSourceHelpers.throwSearchIssue(
+        result.issue,
+        includeParseError: true,
+        includeNetworkError: true,
+        includeUnknown: true,
+      );
     }
 
     return result.candidates

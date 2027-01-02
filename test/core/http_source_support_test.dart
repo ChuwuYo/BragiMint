@@ -29,10 +29,11 @@ class _TestLyricsSource extends HttpLyricsSource {
   LyricSourceId get id => LyricSourceId.lrclib;
 
   @override
-  Future<List<LyricCandidate>> search(
+  Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
+  searchWithDiagnostics(
     LyricSearchQuery query, {
     int limit = AppConstants.lyricSearchLimit,
-  }) async => const [];
+  }) async => (candidates: const <LyricCandidate>[], issue: null);
 
   @override
   Future<LyricDocument?> fetchLyrics(LyricCandidate candidate) async => null;

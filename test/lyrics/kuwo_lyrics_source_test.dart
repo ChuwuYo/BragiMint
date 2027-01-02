@@ -396,6 +396,30 @@ void main() {
       expect(nonObjectResult.issue?.statusCode, isNull);
     });
 
+    test('reports parseError when abslist is missing or not a list', () async {
+      for (final body in <Map<String, dynamic>>[
+        const {},
+        {'abslist': 'invalid'},
+        {'code': -1, 'msg': 'blocked'},
+      ]) {
+        final source = KuwoLyricsSource(
+          client: MockClient((_) async => jsonHttpResponse(body)),
+        );
+        addTearDown(source.close);
+
+        final result = await source.searchWithDiagnostics(
+          const LyricSearchQuery(title: '稻香'),
+        );
+        expect(result.candidates, isEmpty);
+        expect(
+          result.issue?.state,
+          LyricSourceHealthState.parseError,
+          reason: 'payload $body should report parseError',
+        );
+        expect(result.issue?.retryable, isFalse);
+      }
+    });
+
     test(
       'does not leak a previous issue onto the next successful search',
       () async {
@@ -418,6 +442,23 @@ void main() {
           const LyricSearchQuery(title: 'second'),
         );
         expect(second.issue, isNull);
+
+        final errWithEmptyList = KuwoLyricsSource(
+          client: MockClient(
+            (_) async => jsonHttpResponse({
+              'code': 403,
+              'msg': 'blocked',
+              'abslist': <Object?>[],
+            }),
+          ),
+        );
+        addTearDown(errWithEmptyList.close);
+        final errRes = await errWithEmptyList.searchWithDiagnostics(
+          const LyricSearchQuery(title: 'third'),
+        );
+        expect(errRes.candidates, isEmpty);
+        expect(errRes.issue?.state, LyricSourceHealthState.parseError);
+        expect(errRes.issue?.message, contains('blocked'));
       },
     );
 

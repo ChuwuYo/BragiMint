@@ -43,12 +43,6 @@ class QianqianLyricsSource extends HttpLyricsSource {
   }
 
   @override
-  Future<List<LyricCandidate>> search(
-    LyricSearchQuery query, {
-    int limit = AppConstants.lyricSearchLimit,
-  }) async => (await searchWithDiagnostics(query, limit: limit)).candidates;
-
-  @override
   Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
   searchWithDiagnostics(
     LyricSearchQuery query, {
@@ -70,29 +64,48 @@ class QianqianLyricsSource extends HttpLyricsSource {
     final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
       sourceLabel: 'Qianqian',
+      requestUri: uri,
     );
     final decoded = parsed.json;
     if (decoded == null) {
       return (candidates: const <LyricCandidate>[], issue: parsed.issue);
     }
-    final data = decoded['data'];
-    final tracks = data is Map<String, dynamic> ? data['typeTrack'] : null;
-    if (tracks is! List) {
-      final errno = decoded['errno'];
+    final errno = decoded['errno'];
+    final isSuccessErrno =
+        errno == null ||
+        (errno is num && errno == 22000) ||
+        (errno is String && errno.trim() == '22000');
+    if (!isSuccessErrno || decoded['state'] == false) {
       final errmsg = LyricSourceHelpers.nonEmptyString(decoded['errmsg']);
-      if ((errno is num && errno != 22000) || decoded['state'] == false) {
-        return (
-          candidates: const <LyricCandidate>[],
-          issue: LyricSourceIssue(
-            state: LyricSourceHealthState.parseError,
-            message: errmsg.isNotEmpty
-                ? 'Qianqian API error $errno: $errmsg'
-                : 'Qianqian API error $errno',
-            retryable: false,
-          ),
-        );
-      }
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          errmsg.isNotEmpty
+              ? 'Qianqian API error $errno: $errmsg'
+              : 'Qianqian API error $errno',
+        ),
+      );
+    }
+    final data = decoded['data'];
+    if (data is! Map<String, dynamic>) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'Qianqian search returned invalid data payload',
+        ),
+      );
+    }
+    final tracks = data['typeTrack'];
+    if (tracks == null && LyricSourceHelpers.isZeroCount(data['total'])) {
       return (candidates: const <LyricCandidate>[], issue: null);
+    }
+    if (tracks is! List) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'Qianqian search returned invalid typeTrack payload',
+        ),
+      );
     }
 
     final candidates = <LyricCandidate>[];

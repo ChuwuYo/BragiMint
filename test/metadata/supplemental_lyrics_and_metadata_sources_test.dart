@@ -298,6 +298,52 @@ void main() {
           const LyricSearchQuery(title: '晴天'),
         );
         expect(parseErr.issue?.state, LyricSourceHealthState.parseError);
+
+        for (final body in <Map<String, dynamic>>[
+          {'code': '100001', 'info': 'rate limited'},
+          {'code': '000000'},
+          {'code': '000000', 'songResultData': 'bad'},
+          {'code': '000000', 'songResultData': <String, dynamic>{}},
+          {
+            'code': '000000',
+            'songResultData': {'result': 'bad'},
+          },
+        ]) {
+          final badSource = MiguLyricsSource(
+            client: MockClient((_) async => jsonHttpResponse(body)),
+          );
+          addTearDown(badSource.close);
+          final res = await badSource.searchWithDiagnostics(
+            const LyricSearchQuery(title: '晴天'),
+          );
+          expect(res.candidates, isEmpty);
+          expect(
+            res.issue?.state,
+            LyricSourceHealthState.parseError,
+            reason: 'Migu payload $body should report parseError',
+          );
+        }
+
+        for (final body in <Map<String, dynamic>>[
+          {
+            'code': '000000',
+            'songResultData': {'totalCount': '0'},
+          },
+          {
+            'code': '000000',
+            'songResultData': {'result': <Object?>[]},
+          },
+        ]) {
+          final emptySource = MiguLyricsSource(
+            client: MockClient((_) async => jsonHttpResponse(body)),
+          );
+          addTearDown(emptySource.close);
+          final res = await emptySource.searchWithDiagnostics(
+            const LyricSearchQuery(title: '晴天'),
+          );
+          expect(res.candidates, isEmpty);
+          expect(res.issue, isNull);
+        }
       },
     );
   });
@@ -470,6 +516,72 @@ void main() {
         )).issue;
         expect(apiIssue?.state, LyricSourceHealthState.parseError);
         expect(apiIssue?.message, contains('bad sign'));
+
+        final stateFalseSource = QianqianLyricsSource(
+          client: MockClient(
+            (_) async => jsonHttpResponse({
+              'state': false,
+              'errno': 22000,
+              'errmsg': 'state false',
+              'data': {
+                'typeTrack': [
+                  {'TSID': 'T1', 'title': '稻香'},
+                ],
+              },
+            }),
+          ),
+        );
+        addTearDown(stateFalseSource.close);
+        final stateFalseRes = await stateFalseSource.searchWithDiagnostics(
+          const LyricSearchQuery(title: '稻香'),
+        );
+        expect(stateFalseRes.candidates, isEmpty);
+        expect(stateFalseRes.issue?.state, LyricSourceHealthState.parseError);
+        expect(stateFalseRes.issue?.retryable, isFalse);
+        expect(stateFalseRes.issue?.message, contains('state false'));
+
+        for (final body in <Map<String, dynamic>>[
+          {'state': true, 'errno': 22000},
+          {'state': true, 'errno': 22000, 'data': 'bad'},
+          {
+            'state': true,
+            'errno': 22000,
+            'data': {'typeTrack': 'bad'},
+          },
+        ]) {
+          final malformed = QianqianLyricsSource(
+            client: MockClient((_) async => jsonHttpResponse(body)),
+          );
+          addTearDown(malformed.close);
+          final res = await malformed.searchWithDiagnostics(
+            const LyricSearchQuery(title: '稻香'),
+          );
+          expect(res.candidates, isEmpty);
+          expect(res.issue?.state, LyricSourceHealthState.parseError);
+        }
+
+        for (final body in <Map<String, dynamic>>[
+          {
+            'state': true,
+            'errno': 22000,
+            'data': {'total': 0},
+          },
+          {
+            'state': true,
+            'errno': 22000,
+            'data': {'typeTrack': <Object?>[]},
+          },
+        ]) {
+          final empty = QianqianLyricsSource(
+            client: MockClient((_) async => jsonHttpResponse(body)),
+          );
+          addTearDown(empty.close);
+          final res = await empty.searchWithDiagnostics(
+            const LyricSearchQuery(title: '稻香'),
+          );
+          expect(res.candidates, isEmpty);
+          expect(res.issue, isNull);
+        }
 
         // tracklink HTTP 404 returns null cleanly; untrusted tracklink URL rejected.
         final tracklinkSource = QianqianLyricsSource(
@@ -691,6 +803,52 @@ void main() {
         )).issue;
         expect(apiIssue?.state, LyricSourceHealthState.parseError);
         expect(apiIssue?.message, contains('geo blocked'));
+
+        final errorCodeSource = JooxLyricsSource(
+          client: MockClient(
+            (_) async => jsonHttpResponse({
+              'error_code': 1001,
+              'error': 'rate limited',
+              'tracks': <Object?>[],
+            }),
+          ),
+        );
+        addTearDown(errorCodeSource.close);
+        final errorCodeIssue = (await errorCodeSource.searchWithDiagnostics(
+          const LyricSearchQuery(title: '晴天'),
+        )).issue;
+        expect(errorCodeIssue?.state, LyricSourceHealthState.parseError);
+        expect(errorCodeIssue?.message, contains('rate limited'));
+
+        for (final body in <Map<String, dynamic>>[
+          const {},
+          {'code': 0, 'tracks': 'bad'},
+        ]) {
+          final malformed = JooxLyricsSource(
+            client: MockClient((_) async => jsonHttpResponse(body)),
+          );
+          addTearDown(malformed.close);
+          final res = await malformed.searchWithDiagnostics(
+            const LyricSearchQuery(title: '晴天'),
+          );
+          expect(res.candidates, isEmpty);
+          expect(res.issue?.state, LyricSourceHealthState.parseError);
+        }
+
+        for (final emptyBody in <Map<String, dynamic>>[
+          {'code': 0, 'tracks': <Object?>[]},
+          {'error_code': 0, 'error': '', 'tracks': <Object?>[]},
+        ]) {
+          final empty = JooxLyricsSource(
+            client: MockClient((_) async => jsonHttpResponse(emptyBody)),
+          );
+          addTearDown(empty.close);
+          final emptyRes = await empty.searchWithDiagnostics(
+            const LyricSearchQuery(title: '晴天'),
+          );
+          expect(emptyRes.candidates, isEmpty);
+          expect(emptyRes.issue, isNull);
+        }
       },
     );
   });
@@ -988,6 +1146,41 @@ void main() {
         );
         expect(scalarResult.json, isNull);
         expect(scalarResult.issue?.state, LyricSourceHealthState.parseError);
+      },
+    );
+
+    test(
+      'LyricSourceHelpers.decodeSearchJsonListResponse classifies HTTP, invalid JSON, non-list, and valid list',
+      () {
+        final httpErr = LyricSourceHelpers.decodeSearchJsonListResponse(
+          http.Response('busy', 503, headers: {'retry-after': '9'}),
+          sourceLabel: 'TestList',
+        );
+        expect(httpErr.json, isNull);
+        expect(httpErr.issue?.state, LyricSourceHealthState.httpError);
+        expect(httpErr.issue?.statusCode, 503);
+        expect(httpErr.issue?.retryAfterHeader, '9');
+
+        final invalidJson = LyricSourceHelpers.decodeSearchJsonListResponse(
+          http.Response('{broken', 200),
+          sourceLabel: 'TestList',
+        );
+        expect(invalidJson.json, isNull);
+        expect(invalidJson.issue?.state, LyricSourceHealthState.parseError);
+
+        final objectResult = LyricSourceHelpers.decodeSearchJsonListResponse(
+          http.Response('{"error":"bad"}', 200),
+          sourceLabel: 'TestList',
+        );
+        expect(objectResult.json, isNull);
+        expect(objectResult.issue?.state, LyricSourceHealthState.parseError);
+
+        final validList = LyricSourceHelpers.decodeSearchJsonListResponse(
+          http.Response('[{"id":1}]', 200),
+          sourceLabel: 'TestList',
+        );
+        expect(validList.issue, isNull);
+        expect(validList.json, hasLength(1));
       },
     );
 
@@ -1326,6 +1519,21 @@ void main() {
           await nonListSource.search(const LyricSearchQuery(title: 'Test')),
           isEmpty,
         );
+        final nonListDiag = await nonListSource.searchWithDiagnostics(
+          const LyricSearchQuery(title: 'Test'),
+        );
+        expect(nonListDiag.candidates, isEmpty);
+        expect(nonListDiag.issue?.state, LyricSourceHealthState.parseError);
+
+        final emptySource = LrcApiLyricsSource(
+          client: MockClient((_) async => jsonHttpResponse(const <Object?>[])),
+        );
+        addTearDown(emptySource.close);
+        final emptyDiag = await emptySource.searchWithDiagnostics(
+          const LyricSearchQuery(title: 'Test'),
+        );
+        expect(emptyDiag.candidates, isEmpty);
+        expect(emptyDiag.issue, isNull);
 
         final failingSource = LrcApiLyricsSource(
           client: MockClient((_) async => http.Response('unavailable', 503)),
@@ -1333,7 +1541,12 @@ void main() {
         addTearDown(failingSource.close);
         await expectLater(
           failingSource.search(const LyricSearchQuery(title: 'Test')),
-          throwsA(isA<SourceHttpException>()),
+          throwsA(
+            isA<SourceHttpException>()
+                .having((e) => e.statusCode, 'statusCode', 503)
+                .having((e) => e.uri?.host, 'uri.host', 'api.lrc.cx')
+                .having((e) => e.uri?.path, 'uri.path', '/jsonapi'),
+          ),
         );
       },
     );

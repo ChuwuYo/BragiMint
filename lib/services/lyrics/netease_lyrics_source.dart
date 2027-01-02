@@ -23,12 +23,15 @@ class NeteaseLyricsSource extends HttpLyricsSource {
   LyricSourceId get id => LyricSourceId.netease;
 
   @override
-  Future<List<LyricCandidate>> search(
+  Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
+  searchWithDiagnostics(
     LyricSearchQuery query, {
     int limit = AppConstants.lyricSearchLimit,
   }) async {
     final keyword = query.keyword;
-    if (keyword.isEmpty || limit <= 0) return const [];
+    if (keyword.isEmpty || limit <= 0) {
+      return (candidates: const <LyricCandidate>[], issue: null);
+    }
 
     final response = await client
         .post(
@@ -38,30 +41,62 @@ class NeteaseLyricsSource extends HttpLyricsSource {
         )
         .timeout(timeout);
 
-    HttpSourceSupport.ensureOk(
+    final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
-      'NetEase search failed with status ${response.statusCode}',
-      _searchUri,
+      sourceLabel: 'NetEase',
+      requestUri: _searchUri,
     );
-
-    final decoded = HttpSourceSupport.decodeJsonObject(response.bodyBytes);
-    if (decoded == null) return const [];
+    final decoded = parsed.json;
+    if (decoded == null) {
+      return (candidates: const <LyricCandidate>[], issue: parsed.issue);
+    }
     final code = decoded['code'];
     if (code is num && code != 200) {
-      final msg = decoded['msg'] ?? decoded['message'];
-      throw SourceHttpException(
-        code.toInt(),
-        msg is String && msg.trim().isNotEmpty
-            ? 'NetEase search API error $code: ${msg.trim()}'
-            : 'NetEase search API error $code',
-        _searchUri,
-        response.headers['retry-after'],
+      final msg = LyricSourceHelpers.firstNonEmptyString(
+        decoded['msg'],
+        decoded['message'],
+      );
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceIssue(
+          state: LyricSourceHealthState.httpError,
+          statusCode: code.toInt(),
+          message: msg.isNotEmpty
+              ? 'NetEase search API error $code: $msg'
+              : 'NetEase search API error $code',
+          retryAfterHeader: response.headers['retry-after'],
+          uri: response.request?.url ?? _searchUri,
+          retryable: AppConstants.httpRetryStatusCodes.contains(code.toInt()),
+        ),
+      );
+    }
+    if (code != null && code is! num) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError('NetEase search API error $code'),
       );
     }
     final result = decoded['result'];
-    if (result is! Map<String, dynamic>) return const [];
+    if (result is! Map<String, dynamic>) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'NetEase search returned invalid result payload',
+        ),
+      );
+    }
     final songs = result['songs'];
-    if (songs is! List) return const [];
+    if (songs == null && LyricSourceHelpers.isZeroCount(result['songCount'])) {
+      return (candidates: const <LyricCandidate>[], issue: null);
+    }
+    if (songs is! List) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.parseError(
+          'NetEase search returned invalid songs payload',
+        ),
+      );
+    }
 
     final candidates = <LyricCandidate>[];
     for (final item in songs) {
@@ -116,7 +151,7 @@ class NeteaseLyricsSource extends HttpLyricsSource {
       );
       if (candidates.length >= limit) break;
     }
-    return candidates;
+    return (candidates: candidates, issue: null);
   }
 
   static String _normalizeCoverUrl(Object? raw) {
