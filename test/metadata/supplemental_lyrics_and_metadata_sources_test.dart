@@ -517,6 +517,29 @@ void main() {
         expect(apiIssue?.state, LyricSourceHealthState.parseError);
         expect(apiIssue?.message, contains('bad sign'));
 
+        final stateFalseSource = QianqianLyricsSource(
+          client: MockClient(
+            (_) async => jsonHttpResponse({
+              'state': false,
+              'errno': 22000,
+              'errmsg': 'state false',
+              'data': {
+                'typeTrack': [
+                  {'TSID': 'T1', 'title': '稻香'},
+                ],
+              },
+            }),
+          ),
+        );
+        addTearDown(stateFalseSource.close);
+        final stateFalseRes = await stateFalseSource.searchWithDiagnostics(
+          const LyricSearchQuery(title: '稻香'),
+        );
+        expect(stateFalseRes.candidates, isEmpty);
+        expect(stateFalseRes.issue?.state, LyricSourceHealthState.parseError);
+        expect(stateFalseRes.issue?.retryable, isFalse);
+        expect(stateFalseRes.issue?.message, contains('state false'));
+
         for (final body in <Map<String, dynamic>>[
           {'state': true, 'errno': 22000},
           {'state': true, 'errno': 22000, 'data': 'bad'},

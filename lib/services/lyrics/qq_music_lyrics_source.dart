@@ -64,6 +64,7 @@ class QqMusicLyricsSource extends HttpLyricsSource {
             const LyricSourceIssue(
               state: LyricSourceHealthState.timeout,
               message: 'QQ Music search timed out',
+              retryable: false,
             ),
       );
     }
@@ -301,7 +302,7 @@ class QqMusicLyricsSource extends HttpLyricsSource {
       );
     }
     final song = data['song'];
-    if (song == null && code == 0) {
+    if (song == null && (code == null || code == 0)) {
       return (candidates: const <LyricCandidate>[], issue: null);
     }
     if (song is! Map<String, dynamic>) {

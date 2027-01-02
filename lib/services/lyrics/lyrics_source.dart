@@ -287,6 +287,7 @@ abstract class LyricsSource {
       LyricSourceHelpers.throwSearchIssue(
         result.issue,
         includeNetworkError: true,
+        includeUnknown: true,
       );
     }
     return result.candidates;
@@ -344,32 +345,37 @@ class LyricSourceHelpers {
 
   static void throwSearchIssue(
     LyricSourceIssue? issue, {
-    Uri? uri,
-    Duration? timeout,
     bool includeParseError = false,
     bool includeNetworkError = false,
     bool includeUnknown = false,
   }) {
-    if (issue == null) return;
-    final resolvedUri = uri ?? issue.uri;
+    if (issue == null ||
+        issue.state == LyricSourceHealthState.ok ||
+        issue.state == LyricSourceHealthState.empty) {
+      return;
+    }
     if (issue.statusCode != null) {
       throw SourceHttpException(
         issue.statusCode!,
         issue.message ?? 'HTTP ${issue.statusCode}',
-        resolvedUri,
+        issue.uri,
         issue.retryAfterHeader,
       );
     }
     if (issue.state == LyricSourceHealthState.timeout) {
-      throw TimeoutException(issue.message ?? 'Search timed out', timeout);
+      throw TimeoutException(issue.message ?? 'Search timed out');
     }
-    if (includeParseError && issue.state == LyricSourceHealthState.parseError) {
-      throw FormatException(issue.message ?? 'Invalid response');
+    if (issue.state == LyricSourceHealthState.parseError) {
+      if (includeParseError) {
+        throw FormatException(issue.message ?? 'Invalid response');
+      }
+      return;
     }
-    if (includeNetworkError &&
-        issue.state == LyricSourceHealthState.networkError &&
-        issue.retryable) {
-      throw http.ClientException(issue.message ?? 'Search failed', resolvedUri);
+    if (issue.state == LyricSourceHealthState.networkError && issue.retryable) {
+      if (includeNetworkError) {
+        throw http.ClientException(issue.message ?? 'Search failed', issue.uri);
+      }
+      return;
     }
     if (includeUnknown) {
       throw StateError(issue.message ?? 'Search failed');
@@ -377,10 +383,21 @@ class LyricSourceHelpers {
   }
 
   static LyricSourceIssue issueFromError(Object error) {
+    if (error is SourceHttpException) {
+      return LyricSourceIssue(
+        state: LyricSourceHealthState.httpError,
+        statusCode: error.statusCode,
+        message: error.message,
+        retryAfterHeader: error.retryAfterHeader,
+        uri: error.uri,
+        retryable: AppConstants.httpRetryStatusCodes.contains(error.statusCode),
+      );
+    }
     if (error is TimeoutException) {
       return LyricSourceIssue(
         state: LyricSourceHealthState.timeout,
         message: error.toString(),
+        retryable: false,
       );
     }
     if (error is IOException) {
@@ -393,8 +410,12 @@ class LyricSourceHelpers {
       return LyricSourceIssue(
         state: LyricSourceHealthState.networkError,
         message: error.toString(),
+        uri: error.uri,
         retryable: error is! http.RequestAbortedException,
       );
+    }
+    if (error is FormatException) {
+      return parseError(error.toString());
     }
     return LyricSourceIssue(
       state: LyricSourceHealthState.unknown,
@@ -408,8 +429,7 @@ class LyricSourceHelpers {
     if (issue.statusCode != null) {
       return AppConstants.httpRetryStatusCodes.contains(issue.statusCode);
     }
-    return issue.state == LyricSourceHealthState.networkError ||
-        issue.state == LyricSourceHealthState.timeout;
+    return issue.state == LyricSourceHealthState.networkError;
   }
 
   static ({List<LyricCandidate> candidates, LyricSourceIssue? issue})
@@ -430,6 +450,19 @@ class LyricSourceHelpers {
     return (candidates: const <LyricCandidate>[], issue: primaryIssue);
   }
 
+  static LyricSourceIssue _httpErrorIssue(
+    http.Response response, {
+    required String sourceLabel,
+    Uri? requestUri,
+  }) => LyricSourceIssue(
+    state: LyricSourceHealthState.httpError,
+    statusCode: response.statusCode,
+    message: '$sourceLabel search HTTP ${response.statusCode}',
+    retryAfterHeader: response.headers['retry-after'],
+    uri: response.request?.url ?? requestUri,
+    retryable: AppConstants.httpRetryStatusCodes.contains(response.statusCode),
+  );
+
   static ({Map<String, dynamic>? json, LyricSourceIssue? issue})
   decodeSearchJsonResponse(
     http.Response response, {
@@ -439,15 +472,10 @@ class LyricSourceHelpers {
     if (response.statusCode != 200) {
       return (
         json: null,
-        issue: LyricSourceIssue(
-          state: LyricSourceHealthState.httpError,
-          statusCode: response.statusCode,
-          message: '$sourceLabel search HTTP ${response.statusCode}',
-          retryAfterHeader: response.headers['retry-after'],
-          uri: response.request?.url ?? requestUri,
-          retryable: AppConstants.httpRetryStatusCodes.contains(
-            response.statusCode,
-          ),
+        issue: _httpErrorIssue(
+          response,
+          sourceLabel: sourceLabel,
+          requestUri: requestUri,
         ),
       );
     }
@@ -478,15 +506,10 @@ class LyricSourceHelpers {
     if (response.statusCode != 200) {
       return (
         json: null,
-        issue: LyricSourceIssue(
-          state: LyricSourceHealthState.httpError,
-          statusCode: response.statusCode,
-          message: '$sourceLabel search HTTP ${response.statusCode}',
-          retryAfterHeader: response.headers['retry-after'],
-          uri: response.request?.url ?? requestUri,
-          retryable: AppConstants.httpRetryStatusCodes.contains(
-            response.statusCode,
-          ),
+        issue: _httpErrorIssue(
+          response,
+          sourceLabel: sourceLabel,
+          requestUri: requestUri,
         ),
       );
     }

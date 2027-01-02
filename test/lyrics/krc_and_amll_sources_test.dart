@@ -536,6 +536,62 @@ void main() {
         expect(fallbackErrListRes.issue?.retryable, isFalse);
         expect(fallbackErrListRes.issue?.message, contains('forbidden'));
 
+        final fallbackInvalidCandidates = KugouLyricsSource(
+          client: MockClient((request) async {
+            if (request.url.host.contains('mobilecdn')) {
+              return jsonHttpResponse({
+                'status': 1,
+                'errcode': 0,
+                'data': {'info': <Object?>[]},
+              });
+            }
+            return jsonHttpResponse({
+              'status': 200,
+              'errcode': 200,
+              'candidates': 'bad',
+            });
+          }),
+        );
+        addTearDown(fallbackInvalidCandidates.close);
+        final fallbackInvalidCandidatesRes = await fallbackInvalidCandidates
+            .searchWithDiagnostics(const LyricSearchQuery(title: 'Hello'));
+        expect(fallbackInvalidCandidatesRes.candidates, isEmpty);
+        expect(
+          fallbackInvalidCandidatesRes.issue?.state,
+          LyricSourceHealthState.parseError,
+        );
+        expect(fallbackInvalidCandidatesRes.issue?.retryable, isFalse);
+
+        final fallbackStatusErrorOnly = KugouLyricsSource(
+          client: MockClient((request) async {
+            if (request.url.host.contains('mobilecdn')) {
+              return jsonHttpResponse({
+                'status': 1,
+                'errcode': 0,
+                'data': {'info': <Object?>[]},
+              });
+            }
+            return jsonHttpResponse({
+              'status': 403,
+              'errcode': 200,
+              'errmsg': 'status denied',
+              'candidates': [
+                {'id': '1', 'accesskey': 'k', 'song': 'Hello'},
+              ],
+            });
+          }),
+        );
+        addTearDown(fallbackStatusErrorOnly.close);
+        final fallbackStatusRes = await fallbackStatusErrorOnly
+            .searchWithDiagnostics(const LyricSearchQuery(title: 'Hello'));
+        expect(fallbackStatusRes.candidates, isEmpty);
+        expect(
+          fallbackStatusRes.issue?.state,
+          LyricSourceHealthState.parseError,
+        );
+        expect(fallbackStatusRes.issue?.retryable, isFalse);
+        expect(fallbackStatusRes.issue?.message, contains('status denied'));
+
         final primaryRetryablePreserved = KugouLyricsSource(
           client: MockClient((request) async {
             if (request.url.host.contains('mobilecdn')) {
@@ -550,6 +606,7 @@ void main() {
         expect(preservedRes.candidates, isEmpty);
         expect(preservedRes.issue?.state, LyricSourceHealthState.httpError);
         expect(preservedRes.issue?.statusCode, 503);
+        expect(preservedRes.issue?.retryable, isTrue);
 
         final fallbackRecovery = KugouLyricsSource(
           client: MockClient((request) async {
@@ -614,6 +671,7 @@ void main() {
           LyricSourceHealthState.httpError,
         );
         expect(preservedThrowRes.issue?.statusCode, 503);
+        expect(preservedThrowRes.issue?.retryable, isTrue);
       },
     );
 

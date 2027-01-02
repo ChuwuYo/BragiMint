@@ -1075,6 +1075,13 @@ void main() {
             'code': 0,
             'req_1': {
               'code': 0,
+              'data': {'body': 'bad'},
+            },
+          },
+          {
+            'code': 0,
+            'req_1': {
+              'code': 0,
               'data': {
                 'body': {
                   'song': {'list': 'bad'},
@@ -1117,23 +1124,39 @@ void main() {
           },
         });
 
-        final smartboxMalformed = QqMusicLyricsSource(
-          client: MockClient((request) async {
-            if (request.url.host == 'u.y.qq.com') return validEmptyMusicu;
-            return jsonHttpResponse({
-              'code': 0,
-              'data': {
-                'song': {'itemlist': 'bad'},
-              },
-            });
-          }),
-        );
-        addTearDown(smartboxMalformed.close);
-        final malformedRes = await smartboxMalformed.searchWithDiagnostics(
-          const LyricSearchQuery(title: '晴天'),
-        );
-        expect(malformedRes.candidates, isEmpty);
-        expect(malformedRes.issue?.state, LyricSourceHealthState.parseError);
+        for (final smartboxBadBody in <Map<String, dynamic>>[
+          {'code': 0, 'data': 'bad'},
+          {'code': 0},
+          {
+            'code': 0,
+            'data': {'song': 'bad'},
+          },
+          {
+            'code': 0,
+            'data': {
+              'song': {'itemlist': 'bad'},
+            },
+          },
+        ]) {
+          final smartboxMalformed = QqMusicLyricsSource(
+            client: MockClient((request) async {
+              if (request.url.host == 'u.y.qq.com') return validEmptyMusicu;
+              return jsonHttpResponse(smartboxBadBody);
+            }),
+          );
+          addTearDown(smartboxMalformed.close);
+          final malformedRes = await smartboxMalformed.searchWithDiagnostics(
+            const LyricSearchQuery(title: '晴天'),
+          );
+          expect(malformedRes.candidates, isEmpty);
+          expect(
+            malformedRes.issue?.state,
+            LyricSourceHealthState.parseError,
+            reason:
+                'smartbox payload $smartboxBadBody should report parseError',
+          );
+          expect(malformedRes.issue?.retryable, isFalse);
+        }
 
         final bothEmpty = QqMusicLyricsSource(
           client: MockClient((request) async {
@@ -1150,6 +1173,7 @@ void main() {
 
         for (final smartboxEmptyBody in <Map<String, dynamic>>[
           {'code': 0, 'data': <String, dynamic>{}},
+          {'data': <String, dynamic>{}},
           {
             'code': 0,
             'data': {
@@ -1203,6 +1227,7 @@ void main() {
         expect(preservedRes.issue?.state, LyricSourceHealthState.httpError);
         expect(preservedRes.issue?.statusCode, 429);
         expect(preservedRes.issue?.retryAfterHeader, '5');
+        expect(preservedRes.issue?.retryable, isTrue);
 
         final fallbackRecovery = QqMusicLyricsSource(
           client: MockClient((request) async {
@@ -1301,6 +1326,14 @@ void main() {
         );
         expect(
           () => LyricSourceHelpers.throwSearchIssue(
+            LyricSourceHelpers.parseError('bad'),
+            includeParseError: false,
+            includeUnknown: true,
+          ),
+          returnsNormally,
+        );
+        expect(
+          () => LyricSourceHelpers.throwSearchIssue(
             const LyricSourceIssue(
               state: LyricSourceHealthState.networkError,
               message: 'aborted',
@@ -1363,10 +1396,46 @@ void main() {
           ),
         );
 
-        expect(
-          LyricSourceHelpers.issueFromError(TimeoutException('slow')).state,
-          LyricSourceHealthState.timeout,
+        final qqAborted = QqMusicLyricsSource(
+          client: MockClient((request) async {
+            throw http.RequestAbortedException(request.url);
+          }),
         );
+        addTearDown(qqAborted.close);
+        await expectLater(
+          qqAborted.search(const LyricSearchQuery(title: '晴天')),
+          throwsA(isA<StateError>()),
+        );
+
+        final timeoutIssue = LyricSourceHelpers.issueFromError(
+          TimeoutException('slow'),
+        );
+        expect(timeoutIssue.state, LyricSourceHealthState.timeout);
+        expect(timeoutIssue.retryable, isFalse);
+
+        final http404Issue = LyricSourceHelpers.issueFromError(
+          SourceHttpException(404, 'missing', issueUri),
+        );
+        expect(http404Issue.state, LyricSourceHealthState.httpError);
+        expect(http404Issue.statusCode, 404);
+        expect(http404Issue.uri, issueUri);
+        expect(http404Issue.retryable, isFalse);
+
+        final http503Issue = LyricSourceHelpers.issueFromError(
+          SourceHttpException(503, 'busy', issueUri, '6'),
+        );
+        expect(http503Issue.state, LyricSourceHealthState.httpError);
+        expect(http503Issue.statusCode, 503);
+        expect(http503Issue.retryAfterHeader, '6');
+        expect(http503Issue.uri, issueUri);
+        expect(http503Issue.retryable, isTrue);
+
+        final formatIssue = LyricSourceHelpers.issueFromError(
+          const FormatException('corrupt'),
+        );
+        expect(formatIssue.state, LyricSourceHealthState.parseError);
+        expect(formatIssue.retryable, isFalse);
+
         expect(
           LyricSourceHelpers.issueFromError(
             const SocketException('down'),
@@ -1411,6 +1480,16 @@ void main() {
           primaryIssue: nonRetryableHttpPrimary,
         );
         expect(selectedFor404.issue, same(nonRetryableFallback));
+
+        final selectedOverTimeout =
+            LyricSourceHelpers.selectFallbackSearchResult(
+              fallback: (
+                candidates: const <LyricCandidate>[],
+                issue: timeoutIssue,
+              ),
+              primaryIssue: retryablePrimary,
+            );
+        expect(selectedOverTimeout.issue, same(retryablePrimary));
 
         final qqFallbackSocketErr = QqMusicLyricsSource(
           client: MockClient((request) async {
@@ -1457,6 +1536,23 @@ void main() {
         expect(qq429Res.issue?.state, LyricSourceHealthState.httpError);
         expect(qq429Res.issue?.statusCode, 429);
         expect(qq429Res.issue?.retryAfterHeader, '5');
+        expect(qq429Res.issue?.retryable, isTrue);
+
+        final qqPrimary503FallbackTimeout = QqMusicLyricsSource(
+          client: MockClient((request) async {
+            if (request.url.host == 'u.y.qq.com') {
+              return http.Response('busy', 503);
+            }
+            throw TimeoutException('smartbox slow');
+          }),
+        );
+        addTearDown(qqPrimary503FallbackTimeout.close);
+        final qq503TimeoutRes = await qqPrimary503FallbackTimeout
+            .searchWithDiagnostics(const LyricSearchQuery(title: '晴天'));
+        expect(qq503TimeoutRes.candidates, isEmpty);
+        expect(qq503TimeoutRes.issue?.state, LyricSourceHealthState.httpError);
+        expect(qq503TimeoutRes.issue?.statusCode, 503);
+        expect(qq503TimeoutRes.issue?.retryable, isTrue);
       },
     );
 
