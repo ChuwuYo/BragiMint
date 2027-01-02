@@ -67,13 +67,18 @@ class JooxLyricsSource extends HttpLyricsSource {
         ),
         decoded['error'],
       );
+      final message = msg.isNotEmpty
+          ? 'JOOX API error $code: $msg'
+          : 'JOOX API error $code';
       return (
         candidates: const <LyricCandidate>[],
-        issue: LyricSourceHelpers.parseError(
-          msg.isNotEmpty
-              ? 'JOOX API error $code: $msg'
-              : 'JOOX API error $code',
-        ),
+        issue: LyricSourceHelpers.isApiErrorCode(code)
+            ? LyricSourceHelpers.apiError(
+                message,
+                code: code,
+                uri: response.request?.url ?? uri,
+              )
+            : LyricSourceHelpers.parseError(message),
       );
     }
     final tracks = decoded['tracks'];

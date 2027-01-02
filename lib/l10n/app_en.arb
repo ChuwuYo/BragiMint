@@ -504,6 +504,15 @@
       }
     }
   },
+  "lyricsSourceHealthApiError": "API error",
+  "lyricsSourceHealthApiErrorWithCode": "API {code}",
+  "@lyricsSourceHealthApiErrorWithCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
   "lyricsSourceHealthTimeout": "Timeout",
   "lyricsSourceHealthNetworkError": "Network error",
   "lyricsSourceHealthParseError": "Parse error",

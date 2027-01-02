@@ -40,25 +40,23 @@ class MiguLyricsSource extends HttpLyricsSource {
     if (query.keyword.isEmpty || limit <= 0) {
       return (candidates: const <LyricCandidate>[], issue: null);
     }
+    final uri = _searchUri.replace(
+      queryParameters: {
+        'text': query.keyword,
+        'pageNo': '1',
+        'pageSize': '$limit',
+        'isCopyright': '1',
+        'sort': '1',
+        'searchSwitch': AppConstants.miguSearchSwitchJson,
+      },
+    );
     final response = await client
-        .get(
-          _searchUri.replace(
-            queryParameters: {
-              'text': query.keyword,
-              'pageNo': '1',
-              'pageSize': '$limit',
-              'isCopyright': '1',
-              'sort': '1',
-              'searchSwitch': AppConstants.miguSearchSwitchJson,
-            },
-          ),
-          headers: _apiHeaders,
-        )
+        .get(uri, headers: _apiHeaders)
         .timeout(timeout);
     final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
       sourceLabel: 'Migu',
-      requestUri: _searchUri,
+      requestUri: uri,
     );
     final decoded = parsed.json;
     if (decoded == null) {
@@ -74,13 +72,18 @@ class MiguLyricsSource extends HttpLyricsSource {
         decoded['info'],
         decoded['msg'],
       );
+      final message = info.isNotEmpty
+          ? 'Migu search API error $code: $info'
+          : 'Migu search API error $code';
       return (
         candidates: const <LyricCandidate>[],
-        issue: LyricSourceHelpers.parseError(
-          info.isNotEmpty
-              ? 'Migu search API error $code: $info'
-              : 'Migu search API error $code',
-        ),
+        issue: LyricSourceHelpers.isApiErrorCode(code)
+            ? LyricSourceHelpers.apiError(
+                message,
+                code: code,
+                uri: response.request?.url ?? uri,
+              )
+            : LyricSourceHelpers.parseError(message),
       );
     }
     final songResultData = decoded['songResultData'];

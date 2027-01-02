@@ -2114,6 +2114,18 @@ abstract class AppLocalizations {
   /// **'HTTP {statusCode}'**
   String lyricsSourceHealthHttpError(int statusCode);
 
+  /// No description provided for @lyricsSourceHealthApiError.
+  ///
+  /// In en, this message translates to:
+  /// **'API error'**
+  String get lyricsSourceHealthApiError;
+
+  /// No description provided for @lyricsSourceHealthApiErrorWithCode.
+  ///
+  /// In en, this message translates to:
+  /// **'API {code}'**
+  String lyricsSourceHealthApiErrorWithCode(String code);
+
   /// No description provided for @lyricsSourceHealthTimeout.
   ///
   /// In en, this message translates to:

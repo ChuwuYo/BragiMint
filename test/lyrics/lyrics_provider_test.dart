@@ -8,6 +8,7 @@ import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/lyric_document.dart';
 import 'package:bragimint/models/lyric_task_item.dart';
 import 'package:bragimint/providers/lyrics_provider.dart';
+import 'package:bragimint/services/http_source_support.dart';
 import 'package:bragimint/services/lyrics/kuwo_lyrics_source.dart';
 import 'package:bragimint/services/lyrics/lyrics_io_service.dart';
 import 'package:bragimint/services/lyrics/lyrics_matcher.dart';
@@ -483,7 +484,6 @@ void main() {
         expect(allFailedFinal.allSourcesFailed, isTrue);
         for (final id in const [
           LyricSourceId.netease,
-          LyricSourceId.qq,
           LyricSourceId.kuwo,
           LyricSourceId.migu,
         ]) {
@@ -492,6 +492,14 @@ void main() {
             LyricSourceHealthState.parseError,
           );
         }
+        expect(
+          allFailedProvider.sourceDiagnostics[LyricSourceId.qq]?.state,
+          LyricSourceHealthState.apiError,
+        );
+        expect(
+          allFailedProvider.sourceDiagnostics[LyricSourceId.qq]?.apiCode,
+          '2001',
+        );
 
         final partialClient = MockClient((request) async {
           switch (request.url.host) {
@@ -579,34 +587,43 @@ void main() {
         );
         expect(
           partialProvider.sourceDiagnostics[LyricSourceId.qq]?.state,
-          LyricSourceHealthState.parseError,
+          LyricSourceHealthState.apiError,
+        );
+        expect(
+          partialProvider.sourceDiagnostics[LyricSourceId.qq]?.apiCode,
+          '2001',
         );
         expect(
           partialProvider.sourceDiagnostics[LyricSourceId.migu]?.state,
-          LyricSourceHealthState.parseError,
+          LyricSourceHealthState.apiError,
+        );
+        expect(
+          partialProvider.sourceDiagnostics[LyricSourceId.migu]?.apiCode,
+          '100001',
         );
       },
     );
 
     test(
-      'LyricsRepository does not retry parseError business failures while retrying HTTP 503',
+      'LyricsRepository retries retryable apiError/httpError according to RetryPolicy and skips non-retryable apiError',
       () async {
         var miguRequests = 0;
-        var neteaseRequests = 0;
+        var neteaseBlockedRequests = 0;
+        var neteaseTransientApiRequests = 0;
         final migu = MiguLyricsSource(
           client: MockClient((_) async {
             miguRequests++;
             return jsonHttpResponse({'code': '999999', 'info': 'quota'});
           }),
         );
-        final netease = NeteaseLyricsSource(
+        final neteaseBlocked = NeteaseLyricsSource(
           client: MockClient((_) async {
-            neteaseRequests++;
-            return http.Response('busy', 503);
+            neteaseBlockedRequests++;
+            return jsonHttpResponse({'code': -460, 'msg': 'Cheating'});
           }),
         );
         final repo = LyricsRepository(
-          sources: [migu, netease],
+          sources: [migu, neteaseBlocked],
           retryPolicy: RetryPolicy(
             maxRetries: 2,
             baseDelay: Duration.zero,
@@ -622,21 +639,154 @@ void main() {
           LyricSourceId.netease,
         ], onOutcome: outcomes.add);
         expect(miguRequests, 1);
-        expect(neteaseRequests, 3);
-        expect(
-          outcomes
-              .firstWhere((o) => o.sourceId == LyricSourceId.migu)
-              .diagnostic
-              .state,
-          LyricSourceHealthState.parseError,
+        expect(neteaseBlockedRequests, 1);
+        final miguDiag = outcomes
+            .firstWhere((o) => o.sourceId == LyricSourceId.migu)
+            .diagnostic;
+        expect(miguDiag.state, LyricSourceHealthState.apiError);
+        expect(miguDiag.statusCode, isNull);
+        expect(miguDiag.apiCode, '999999');
+        final neteaseBlockedDiag = outcomes
+            .firstWhere((o) => o.sourceId == LyricSourceId.netease)
+            .diagnostic;
+        expect(neteaseBlockedDiag.state, LyricSourceHealthState.apiError);
+        expect(neteaseBlockedDiag.statusCode, isNull);
+        expect(neteaseBlockedDiag.apiCode, '-460');
+
+        final neteaseTransientApi = NeteaseLyricsSource(
+          client: MockClient((_) async {
+            neteaseTransientApiRequests++;
+            return jsonHttpResponse({'code': 503, 'msg': 'busy'});
+          }),
         );
+        final retryRepo = LyricsRepository(
+          sources: [neteaseTransientApi],
+          retryPolicy: RetryPolicy(
+            maxRetries: 2,
+            baseDelay: Duration.zero,
+            maxDelay: Duration.zero,
+            delay: (_) async {},
+          ),
+        );
+        addTearDown(retryRepo.close);
+        final retryOutcome = await retryRepo.searchSource(
+          LyricSourceId.netease,
+          const LyricSearchQuery(title: '晴天'),
+        );
+        expect(neteaseTransientApiRequests, 3);
+        expect(retryOutcome?.diagnostic.state, LyricSourceHealthState.apiError);
+        expect(retryOutcome?.diagnostic.statusCode, isNull);
+        expect(retryOutcome?.diagnostic.apiCode, '503');
+
+        var customPolicyRequests = 0;
+        final neteaseCustom = NeteaseLyricsSource(
+          client: MockClient((_) async {
+            customPolicyRequests++;
+            return jsonHttpResponse({'code': 503, 'msg': 'busy'});
+          }),
+        );
+        final customPolicyRepo = LyricsRepository(
+          sources: [neteaseCustom],
+          retryPolicy: RetryPolicy(
+            maxRetries: 2,
+            baseDelay: Duration.zero,
+            maxDelay: Duration.zero,
+            retryStatusCodes: const {429},
+            delay: (_) async {},
+          ),
+        );
+        addTearDown(customPolicyRepo.close);
+        await customPolicyRepo.searchSource(
+          LyricSourceId.netease,
+          const LyricSearchQuery(title: '晴天'),
+        );
+        expect(customPolicyRequests, 1);
+
+        var http503Requests = 0;
+        final neteaseHttp503 = NeteaseLyricsSource(
+          client: MockClient((_) async {
+            http503Requests++;
+            return http.Response('busy', 503);
+          }),
+        );
+        final http503Repo = LyricsRepository(
+          sources: [neteaseHttp503],
+          retryPolicy: RetryPolicy(
+            maxRetries: 2,
+            baseDelay: Duration.zero,
+            maxDelay: Duration.zero,
+            delay: (_) async {},
+          ),
+        );
+        addTearDown(http503Repo.close);
+        final http503Outcome = await http503Repo.searchSource(
+          LyricSourceId.netease,
+          const LyricSearchQuery(title: '晴天'),
+        );
+        expect(http503Requests, 3);
         expect(
-          outcomes
-              .firstWhere((o) => o.sourceId == LyricSourceId.netease)
-              .diagnostic
-              .state,
+          http503Outcome?.diagnostic.state,
           LyricSourceHealthState.httpError,
         );
+        expect(http503Outcome?.diagnostic.statusCode, 503);
+        expect(http503Outcome?.diagnostic.apiCode, isNull);
+
+        var thrownNonRetryableAttempts = 0;
+        var thrownRetryableAttempts = 0;
+        final thrownRepo = LyricsRepository(
+          sources: [
+            StubLyricsSource(
+              id: LyricSourceId.netease,
+              onSearch: (_, _) async {
+                thrownNonRetryableAttempts++;
+                throw const SourceApiException('blocked', code: '-460');
+              },
+            ),
+            StubLyricsSource(
+              id: LyricSourceId.qq,
+              onSearch: (_, _) async {
+                thrownRetryableAttempts++;
+                throw const SourceApiException(
+                  'busy',
+                  code: '503',
+                  retryable: true,
+                );
+              },
+            ),
+          ],
+          retryPolicy: RetryPolicy(
+            maxRetries: 2,
+            baseDelay: Duration.zero,
+            maxDelay: Duration.zero,
+            delay: (_) async {},
+          ),
+        );
+        addTearDown(thrownRepo.close);
+        final thrownNonRetryable = await thrownRepo.searchSource(
+          LyricSourceId.netease,
+          const LyricSearchQuery(title: '晴天'),
+        );
+        expect(thrownNonRetryableAttempts, 1);
+        expect(
+          thrownNonRetryable?.diagnostic.state,
+          LyricSourceHealthState.apiError,
+        );
+        expect(thrownNonRetryable?.diagnostic.statusCode, isNull);
+        expect(thrownNonRetryable?.diagnostic.apiCode, '-460');
+        expect(thrownNonRetryable?.diagnostic.errorMessage, 'blocked');
+
+        final thrownRetryable = await thrownRepo.searchSource(
+          LyricSourceId.qq,
+          const LyricSearchQuery(title: '晴天'),
+        );
+        expect(thrownRetryableAttempts, 3);
+        expect(
+          thrownRetryable?.diagnostic.state,
+          LyricSourceHealthState.apiError,
+        );
+        expect(thrownRetryable?.diagnostic.statusCode, isNull);
+        expect(thrownRetryable?.diagnostic.apiCode, '503');
+        expect(thrownRetryable?.diagnostic.errorMessage, 'busy');
       },
     );
   });

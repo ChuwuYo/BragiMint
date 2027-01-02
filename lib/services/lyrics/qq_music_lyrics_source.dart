@@ -127,13 +127,25 @@ class QqMusicLyricsSource extends HttpLyricsSource {
       return (candidates: const <LyricCandidate>[], issue: parsed.issue);
     }
     final rootCode = decoded['code'];
-    if (rootCode != null && (rootCode is! num || rootCode != 0)) {
-      return (
-        candidates: const <LyricCandidate>[],
-        issue: LyricSourceHelpers.parseError(
-          'QQ Music musicu API error $rootCode',
-        ),
-      );
+    if (rootCode != null) {
+      if (rootCode is! num) {
+        return (
+          candidates: const <LyricCandidate>[],
+          issue: LyricSourceHelpers.parseError(
+            'QQ Music musicu search returned invalid code payload',
+          ),
+        );
+      }
+      if (rootCode != 0) {
+        return (
+          candidates: const <LyricCandidate>[],
+          issue: LyricSourceHelpers.apiError(
+            'QQ Music musicu API error $rootCode',
+            code: rootCode,
+            uri: response.request?.url ?? _musicuUri,
+          ),
+        );
+      }
     }
     final req1 = decoded['req_1'];
     if (req1 is! Map<String, dynamic>) {
@@ -145,11 +157,21 @@ class QqMusicLyricsSource extends HttpLyricsSource {
       );
     }
     final reqCode = req1['code'];
-    if (reqCode is! num || reqCode != 0) {
+    if (reqCode is! num) {
       return (
         candidates: const <LyricCandidate>[],
         issue: LyricSourceHelpers.parseError(
+          'QQ Music musicu search returned invalid req_1.code payload',
+        ),
+      );
+    }
+    if (reqCode != 0) {
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.apiError(
           'QQ Music musicu API error $reqCode',
+          code: reqCode,
+          uri: response.request?.url ?? _musicuUri,
         ),
       );
     }
@@ -284,13 +306,25 @@ class QqMusicLyricsSource extends HttpLyricsSource {
       return (candidates: const <LyricCandidate>[], issue: parsed.issue);
     }
     final code = decoded['code'];
-    if (code != null && (code is! num || code != 0)) {
-      return (
-        candidates: const <LyricCandidate>[],
-        issue: LyricSourceHelpers.parseError(
-          'QQ Music smartbox API error $code',
-        ),
-      );
+    if (code != null) {
+      if (code is! num) {
+        return (
+          candidates: const <LyricCandidate>[],
+          issue: LyricSourceHelpers.parseError(
+            'QQ Music smartbox search returned invalid code payload',
+          ),
+        );
+      }
+      if (code != 0) {
+        return (
+          candidates: const <LyricCandidate>[],
+          issue: LyricSourceHelpers.apiError(
+            'QQ Music smartbox API error $code',
+            code: code,
+            uri: response.request?.url ?? uri,
+          ),
+        );
+      }
     }
     final data = decoded['data'];
     if (data is! Map<String, dynamic>) {

@@ -175,6 +175,7 @@ class AppConstants {
   static const String defaultLyricSortCriteria = defaultSortCriteria;
   static const double settingHelpTooltipMaxWidth = 280.0;
   static const double settingDisclaimerTooltipMaxWidth = 380.0;
+  static const double lyricSourceHealthBadgeMaxWidth = 160.0;
   static const Duration settingHelpTooltipWaitDuration = Duration(
     milliseconds: 300,
   );

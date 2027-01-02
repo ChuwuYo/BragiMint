@@ -958,7 +958,7 @@ void main() {
     );
 
     test(
-      'NeteaseLyricsSource throws SourceHttpException on non-200 JSON code',
+      'NeteaseLyricsSource classifies non-200 JSON code as apiError and throws SourceApiException',
       () async {
         final source = NeteaseLyricsSource(
           client: MockClient(
@@ -973,8 +973,9 @@ void main() {
         await expectLater(
           source.search(const LyricSearchQuery(title: 'Test')),
           throwsA(
-            isA<SourceHttpException>()
-                .having((e) => e.statusCode, 'statusCode', -460)
+            isA<SourceApiException>()
+                .having((e) => e.code, 'code', '-460')
+                .having((e) => e.retryable, 'retryable', isFalse)
                 .having((e) => e.message, 'message', contains('Cheating')),
           ),
         );
@@ -983,9 +984,42 @@ void main() {
           const LyricSearchQuery(title: 'Test'),
         );
         expect(diag.candidates, isEmpty);
-        expect(diag.issue?.state, LyricSourceHealthState.httpError);
-        expect(diag.issue?.statusCode, -460);
+        expect(diag.issue?.state, LyricSourceHealthState.apiError);
+        expect(diag.issue?.statusCode, isNull);
+        expect(diag.issue?.apiCode, '-460');
+        expect(diag.issue?.retryable, isFalse);
         expect(diag.issue?.message, contains('Cheating'));
+
+        final retryableSource = NeteaseLyricsSource(
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({'code': 503, 'msg': 'busy'}),
+              200,
+              headers: {'retry-after': '4'},
+            ),
+          ),
+        );
+        addTearDown(retryableSource.close);
+
+        final retryableDiag = await retryableSource.searchWithDiagnostics(
+          const LyricSearchQuery(title: 'Test'),
+        );
+        expect(retryableDiag.candidates, isEmpty);
+        expect(retryableDiag.issue?.state, LyricSourceHealthState.apiError);
+        expect(retryableDiag.issue?.statusCode, isNull);
+        expect(retryableDiag.issue?.apiCode, '503');
+        expect(retryableDiag.issue?.retryAfterHeader, '4');
+        expect(retryableDiag.issue?.retryable, isTrue);
+
+        await expectLater(
+          retryableSource.search(const LyricSearchQuery(title: 'Test')),
+          throwsA(
+            isA<SourceApiException>()
+                .having((e) => e.code, 'code', '503')
+                .having((e) => e.retryAfterHeader, 'retryAfterHeader', '4')
+                .having((e) => e.retryable, 'retryable', isTrue),
+          ),
+        );
       },
     );
 
@@ -995,6 +1029,7 @@ void main() {
         for (final body in <Object>[
           const ['not-an-object'],
           {'code': 'bad'},
+          {'code': 503.5},
           {'code': 200},
           {'code': 200, 'result': 'bad'},
           {'code': 200, 'result': <String, dynamic>{}},
@@ -1060,11 +1095,47 @@ void main() {
           },
         });
 
+        for (final entry in <(Object, String)>[
+          ({'code': 500001}, '500001'),
+          (
+            {
+              'code': 0,
+              'req_1': {'code': 2001, 'data': <String, dynamic>{}},
+            },
+            '2001',
+          ),
+        ]) {
+          final (musicuPayload, expectedCode) = entry;
+          final source = QqMusicLyricsSource(
+            client: MockClient((request) async {
+              if (request.url.host == 'u.y.qq.com') {
+                return jsonHttpResponse(musicuPayload);
+              }
+              return emptySmartbox;
+            }),
+          );
+          addTearDown(source.close);
+
+          final result = await source.searchWithDiagnostics(
+            const LyricSearchQuery(title: '晴天'),
+          );
+          expect(result.candidates, isEmpty);
+          expect(
+            result.issue?.state,
+            LyricSourceHealthState.apiError,
+            reason: 'musicu payload $musicuPayload should report apiError',
+          );
+          expect(result.issue?.statusCode, isNull);
+          expect(result.issue?.apiCode, expectedCode);
+          expect(result.issue?.retryable, isFalse);
+        }
+
         for (final musicuPayload in <Object>[
-          {'code': 500001},
+          {'code': 'bad'},
+          {'code': ''},
           {
             'code': 0,
-            'req_1': {'code': 2001, 'data': <String, dynamic>{}},
+            'req_1': {'code': 'bad'},
           },
           {'code': 0, 'req_1': 'bad'},
           {
@@ -1125,6 +1196,8 @@ void main() {
         });
 
         for (final smartboxBadBody in <Map<String, dynamic>>[
+          {'code': 'bad'},
+          {'code': ''},
           {'code': 0, 'data': 'bad'},
           {'code': 0},
           {
@@ -1206,7 +1279,10 @@ void main() {
           const LyricSearchQuery(title: '晴天'),
         );
         expect(smartboxErrRes.candidates, isEmpty);
-        expect(smartboxErrRes.issue?.state, LyricSourceHealthState.parseError);
+        expect(smartboxErrRes.issue?.state, LyricSourceHealthState.apiError);
+        expect(smartboxErrRes.issue?.statusCode, isNull);
+        expect(smartboxErrRes.issue?.apiCode, '-1');
+        expect(smartboxErrRes.issue?.retryable, isFalse);
 
         final retryablePrimaryPreserved = QqMusicLyricsSource(
           client: MockClient((request) async {
@@ -1480,6 +1556,89 @@ void main() {
           primaryIssue: nonRetryableHttpPrimary,
         );
         expect(selectedFor404.issue, same(nonRetryableFallback));
+
+        final apiIssueUri = Uri.parse('https://example.com/api');
+        final apiIssue = LyricSourceHelpers.apiError(
+          'blocked',
+          code: -460,
+          uri: apiIssueUri,
+        );
+        expect(apiIssue.state, LyricSourceHealthState.apiError);
+        expect(apiIssue.statusCode, isNull);
+        expect(apiIssue.apiCode, '-460');
+        expect(apiIssue.retryable, isFalse);
+        expect(
+          LyricSourceHelpers.apiError('blocked', code: 'ERR\n  1001').apiCode,
+          'ERR 1001',
+        );
+        expect(
+          () => LyricSourceHelpers.throwSearchIssue(
+            apiIssue,
+            includeApiError: false,
+          ),
+          returnsNormally,
+        );
+        expect(
+          () => LyricSourceHelpers.throwSearchIssue(apiIssue),
+          throwsA(
+            isA<SourceApiException>()
+                .having((e) => e.code, 'code', '-460')
+                .having((e) => e.uri, 'uri', apiIssueUri)
+                .having((e) => e.retryable, 'retryable', isFalse),
+          ),
+        );
+        final roundTrippedApi = LyricSourceHelpers.issueFromError(
+          SourceApiException(
+            'rate limited',
+            code: '429',
+            uri: apiIssueUri,
+            retryAfterHeader: '5',
+            retryable: true,
+          ),
+        );
+        expect(roundTrippedApi.state, LyricSourceHealthState.apiError);
+        expect(roundTrippedApi.apiCode, '429');
+        expect(roundTrippedApi.uri, apiIssueUri);
+        expect(roundTrippedApi.retryAfterHeader, '5');
+        expect(roundTrippedApi.retryable, isTrue);
+        expect(LyricSourceHelpers.isRetryableIssue(roundTrippedApi), isTrue);
+        expect(
+          LyricSourceHelpers.isRetryableIssue(
+            roundTrippedApi,
+            retryPolicy: const RetryPolicy(retryStatusCodes: {503}),
+          ),
+          isFalse,
+        );
+        expect(LyricSourceHelpers.isRetryableIssue(apiIssue), isFalse);
+        expect(
+          LyricSourceHelpers.isRetryableIssue(
+            const LyricSourceIssue(
+              state: LyricSourceHealthState.apiError,
+              apiCode: '-460',
+              retryable: true,
+            ),
+          ),
+          isFalse,
+        );
+        expect(
+          LyricSourceHelpers.isRetryableIssue(
+            const LyricSourceIssue(
+              state: LyricSourceHealthState.apiError,
+              apiCode: '503',
+              retryable: false,
+            ),
+          ),
+          isFalse,
+        );
+        final selectedRetryableApi =
+            LyricSourceHelpers.selectFallbackSearchResult(
+              fallback: (
+                candidates: const <LyricCandidate>[],
+                issue: nonRetryableFallback,
+              ),
+              primaryIssue: roundTrippedApi,
+            );
+        expect(selectedRetryableApi.issue, same(roundTrippedApi));
 
         final selectedOverTimeout =
             LyricSourceHelpers.selectFallbackSearchResult(

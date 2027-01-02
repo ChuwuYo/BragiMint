@@ -1127,6 +1127,14 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get lyricsSourceHealthApiError => 'API error';
+
+  @override
+  String lyricsSourceHealthApiErrorWithCode(String code) {
+    return 'API $code';
+  }
+
+  @override
   String get lyricsSourceHealthTimeout => 'Timeout';
 
   @override

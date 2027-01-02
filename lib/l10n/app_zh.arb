@@ -504,6 +504,15 @@
       }
     }
   },
+  "lyricsSourceHealthApiError": "接口异常",
+  "lyricsSourceHealthApiErrorWithCode": "API {code}",
+  "@lyricsSourceHealthApiErrorWithCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
   "lyricsSourceHealthTimeout": "超时",
   "lyricsSourceHealthNetworkError": "网络异常",
   "lyricsSourceHealthParseError": "解析异常",

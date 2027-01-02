@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/lyric_document.dart';
 import 'package:bragimint/services/http_source_support.dart';
+import 'package:bragimint/services/retry_policy.dart';
 
 /// Metadata used to search for lyrics.
 @immutable
@@ -200,6 +201,7 @@ enum LyricSourceHealthState {
   ok,
   empty,
   httpError,
+  apiError,
   timeout,
   networkError,
   parseError,
@@ -210,6 +212,7 @@ class LyricSourceIssue {
   const LyricSourceIssue({
     required this.state,
     this.statusCode,
+    this.apiCode,
     this.message,
     this.retryAfterHeader,
     this.uri,
@@ -218,6 +221,7 @@ class LyricSourceIssue {
 
   final LyricSourceHealthState state;
   final int? statusCode;
+  final String? apiCode;
   final String? message;
   final String? retryAfterHeader;
   final Uri? uri;
@@ -230,6 +234,7 @@ class LyricSourceDiagnostic {
     required this.sourceId,
     required this.state,
     required this.statusCode,
+    this.apiCode,
     required this.latencyMs,
     required this.candidateCount,
     required this.errorMessage,
@@ -239,6 +244,7 @@ class LyricSourceDiagnostic {
   final LyricSourceId sourceId;
   final LyricSourceHealthState state;
   final int? statusCode;
+  final String? apiCode;
   final int latencyMs;
   final int candidateCount;
   final String? errorMessage;
@@ -330,12 +336,36 @@ class LyricSourceHelpers {
   static final RegExp _mmSsDuration = RegExp(
     r'^(\d+):(\d{1,2})(?:\.(\d{1,3}))?$',
   );
+  static final RegExp _whitespace = RegExp(r'\s+');
 
   static LyricSourceIssue parseError(String message) => LyricSourceIssue(
     state: LyricSourceHealthState.parseError,
     message: message,
     retryable: false,
   );
+
+  static bool isApiErrorCode(Object? code) =>
+      code is num || (code is String && code.trim().isNotEmpty);
+
+  static LyricSourceIssue apiError(
+    String message, {
+    Object? code,
+    String? retryAfterHeader,
+    Uri? uri,
+    bool retryable = false,
+  }) {
+    final normalized = code == null
+        ? null
+        : '$code'.trim().replaceAll(_whitespace, ' ');
+    return LyricSourceIssue(
+      state: LyricSourceHealthState.apiError,
+      apiCode: (normalized == null || normalized.isEmpty) ? null : normalized,
+      message: message,
+      retryAfterHeader: retryAfterHeader,
+      uri: uri,
+      retryable: retryable,
+    );
+  }
 
   static bool isZeroCount(Object? value) {
     if (value is num) return value == 0;
@@ -346,39 +376,68 @@ class LyricSourceHelpers {
   static void throwSearchIssue(
     LyricSourceIssue? issue, {
     bool includeParseError = false,
+    bool includeApiError = true,
     bool includeNetworkError = false,
     bool includeUnknown = false,
   }) {
-    if (issue == null ||
-        issue.state == LyricSourceHealthState.ok ||
-        issue.state == LyricSourceHealthState.empty) {
-      return;
-    }
-    if (issue.statusCode != null) {
-      throw SourceHttpException(
-        issue.statusCode!,
-        issue.message ?? 'HTTP ${issue.statusCode}',
-        issue.uri,
-        issue.retryAfterHeader,
-      );
-    }
-    if (issue.state == LyricSourceHealthState.timeout) {
-      throw TimeoutException(issue.message ?? 'Search timed out');
-    }
-    if (issue.state == LyricSourceHealthState.parseError) {
-      if (includeParseError) {
-        throw FormatException(issue.message ?? 'Invalid response');
-      }
-      return;
-    }
-    if (issue.state == LyricSourceHealthState.networkError && issue.retryable) {
-      if (includeNetworkError) {
-        throw http.ClientException(issue.message ?? 'Search failed', issue.uri);
-      }
-      return;
-    }
-    if (includeUnknown) {
-      throw StateError(issue.message ?? 'Search failed');
+    if (issue == null) return;
+    switch (issue.state) {
+      case LyricSourceHealthState.ok:
+      case LyricSourceHealthState.empty:
+        return;
+      case LyricSourceHealthState.httpError:
+        if (issue.statusCode != null) {
+          throw SourceHttpException(
+            issue.statusCode!,
+            issue.message ?? 'HTTP ${issue.statusCode}',
+            issue.uri,
+            issue.retryAfterHeader,
+          );
+        }
+        if (includeUnknown) {
+          throw StateError(issue.message ?? 'Search failed');
+        }
+        return;
+      case LyricSourceHealthState.apiError:
+        if (includeApiError) {
+          throw SourceApiException(
+            issue.message ??
+                (issue.apiCode != null
+                    ? 'API error ${issue.apiCode}'
+                    : 'API error'),
+            code: issue.apiCode,
+            uri: issue.uri,
+            retryAfterHeader: issue.retryAfterHeader,
+            retryable: issue.retryable,
+          );
+        }
+        return;
+      case LyricSourceHealthState.timeout:
+        throw TimeoutException(issue.message ?? 'Search timed out');
+      case LyricSourceHealthState.parseError:
+        if (includeParseError) {
+          throw FormatException(issue.message ?? 'Invalid response');
+        }
+        return;
+      case LyricSourceHealthState.networkError:
+        if (issue.retryable) {
+          if (includeNetworkError) {
+            throw http.ClientException(
+              issue.message ?? 'Search failed',
+              issue.uri,
+            );
+          }
+          return;
+        }
+        if (includeUnknown) {
+          throw StateError(issue.message ?? 'Search failed');
+        }
+        return;
+      case LyricSourceHealthState.unknown:
+        if (includeUnknown) {
+          throw StateError(issue.message ?? 'Search failed');
+        }
+        return;
     }
   }
 
@@ -391,6 +450,15 @@ class LyricSourceHelpers {
         retryAfterHeader: error.retryAfterHeader,
         uri: error.uri,
         retryable: AppConstants.httpRetryStatusCodes.contains(error.statusCode),
+      );
+    }
+    if (error is SourceApiException) {
+      return apiError(
+        error.message,
+        code: error.code,
+        retryAfterHeader: error.retryAfterHeader,
+        uri: error.uri,
+        retryable: error.retryable,
       );
     }
     if (error is TimeoutException) {
@@ -424,12 +492,21 @@ class LyricSourceHelpers {
     );
   }
 
-  static bool isRetryableIssue(LyricSourceIssue? issue) {
+  static bool isRetryableIssue(
+    LyricSourceIssue? issue, {
+    RetryPolicy retryPolicy = const RetryPolicy(),
+  }) {
     if (issue == null || !issue.retryable) return false;
-    if (issue.statusCode != null) {
-      return AppConstants.httpRetryStatusCodes.contains(issue.statusCode);
-    }
-    return issue.state == LyricSourceHealthState.networkError;
+    return switch (issue.state) {
+      LyricSourceHealthState.httpError =>
+        issue.statusCode != null &&
+            retryPolicy.isRetryableStatusCode(issue.statusCode!),
+      LyricSourceHealthState.apiError => retryPolicy.isRetryableApiCode(
+        issue.apiCode,
+      ),
+      LyricSourceHealthState.networkError => true,
+      _ => false,
+    };
   }
 
   static ({List<LyricCandidate> candidates, LyricSourceIssue? issue})

@@ -22,6 +22,29 @@ class SourceHttpException extends http.ClientException {
   final String? retryAfterHeader;
 }
 
+/// Shared API-level business error thrown when an HTTP 200 payload explicitly
+/// reports an upstream error code.
+class SourceApiException implements Exception {
+  const SourceApiException(
+    this.message, {
+    this.code,
+    this.uri,
+    this.retryAfterHeader,
+    this.retryable = false,
+  });
+
+  final String message;
+  final String? code;
+  final Uri? uri;
+  final String? retryAfterHeader;
+  final bool retryable;
+
+  @override
+  String toString() => code == null
+      ? 'SourceApiException: $message'
+      : 'SourceApiException($code): $message';
+}
+
 /// Failure reasons returned by [HttpSourceSupport.fetchBoundedHttps].
 enum BoundedFetchFailure {
   unsafeUri,

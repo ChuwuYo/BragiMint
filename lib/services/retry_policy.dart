@@ -35,10 +35,18 @@ class RetryPolicy {
   bool isRetryableStatusCode(int statusCode) =>
       retryStatusCodes.contains(statusCode);
 
+  bool isRetryableApiCode(String? code) {
+    final parsedCode = int.tryParse(code?.trim() ?? '');
+    return parsedCode != null && isRetryableStatusCode(parsedCode);
+  }
+
   /// Returns whether [error] represents a transient transport or gateway error.
   bool isTransientError(Object error) {
     if (error is SourceHttpException) {
       return isRetryableStatusCode(error.statusCode);
+    }
+    if (error is SourceApiException) {
+      return error.retryable && isRetryableApiCode(error.code);
     }
     if (error is http.RequestAbortedException ||
         error is TimeoutException ||
@@ -52,8 +60,11 @@ class RetryPolicy {
   }
 
   /// Extracts a raw `Retry-After` header from supported HTTP exceptions.
-  static String? retryAfterHeaderFromError(Object error) =>
-      error is SourceHttpException ? error.retryAfterHeader : null;
+  static String? retryAfterHeaderFromError(Object error) => switch (error) {
+    SourceHttpException e => e.retryAfterHeader,
+    SourceApiException e => e.retryAfterHeader,
+    _ => null,
+  };
 
   /// Executes [action] with bounded exponential backoff and `Retry-After`
   /// handling under a single optional [totalTimeout] deadline.
