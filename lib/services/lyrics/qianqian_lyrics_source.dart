@@ -64,6 +64,7 @@ class QianqianLyricsSource extends HttpLyricsSource {
     final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
       sourceLabel: 'Qianqian',
+      requestUri: uri,
     );
     final decoded = parsed.json;
     if (decoded == null) {

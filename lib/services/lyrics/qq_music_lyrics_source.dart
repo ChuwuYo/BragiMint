@@ -67,7 +67,16 @@ class QqMusicLyricsSource extends HttpLyricsSource {
             ),
       );
     }
-    final fallback = await _searchSmartbox(keyword, limit, timeout: remaining);
+    late final ({List<LyricCandidate> candidates, LyricSourceIssue? issue})
+    fallback;
+    try {
+      fallback = await _searchSmartbox(keyword, limit, timeout: remaining);
+    } on Object catch (error) {
+      fallback = (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.issueFromError(error),
+      );
+    }
     return LyricSourceHelpers.selectFallbackSearchResult(
       fallback: fallback,
       primaryIssue: primaryIssue,
@@ -110,6 +119,7 @@ class QqMusicLyricsSource extends HttpLyricsSource {
     final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
       sourceLabel: 'QQ Music musicu',
+      requestUri: _musicuUri,
     );
     final decoded = parsed.json;
     if (decoded == null) {
@@ -266,6 +276,7 @@ class QqMusicLyricsSource extends HttpLyricsSource {
     final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
       sourceLabel: 'QQ Music smartbox',
+      requestUri: uri,
     );
     final decoded = parsed.json;
     if (decoded == null) {

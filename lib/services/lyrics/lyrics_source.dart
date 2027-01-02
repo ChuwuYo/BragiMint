@@ -212,6 +212,7 @@ class LyricSourceIssue {
     this.statusCode,
     this.message,
     this.retryAfterHeader,
+    this.uri,
     this.retryable = true,
   });
 
@@ -219,6 +220,7 @@ class LyricSourceIssue {
   final int? statusCode;
   final String? message;
   final String? retryAfterHeader;
+  final Uri? uri;
   final bool retryable;
 }
 
@@ -349,11 +351,12 @@ class LyricSourceHelpers {
     bool includeUnknown = false,
   }) {
     if (issue == null) return;
+    final resolvedUri = uri ?? issue.uri;
     if (issue.statusCode != null) {
       throw SourceHttpException(
         issue.statusCode!,
         issue.message ?? 'HTTP ${issue.statusCode}',
-        uri,
+        resolvedUri,
         issue.retryAfterHeader,
       );
     }
@@ -366,7 +369,7 @@ class LyricSourceHelpers {
     if (includeNetworkError &&
         issue.state == LyricSourceHealthState.networkError &&
         issue.retryable) {
-      throw http.ClientException(issue.message ?? 'Search failed', uri);
+      throw http.ClientException(issue.message ?? 'Search failed', resolvedUri);
     }
     if (includeUnknown) {
       throw StateError(issue.message ?? 'Search failed');
@@ -400,6 +403,15 @@ class LyricSourceHelpers {
     );
   }
 
+  static bool isRetryableIssue(LyricSourceIssue? issue) {
+    if (issue == null || !issue.retryable) return false;
+    if (issue.statusCode != null) {
+      return AppConstants.httpRetryStatusCodes.contains(issue.statusCode);
+    }
+    return issue.state == LyricSourceHealthState.networkError ||
+        issue.state == LyricSourceHealthState.timeout;
+  }
+
   static ({List<LyricCandidate> candidates, LyricSourceIssue? issue})
   selectFallbackSearchResult({
     required ({List<LyricCandidate> candidates, LyricSourceIssue? issue})
@@ -410,9 +422,7 @@ class LyricSourceHelpers {
       return fallback;
     }
     if (fallback.issue != null) {
-      if (primaryIssue != null &&
-          primaryIssue.retryable &&
-          !fallback.issue!.retryable) {
+      if (isRetryableIssue(primaryIssue) && !isRetryableIssue(fallback.issue)) {
         return (candidates: const <LyricCandidate>[], issue: primaryIssue);
       }
       return fallback;
@@ -424,6 +434,7 @@ class LyricSourceHelpers {
   decodeSearchJsonResponse(
     http.Response response, {
     required String sourceLabel,
+    Uri? requestUri,
   }) {
     if (response.statusCode != 200) {
       return (
@@ -433,6 +444,10 @@ class LyricSourceHelpers {
           statusCode: response.statusCode,
           message: '$sourceLabel search HTTP ${response.statusCode}',
           retryAfterHeader: response.headers['retry-after'],
+          uri: response.request?.url ?? requestUri,
+          retryable: AppConstants.httpRetryStatusCodes.contains(
+            response.statusCode,
+          ),
         ),
       );
     }
@@ -458,6 +473,7 @@ class LyricSourceHelpers {
   decodeSearchJsonListResponse(
     http.Response response, {
     required String sourceLabel,
+    Uri? requestUri,
   }) {
     if (response.statusCode != 200) {
       return (
@@ -467,6 +483,10 @@ class LyricSourceHelpers {
           statusCode: response.statusCode,
           message: '$sourceLabel search HTTP ${response.statusCode}',
           retryAfterHeader: response.headers['retry-after'],
+          uri: response.request?.url ?? requestUri,
+          retryable: AppConstants.httpRetryStatusCodes.contains(
+            response.statusCode,
+          ),
         ),
       );
     }

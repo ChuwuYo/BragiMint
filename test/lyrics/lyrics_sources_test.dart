@@ -1341,11 +1341,25 @@ void main() {
         await expectLater(
           kuwoHttp503.search(const LyricSearchQuery(title: '晴天')),
           throwsA(
-            isA<SourceHttpException>().having(
-              (e) => e.statusCode,
-              'statusCode',
-              503,
+            isA<SourceHttpException>()
+                .having((e) => e.statusCode, 'statusCode', 503)
+                .having((e) => e.uri?.host, 'uri.host', 'search.kuwo.cn'),
+          ),
+        );
+
+        final issueUri = Uri.parse('https://example.com/search');
+        expect(
+          () => LyricSourceHelpers.throwSearchIssue(
+            LyricSourceIssue(
+              state: LyricSourceHealthState.httpError,
+              statusCode: 502,
+              uri: issueUri,
             ),
+          ),
+          throwsA(
+            isA<SourceHttpException>()
+                .having((e) => e.statusCode, 'statusCode', 502)
+                .having((e) => e.uri, 'uri', issueUri),
           ),
         );
 
@@ -1384,6 +1398,65 @@ void main() {
           primaryIssue: retryablePrimary,
         );
         expect(selected.issue, same(retryablePrimary));
+
+        const nonRetryableHttpPrimary = LyricSourceIssue(
+          state: LyricSourceHealthState.httpError,
+          statusCode: 404,
+        );
+        final selectedFor404 = LyricSourceHelpers.selectFallbackSearchResult(
+          fallback: (
+            candidates: const <LyricCandidate>[],
+            issue: nonRetryableFallback,
+          ),
+          primaryIssue: nonRetryableHttpPrimary,
+        );
+        expect(selectedFor404.issue, same(nonRetryableFallback));
+
+        final qqFallbackSocketErr = QqMusicLyricsSource(
+          client: MockClient((request) async {
+            if (request.url.host == 'u.y.qq.com') {
+              return jsonHttpResponse({
+                'code': 0,
+                'req_1': {
+                  'code': 0,
+                  'data': {
+                    'body': {
+                      'song': {'list': <Object?>[]},
+                    },
+                  },
+                },
+              });
+            }
+            throw const SocketException('smartbox unreachable');
+          }),
+        );
+        addTearDown(qqFallbackSocketErr.close);
+        final qqSocketRes = await qqFallbackSocketErr.searchWithDiagnostics(
+          const LyricSearchQuery(title: '晴天'),
+        );
+        expect(qqSocketRes.candidates, isEmpty);
+        expect(qqSocketRes.issue?.state, LyricSourceHealthState.networkError);
+
+        final qqPrimary429FallbackThrow = QqMusicLyricsSource(
+          client: MockClient((request) async {
+            if (request.url.host == 'u.y.qq.com') {
+              return http.Response(
+                'rate limited',
+                429,
+                headers: {'retry-after': '5'},
+              );
+            }
+            throw StateError('smartbox boom');
+          }),
+        );
+        addTearDown(qqPrimary429FallbackThrow.close);
+        final qq429Res = await qqPrimary429FallbackThrow.searchWithDiagnostics(
+          const LyricSearchQuery(title: '晴天'),
+        );
+        expect(qq429Res.candidates, isEmpty);
+        expect(qq429Res.issue?.state, LyricSourceHealthState.httpError);
+        expect(qq429Res.issue?.statusCode, 429);
+        expect(qq429Res.issue?.retryAfterHeader, '5');
       },
     );
 

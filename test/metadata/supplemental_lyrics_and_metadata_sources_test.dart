@@ -1518,7 +1518,12 @@ void main() {
         addTearDown(failingSource.close);
         await expectLater(
           failingSource.search(const LyricSearchQuery(title: 'Test')),
-          throwsA(isA<SourceHttpException>()),
+          throwsA(
+            isA<SourceHttpException>()
+                .having((e) => e.statusCode, 'statusCode', 503)
+                .having((e) => e.uri?.host, 'uri.host', 'api.lrc.cx')
+                .having((e) => e.uri?.path, 'uri.path', '/jsonapi'),
+          ),
         );
       },
     );

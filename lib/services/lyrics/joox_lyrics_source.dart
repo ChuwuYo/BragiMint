@@ -48,6 +48,7 @@ class JooxLyricsSource extends HttpLyricsSource {
     final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
       sourceLabel: 'JOOX',
+      requestUri: uri,
     );
     final decoded = parsed.json;
     if (decoded == null) {

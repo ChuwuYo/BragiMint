@@ -577,6 +577,43 @@ void main() {
         );
         expect(recoveryRes.candidates, hasLength(1));
         expect(recoveryRes.issue, isNull);
+
+        final fallbackThrowsSocket = KugouLyricsSource(
+          client: MockClient((request) async {
+            if (request.url.host.contains('mobilecdn')) {
+              return jsonHttpResponse({
+                'status': 1,
+                'errcode': 0,
+                'data': {'info': <Object?>[]},
+              });
+            }
+            throw const SocketException('kugou fallback down');
+          }),
+        );
+        addTearDown(fallbackThrowsSocket.close);
+        final socketRes = await fallbackThrowsSocket.searchWithDiagnostics(
+          const LyricSearchQuery(title: 'Hello'),
+        );
+        expect(socketRes.candidates, isEmpty);
+        expect(socketRes.issue?.state, LyricSourceHealthState.networkError);
+
+        final primary503FallbackThrows = KugouLyricsSource(
+          client: MockClient((request) async {
+            if (request.url.host.contains('mobilecdn')) {
+              return http.Response('busy', 503);
+            }
+            throw StateError('kugou fallback boom');
+          }),
+        );
+        addTearDown(primary503FallbackThrows.close);
+        final preservedThrowRes = await primary503FallbackThrows
+            .searchWithDiagnostics(const LyricSearchQuery(title: 'Hello'));
+        expect(preservedThrowRes.candidates, isEmpty);
+        expect(
+          preservedThrowRes.issue?.state,
+          LyricSourceHealthState.httpError,
+        );
+        expect(preservedThrowRes.issue?.statusCode, 503);
       },
     );
 

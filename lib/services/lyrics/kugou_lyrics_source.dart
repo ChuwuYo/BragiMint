@@ -56,7 +56,16 @@ class KugouLyricsSource extends HttpLyricsSource {
     } on Object catch (error) {
       primaryIssue = LyricSourceHelpers.issueFromError(error);
     }
-    final fallback = await _searchLyrics(keyword, query.durationMs, limit);
+    late final ({List<LyricCandidate> candidates, LyricSourceIssue? issue})
+    fallback;
+    try {
+      fallback = await _searchLyrics(keyword, query.durationMs, limit);
+    } on Object catch (error) {
+      fallback = (
+        candidates: const <LyricCandidate>[],
+        issue: LyricSourceHelpers.issueFromError(error),
+      );
+    }
     return LyricSourceHelpers.selectFallbackSearchResult(
       fallback: fallback,
       primaryIssue: primaryIssue,
@@ -78,6 +87,7 @@ class KugouLyricsSource extends HttpLyricsSource {
     final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
       sourceLabel: 'Kugou',
+      requestUri: uri,
     );
     final decoded = parsed.json;
     if (decoded == null) {
@@ -210,12 +220,12 @@ class KugouLyricsSource extends HttpLyricsSource {
 
   Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
   _searchLyrics(String keyword, int? durationMs, int limit) async {
-    final response = await client
-        .get(_buildLyricSearchUri(keyword, durationMs: durationMs))
-        .timeout(timeout);
+    final uri = _buildLyricSearchUri(keyword, durationMs: durationMs);
+    final response = await client.get(uri).timeout(timeout);
     final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
       sourceLabel: 'Kugou',
+      requestUri: uri,
     );
     final decoded = parsed.json;
     if (decoded == null) {

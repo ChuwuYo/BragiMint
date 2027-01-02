@@ -44,6 +44,7 @@ class NeteaseLyricsSource extends HttpLyricsSource {
     final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
       sourceLabel: 'NetEase',
+      requestUri: _searchUri,
     );
     final decoded = parsed.json;
     if (decoded == null) {
@@ -64,6 +65,8 @@ class NeteaseLyricsSource extends HttpLyricsSource {
               ? 'NetEase search API error $code: $msg'
               : 'NetEase search API error $code',
           retryAfterHeader: response.headers['retry-after'],
+          uri: response.request?.url ?? _searchUri,
+          retryable: AppConstants.httpRetryStatusCodes.contains(code.toInt()),
         ),
       );
     }

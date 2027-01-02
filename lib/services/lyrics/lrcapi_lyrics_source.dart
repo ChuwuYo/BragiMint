@@ -66,6 +66,7 @@ class LrcApiLyricsSource extends HttpLyricsSource {
     final parsed = LyricSourceHelpers.decodeSearchJsonListResponse(
       response,
       sourceLabel: 'LrcApi',
+      requestUri: uri,
     );
     final decoded = parsed.json;
     if (decoded == null) {

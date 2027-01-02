@@ -55,6 +55,7 @@ class KuwoLyricsSource extends HttpLyricsSource {
     final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
       sourceLabel: 'Kuwo',
+      requestUri: _searchUri,
     );
     final decoded = parsed.json;
     if (decoded == null) {

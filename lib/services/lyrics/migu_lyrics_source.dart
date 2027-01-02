@@ -58,6 +58,7 @@ class MiguLyricsSource extends HttpLyricsSource {
     final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
       sourceLabel: 'Migu',
+      requestUri: _searchUri,
     );
     final decoded = parsed.json;
     if (decoded == null) {

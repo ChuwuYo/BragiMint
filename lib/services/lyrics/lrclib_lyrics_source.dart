@@ -34,6 +34,7 @@ class LrclibLyricsSource extends HttpLyricsSource {
     final parsed = LyricSourceHelpers.decodeSearchJsonListResponse(
       response,
       sourceLabel: 'LRCLIB',
+      requestUri: uri,
     );
     final decoded = parsed.json;
     if (decoded == null) {
