@@ -18,14 +18,6 @@ class KuwoLyricsSource extends HttpLyricsSource {
   LyricSourceId get id => LyricSourceId.kuwo;
 
   @override
-  Future<List<LyricCandidate>> search(
-    LyricSearchQuery query, {
-    int limit = AppConstants.lyricSearchLimit,
-  }) async {
-    return (await searchWithDiagnostics(query, limit: limit)).candidates;
-  }
-
-  @override
   Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
   searchWithDiagnostics(
     LyricSearchQuery query, {

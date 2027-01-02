@@ -268,20 +268,26 @@ class LyricSourceSearchOutcome {
 abstract class LyricsSource {
   LyricSourceId get id;
 
-  Future<List<LyricCandidate>> search(
-    LyricSearchQuery query, {
-    int limit = AppConstants.lyricSearchLimit,
-  });
-
-  /// Runs [search] and returns a per-call diagnostic [issue] without sharing
-  /// mutable error state across concurrent searches.
+  /// Searches for matching lyric candidates and returns a per-call diagnostic
+  /// [issue] without sharing mutable error state across concurrent searches.
   Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
   searchWithDiagnostics(
     LyricSearchQuery query, {
     int limit = AppConstants.lyricSearchLimit,
+  });
+
+  Future<List<LyricCandidate>> search(
+    LyricSearchQuery query, {
+    int limit = AppConstants.lyricSearchLimit,
   }) async {
-    final candidates = await search(query, limit: limit);
-    return (candidates: candidates, issue: null);
+    final result = await searchWithDiagnostics(query, limit: limit);
+    if (result.candidates.isEmpty) {
+      LyricSourceHelpers.throwSearchIssue(
+        result.issue,
+        includeNetworkError: true,
+      );
+    }
+    return result.candidates;
   }
 
   Future<LyricDocument?> fetchLyrics(LyricCandidate candidate);
@@ -338,7 +344,9 @@ class LyricSourceHelpers {
     LyricSourceIssue? issue, {
     Uri? uri,
     Duration? timeout,
+    bool includeParseError = false,
     bool includeNetworkError = false,
+    bool includeUnknown = false,
   }) {
     if (issue == null) return;
     if (issue.statusCode != null) {
@@ -352,9 +360,16 @@ class LyricSourceHelpers {
     if (issue.state == LyricSourceHealthState.timeout) {
       throw TimeoutException(issue.message ?? 'Search timed out', timeout);
     }
+    if (includeParseError && issue.state == LyricSourceHealthState.parseError) {
+      throw FormatException(issue.message ?? 'Invalid response');
+    }
     if (includeNetworkError &&
-        issue.state == LyricSourceHealthState.networkError) {
+        issue.state == LyricSourceHealthState.networkError &&
+        issue.retryable) {
       throw http.ClientException(issue.message ?? 'Search failed', uri);
+    }
+    if (includeUnknown) {
+      throw StateError(issue.message ?? 'Search failed');
     }
   }
 

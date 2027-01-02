@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/lyric_document.dart';
 import 'package:bragimint/services/http_source_support.dart';
+import 'package:bragimint/services/lyrics/kuwo_lyrics_source.dart';
 import 'package:bragimint/services/lyrics/lrclib_lyrics_source.dart';
 import 'package:bragimint/services/lyrics/lyrics_repository.dart';
 import 'package:bragimint/services/lyrics/lyrics_source.dart';
@@ -1234,7 +1235,7 @@ void main() {
 
     test(
       'LyricSourceHelpers.throwSearchIssue, issueFromError, and selectFallbackSearchResult',
-      () {
+      () async {
         expect(
           () => LyricSourceHelpers.throwSearchIssue(null),
           returnsNormally,
@@ -1288,6 +1289,64 @@ void main() {
             LyricSourceHelpers.parseError('bad'),
           ),
           returnsNormally,
+        );
+        expect(
+          () => LyricSourceHelpers.throwSearchIssue(
+            LyricSourceHelpers.parseError('bad'),
+            includeParseError: true,
+          ),
+          throwsA(
+            isA<FormatException>().having((e) => e.message, 'message', 'bad'),
+          ),
+        );
+        expect(
+          () => LyricSourceHelpers.throwSearchIssue(
+            const LyricSourceIssue(
+              state: LyricSourceHealthState.networkError,
+              message: 'aborted',
+              retryable: false,
+            ),
+            includeNetworkError: true,
+          ),
+          returnsNormally,
+        );
+        expect(
+          () => LyricSourceHelpers.throwSearchIssue(
+            const LyricSourceIssue(
+              state: LyricSourceHealthState.networkError,
+              message: 'aborted',
+              retryable: false,
+            ),
+            includeNetworkError: true,
+            includeUnknown: true,
+          ),
+          throwsA(isA<StateError>()),
+        );
+        expect(
+          () => LyricSourceHelpers.throwSearchIssue(
+            const LyricSourceIssue(
+              state: LyricSourceHealthState.unknown,
+              message: 'unexpected',
+              retryable: false,
+            ),
+            includeUnknown: true,
+          ),
+          throwsA(isA<StateError>()),
+        );
+
+        final kuwoHttp503 = KuwoLyricsSource(
+          client: MockClient((_) async => http.Response('busy', 503)),
+        );
+        addTearDown(kuwoHttp503.close);
+        await expectLater(
+          kuwoHttp503.search(const LyricSearchQuery(title: '晴天')),
+          throwsA(
+            isA<SourceHttpException>().having(
+              (e) => e.statusCode,
+              'statusCode',
+              503,
+            ),
+          ),
         );
 
         expect(

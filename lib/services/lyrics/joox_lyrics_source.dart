@@ -28,12 +28,6 @@ class JooxLyricsSource extends HttpLyricsSource {
   LyricSourceId get id => LyricSourceId.joox;
 
   @override
-  Future<List<LyricCandidate>> search(
-    LyricSearchQuery query, {
-    int limit = AppConstants.lyricSearchLimit,
-  }) async => (await searchWithDiagnostics(query, limit: limit)).candidates;
-
-  @override
   Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
   searchWithDiagnostics(
     LyricSearchQuery query, {

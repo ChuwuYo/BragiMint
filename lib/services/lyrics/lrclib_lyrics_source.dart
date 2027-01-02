@@ -18,21 +18,6 @@ class LrclibLyricsSource extends HttpLyricsSource {
   LyricSourceId get id => LyricSourceId.lrclib;
 
   @override
-  Future<List<LyricCandidate>> search(
-    LyricSearchQuery query, {
-    int limit = AppConstants.lyricSearchLimit,
-  }) async {
-    final result = await searchWithDiagnostics(query, limit: limit);
-    if (result.candidates.isEmpty) {
-      LyricSourceHelpers.throwSearchIssue(
-        result.issue,
-        uri: Uri.https('lrclib.net', '/api/search', {'q': query.keyword}),
-      );
-    }
-    return result.candidates;
-  }
-
-  @override
   Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
   searchWithDiagnostics(
     LyricSearchQuery query, {

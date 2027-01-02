@@ -25,23 +25,6 @@ class QqMusicLyricsSource extends HttpLyricsSource {
   LyricSourceId get id => LyricSourceId.qq;
 
   @override
-  Future<List<LyricCandidate>> search(
-    LyricSearchQuery query, {
-    int limit = AppConstants.lyricSearchLimit,
-  }) async {
-    final result = await searchWithDiagnostics(query, limit: limit);
-    if (result.candidates.isEmpty) {
-      LyricSourceHelpers.throwSearchIssue(
-        result.issue,
-        uri: _musicuUri,
-        timeout: timeout,
-        includeNetworkError: true,
-      );
-    }
-    return result.candidates;
-  }
-
-  @override
   Future<({List<LyricCandidate> candidates, LyricSourceIssue? issue})>
   searchWithDiagnostics(
     LyricSearchQuery query, {
