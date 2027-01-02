@@ -55,6 +55,12 @@ flutter test         # All tests must pass
 - Title format: Conventional Commits `<type>[(<scope>)]: <description>` (e.g. `feat(lyrics): Add incremental search`).
 - Release PRs: bump `pubspec.yaml` `version` (with build number) and `AppConstants.appVersion` in `lib/constants.dart` so both match the release tag's base version (e.g. tag `v0.4.1` -> `pubspec.yaml` `0.4.1+build`, `appVersion` `'0.4.1'`).
 
+## Release Process
+
+- On `main`, bump `pubspec.yaml` `version` (`X.Y.Z+<build+1>`), `AppConstants.appVersion`, and `MyAppVersion` in `packaging/windows/bragimint.iss`; commit only those three files as `[release] Bump version to X.Y.Z`.
+- Annotate the bump commit `vX.Y.Z` (`git tag -a vX.Y.Z -m "Release vX.Y.Z"`) and push `main` and the tag; `v*` triggers `.github/workflows/release.yml`.
+- Leave `nightly` to `.github/workflows/release-rolling.yml`.
+
 ## Internationalization (i18n)
 
 - ARB files are in `lib/l10n/` (`app_en.arb` is the template); supported locales: `en`, `zh`; config: `l10n.yaml`.
