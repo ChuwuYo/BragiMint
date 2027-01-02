@@ -2,7 +2,7 @@
   #define MyAppName "BragiMint"
 #endif
 #ifndef MyAppVersion
-  #define MyAppVersion "0.4.1"
+  #define MyAppVersion "0.4.2"
 #endif
 #ifndef MyAppVersionInfo
   #define MyAppVersionInfo MyAppVersion + ".0"
