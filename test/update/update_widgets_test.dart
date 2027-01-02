@@ -346,19 +346,16 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final settingsBadge = find.descendant(
-      of: find.byType(Badge),
-      matching: find.byIcon(Icons.settings_outlined),
-    );
-    expect(settingsBadge, findsNothing);
+    const settingsDotKey = Key('settings-update-dot');
+    final settingsDot = find.byKey(settingsDotKey);
+    expect(settingsDot, findsNothing);
 
     await updateProvider.checkForUpdates(manual: true);
     await tester.pumpAndSettle();
-    expect(settingsBadge, findsOneWidget);
-
+    expect(settingsDot, findsOneWidget);
     updateProvider.skipCurrentUpdate();
     await tester.pumpAndSettle();
-    expect(settingsBadge, findsNothing);
+    expect(settingsDot, findsNothing);
   });
 
   testWidgets(

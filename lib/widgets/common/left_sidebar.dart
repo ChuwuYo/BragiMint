@@ -154,6 +154,7 @@ class _LeftSidebarState extends State<LeftSidebar> {
                             label: l10n.navSettings,
                             expanded: expanded,
                             showBadge: hasUpdateBadge,
+                            badgeKey: const Key('settings-update-dot'),
                             isActive: currentPage == AppPage.settings,
                             onPressed: () => context
                                 .read<NavigationController>()
@@ -263,11 +264,12 @@ class _LeftSidebarState extends State<LeftSidebar> {
                                     };
                                     tooltipOverride = null;
                                   }
-                                  return _SidebarItem(
+                                  return _SidebarClearItem(
                                     icon: Icons.delete_sweep_outlined,
                                     label: l10n.clearList,
                                     tooltipOverride: tooltipOverride,
                                     expanded: expanded,
+                                    canClear: canClear,
                                     onPressed: !canClear
                                         ? null
                                         : () async {
@@ -310,7 +312,7 @@ class _LeftSidebarState extends State<LeftSidebar> {
   }
 }
 
-/// 普通可点击侧边栏项，支持可选 Badge 点标记。
+/// 普通可点击侧边栏项，支持可选小圆点标记与短暂高亮提示。
 class _SidebarItem extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -318,7 +320,9 @@ class _SidebarItem extends StatelessWidget {
   final bool expanded;
   final bool showLabel;
   final bool showBadge;
+  final Key? badgeKey;
   final bool isActive;
+  final double highlightIntensity;
   final VoidCallback? onPressed;
 
   const _SidebarItem({
@@ -329,8 +333,29 @@ class _SidebarItem extends StatelessWidget {
     required this.onPressed,
     this.showLabel = true,
     this.showBadge = false,
+    this.badgeKey,
     this.isActive = false,
+    this.highlightIntensity = 0.0,
   });
+
+  Widget _wrapHighlight(Widget child, ColorScheme scheme) {
+    if (highlightIntensity <= 0) return child;
+    return DecoratedBox(
+      key: const Key('clear-list-highlight'),
+      decoration: BoxDecoration(
+        color: scheme.primary.withValues(
+          alpha: AppConstants.clearListHighlightAlpha * highlightIntensity,
+        ),
+        border: Border.all(
+          color: scheme.primary.withValues(
+            alpha:
+                AppConstants.clearListHighlightBorderAlpha * highlightIntensity,
+          ),
+        ),
+      ),
+      child: child,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -341,29 +366,58 @@ class _SidebarItem extends StatelessWidget {
 
     Widget iconWidget = Icon(icon);
     if (showBadge) {
-      iconWidget = Badge(
-        smallSize: AppConstants.sidebarBadgeSize,
-        backgroundColor: scheme.primary,
-        child: iconWidget,
+      // 不用 Material Badge：其纯圆点模式忽略 offset，且直接贴死图标右上角内边缘。
+      // 这里放在图标外侧右上方，并套一圈与按钮底色一致的镂空圈，避免圆点压住齿轮线条，
+      // 保证任意主题色、亮暗色下圆点都与图标轮廓清晰分离。
+      iconWidget = Stack(
+        clipBehavior: Clip.none,
+        children: [
+          iconWidget,
+          PositionedDirectional(
+            top: AppConstants.sidebarBadgeTopOffset,
+            end: AppConstants.sidebarBadgeEndOffset,
+            child: Container(
+              key: badgeKey,
+              width: AppConstants.sidebarBadgeOuterSize,
+              height: AppConstants.sidebarBadgeOuterSize,
+              padding: const EdgeInsets.all(AppConstants.spacingTiny),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isActive
+                    ? scheme.secondaryContainer
+                    : scheme.surfaceContainerLow,
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: scheme.primary,
+                ),
+              ),
+            ),
+          ),
+        ],
       );
     }
 
     if (!showText) {
-      return ConstrainedBox(
-        constraints: const BoxConstraints(
-          minHeight: AppConstants.sidebarItemMinHeight,
-          minWidth: double.infinity,
-        ),
-        child: IconButton(
-          tooltip: tooltipOverride ?? label,
-          icon: iconWidget,
-          onPressed: onPressed,
-          style: IconButton.styleFrom(
-            shape: const RoundedRectangleBorder(),
-            backgroundColor: activeBg,
-            foregroundColor: activeFg,
+      return _wrapHighlight(
+        ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: AppConstants.sidebarItemMinHeight,
+            minWidth: double.infinity,
+          ),
+          child: IconButton(
+            tooltip: tooltipOverride ?? label,
+            icon: iconWidget,
+            onPressed: onPressed,
+            style: IconButton.styleFrom(
+              shape: const RoundedRectangleBorder(),
+              backgroundColor: activeBg,
+              foregroundColor: activeFg,
+            ),
           ),
         ),
+        scheme,
       );
     }
 
@@ -390,10 +444,81 @@ class _SidebarItem extends StatelessWidget {
         ),
       ),
     );
+    final highlighted = _wrapHighlight(button, scheme);
     if (tooltipOverride != null) {
-      return Tooltip(message: tooltipOverride!, child: button);
+      return Tooltip(message: tooltipOverride!, child: highlighted);
     }
-    return button;
+    return highlighted;
+  }
+}
+
+/// 清空列表按钮：仅在可清空状态由不可用变为可用（如刚添加文件）时，
+/// 短暂叠一层主题色高亮并自动淡出，帮助首次使用者注意到入口位置。
+class _SidebarClearItem extends StatefulWidget {
+  const _SidebarClearItem({
+    required this.icon,
+    required this.label,
+    required this.expanded,
+    required this.canClear,
+    required this.onPressed,
+    this.tooltipOverride,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool expanded;
+  final bool canClear;
+  final String? tooltipOverride;
+  final VoidCallback? onPressed;
+
+  @override
+  State<_SidebarClearItem> createState() => _SidebarClearItemState();
+}
+
+class _SidebarClearItemState extends State<_SidebarClearItem>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: AppConstants.clearListHighlightDuration,
+    value: 1.0,
+  );
+
+  @override
+  void didUpdateWidget(covariant _SidebarClearItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.canClear && widget.canClear) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _controller.value = 1.0;
+      } else {
+        _controller.forward(from: 0.0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final intensity = _controller.isCompleted
+            ? 0.0
+            : 1.0 - Curves.easeOut.transform(_controller.value);
+        return _SidebarItem(
+          icon: widget.icon,
+          label: widget.label,
+          expanded: widget.expanded,
+          tooltipOverride: widget.tooltipOverride,
+          highlightIntensity: intensity,
+          onPressed: widget.onPressed,
+        );
+      },
+    );
   }
 }
 

@@ -764,7 +764,20 @@ class AppConstants {
   );
   static const double updateProgressNotifyMinDelta = 0.01;
   static const double updateNotesInlineMaxHeight = 180.0;
-  static const double sidebarBadgeSize = 6.0;
+
+  /// 侧边栏小圆点内芯直径（外圈复用 spacingTiny 作为底色镂空宽度）。
+  static const double sidebarBadgeSize = 8.0;
+  static const double sidebarBadgeOuterSize =
+      sidebarBadgeSize + spacingTiny * 2;
+  static const double sidebarBadgeTopOffset = -5.0;
+  static const double sidebarBadgeEndOffset = -6.0;
+
+  /// 清空列表从禁用变为可用时的短暂高亮提示（自动淡出，不留持久标记）。
+  static const Duration clearListHighlightDuration = Duration(
+    milliseconds: 1400,
+  );
+  static const double clearListHighlightAlpha = 0.14;
+  static const double clearListHighlightBorderAlpha = 0.4;
   static const String monospaceFontFamily = 'monospace';
   static const String updateAssetPlatformWindowsX64 = 'windows-x64';
   static const String updateAssetPlatformLinuxX64 = 'linux-x64';
