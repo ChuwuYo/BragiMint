@@ -464,6 +464,9 @@ void main() {
         }
 
         for (final primaryBody in <Map<String, dynamic>>[
+          {'status': 1, 'errcode': 'bad'},
+          {'status': 1, 'errcode': ''},
+          {'status': 'bad', 'errcode': 0},
           {'status': 1, 'errcode': 0, 'data': 'bad'},
           {
             'status': 1,
@@ -498,6 +501,31 @@ void main() {
           expect(directRes.candidates, isEmpty);
           expect(directRes.issue?.state, LyricSourceHealthState.parseError);
           expect(directRes.issue?.retryable, isFalse);
+        }
+
+        for (final fallbackBody in <Map<String, dynamic>>[
+          {'errcode': 'bad'},
+          {'errcode': ''},
+        ]) {
+          final fallbackNonNum = KugouLyricsSource(
+            client: MockClient((request) async {
+              if (request.url.host.contains('mobilecdn')) {
+                return jsonHttpResponse({
+                  'status': 1,
+                  'errcode': 0,
+                  'data': {'info': <Object?>[]},
+                });
+              }
+              return jsonHttpResponse(fallbackBody);
+            }),
+          );
+          addTearDown(fallbackNonNum.close);
+          final res = await fallbackNonNum.searchWithDiagnostics(
+            const LyricSearchQuery(title: 'Hello'),
+          );
+          expect(res.candidates, isEmpty);
+          expect(res.issue?.state, LyricSourceHealthState.parseError);
+          expect(res.issue?.retryable, isFalse);
         }
 
         final fallbackMalformed = KugouLyricsSource(

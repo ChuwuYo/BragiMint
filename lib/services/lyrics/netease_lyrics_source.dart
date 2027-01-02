@@ -51,8 +51,7 @@ class NeteaseLyricsSource extends HttpLyricsSource {
       return (candidates: const <LyricCandidate>[], issue: parsed.issue);
     }
     final code = decoded['code'];
-    if (code is num && code != 200) {
-      final codeInt = code.toInt();
+    if (code is int && code != 200) {
       final msg = LyricSourceHelpers.firstNonEmptyString(
         decoded['msg'],
         decoded['message'],
@@ -63,14 +62,14 @@ class NeteaseLyricsSource extends HttpLyricsSource {
           msg.isNotEmpty
               ? 'NetEase search API error $code: $msg'
               : 'NetEase search API error $code',
-          code: codeInt,
+          code: code,
           retryAfterHeader: response.headers['retry-after'],
           uri: response.request?.url ?? _searchUri,
-          retryable: AppConstants.httpRetryStatusCodes.contains(codeInt),
+          retryable: AppConstants.httpRetryStatusCodes.contains(code),
         ),
       );
     }
-    if (code != null && code is! num) {
+    if (code != null && code is! int) {
       return (
         candidates: const <LyricCandidate>[],
         issue: LyricSourceHelpers.parseError('NetEase search API error $code'),

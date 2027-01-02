@@ -1029,6 +1029,7 @@ void main() {
         for (final body in <Object>[
           const ['not-an-object'],
           {'code': 'bad'},
+          {'code': 503.5},
           {'code': 200},
           {'code': 200, 'result': 'bad'},
           {'code': 200, 'result': <String, dynamic>{}},
@@ -1130,6 +1131,12 @@ void main() {
         }
 
         for (final musicuPayload in <Object>[
+          {'code': 'bad'},
+          {'code': ''},
+          {
+            'code': 0,
+            'req_1': {'code': 'bad'},
+          },
           {'code': 0, 'req_1': 'bad'},
           {
             'code': 0,
@@ -1189,6 +1196,8 @@ void main() {
         });
 
         for (final smartboxBadBody in <Map<String, dynamic>>[
+          {'code': 'bad'},
+          {'code': ''},
           {'code': 0, 'data': 'bad'},
           {'code': 0},
           {
@@ -1559,6 +1568,10 @@ void main() {
         expect(apiIssue.apiCode, '-460');
         expect(apiIssue.retryable, isFalse);
         expect(
+          LyricSourceHelpers.apiError('blocked', code: 'ERR\n  1001').apiCode,
+          'ERR 1001',
+        );
+        expect(
           () => LyricSourceHelpers.throwSearchIssue(
             apiIssue,
             includeApiError: false,
@@ -1589,6 +1602,13 @@ void main() {
         expect(roundTrippedApi.retryAfterHeader, '5');
         expect(roundTrippedApi.retryable, isTrue);
         expect(LyricSourceHelpers.isRetryableIssue(roundTrippedApi), isTrue);
+        expect(
+          LyricSourceHelpers.isRetryableIssue(
+            roundTrippedApi,
+            retryPolicy: const RetryPolicy(retryStatusCodes: {503}),
+          ),
+          isFalse,
+        );
         expect(LyricSourceHelpers.isRetryableIssue(apiIssue), isFalse);
         expect(
           LyricSourceHelpers.isRetryableIssue(

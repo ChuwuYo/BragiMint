@@ -1,10 +1,6 @@
-import 'dart:async';
-import 'dart:io';
-
 import 'package:http/http.dart' as http;
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/lyric_document.dart';
-import 'package:bragimint/services/http_source_support.dart';
 import 'package:bragimint/services/lyrics/lyric_source_registry.dart';
 import 'package:bragimint/services/lyrics/lyrics_matcher.dart';
 import 'package:bragimint/services/lyrics/lyrics_source.dart';
@@ -154,7 +150,11 @@ class LyricsRepository {
               totalTimeout: _timeout,
               isCancelled: () => _closed,
               shouldRetryResult: (res) =>
-                  res.candidates.isEmpty && _isRetryableIssue(res.issue),
+                  res.candidates.isEmpty &&
+                  LyricSourceHelpers.isRetryableIssue(
+                    res.issue,
+                    retryPolicy: _retryPolicy,
+                  ),
               retryAfterHeaderOfResult: (res) => res.issue?.retryAfterHeader,
             )
           : await source.searchWithDiagnostics(query, limit: limit);
@@ -173,51 +173,11 @@ class LyricsRepository {
       }
     } on Object catch (error) {
       results = const [];
-      final (
-        resolvedState,
-        resolvedStatusCode,
-        resolvedApiCode,
-        resolvedMessage,
-      ) = switch (error) {
-        SourceHttpException e => (
-          LyricSourceHealthState.httpError,
-          e.statusCode,
-          null,
-          e.message,
-        ),
-        SourceApiException e => (
-          LyricSourceHealthState.apiError,
-          null,
-          e.code,
-          e.message,
-        ),
-        TimeoutException _ => (
-          LyricSourceHealthState.timeout,
-          null,
-          null,
-          error.toString(),
-        ),
-        SocketException _ ||
-        TlsException _ ||
-        HttpException _ ||
-        http.ClientException _ => (
-          LyricSourceHealthState.networkError,
-          null,
-          null,
-          error.toString(),
-        ),
-        FormatException _ => (
-          LyricSourceHealthState.parseError,
-          null,
-          null,
-          error.toString(),
-        ),
-        _ => (LyricSourceHealthState.unknown, null, null, error.toString()),
-      };
-      state = resolvedState;
-      statusCode = resolvedStatusCode;
-      apiCode = resolvedApiCode;
-      errorMessage = resolvedMessage;
+      final issue = LyricSourceHelpers.issueFromError(error);
+      state = issue.state;
+      statusCode = issue.statusCode;
+      apiCode = issue.apiCode;
+      errorMessage = issue.message;
     }
     stopwatch.stop();
     final diagnostic = LyricSourceDiagnostic(
@@ -270,19 +230,6 @@ class LyricsRepository {
       totalTimeout: _timeout,
       isCancelled: () => _closed,
     );
-  }
-
-  bool _isRetryableIssue(LyricSourceIssue? issue) {
-    if (issue == null || !issue.retryable) return false;
-    if (issue.statusCode != null) {
-      return _retryPolicy.isRetryableStatusCode(issue.statusCode!);
-    }
-    if (issue.state == LyricSourceHealthState.apiError) {
-      final parsedCode = int.tryParse(issue.apiCode ?? '');
-      return parsedCode != null &&
-          _retryPolicy.isRetryableStatusCode(parsedCode);
-    }
-    return issue.state == LyricSourceHealthState.networkError;
   }
 
   /// 自动并发搜索并拉取最佳匹配歌词。

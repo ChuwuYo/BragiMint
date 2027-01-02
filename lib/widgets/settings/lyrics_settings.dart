@@ -384,6 +384,8 @@ class _OnlineSourceSelector extends StatelessWidget {
     required this.onMove,
   });
 
+  static final RegExp _whitespace = RegExp(r'\s+');
+
   final List<LyricSourceId> enabledSources;
   final Map<LyricSourceId, LyricSourceDiagnostic> sourceDiagnostics;
   final bool isCheckingSources;
@@ -486,6 +488,10 @@ class _OnlineSourceSelector extends StatelessWidget {
                         child: Tooltip(
                           message: health.detail,
                           child: Container(
+                            constraints: const BoxConstraints(
+                              maxWidth:
+                                  AppConstants.lyricSourceHealthBadgeMaxWidth,
+                            ),
                             padding: const EdgeInsets.symmetric(
                               horizontal: AppConstants.spacingSmall,
                               vertical: 2,
@@ -609,7 +615,7 @@ class _OnlineSourceSelector extends StatelessWidget {
     AppLocalizations l10n,
     ColorScheme scheme,
   ) {
-    final apiCode = diagnostic.apiCode?.trim();
+    final apiCode = diagnostic.apiCode?.trim().replaceAll(_whitespace, ' ');
     final (label, color) = switch (diagnostic.state) {
       LyricSourceHealthState.ok => (
         l10n.lyricsSourceHealthOk(diagnostic.latencyMs),

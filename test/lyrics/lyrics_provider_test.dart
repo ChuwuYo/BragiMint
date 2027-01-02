@@ -8,6 +8,7 @@ import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/lyric_document.dart';
 import 'package:bragimint/models/lyric_task_item.dart';
 import 'package:bragimint/providers/lyrics_provider.dart';
+import 'package:bragimint/services/http_source_support.dart';
 import 'package:bragimint/services/lyrics/kuwo_lyrics_source.dart';
 import 'package:bragimint/services/lyrics/lyrics_io_service.dart';
 import 'package:bragimint/services/lyrics/lyrics_matcher.dart';
@@ -729,6 +730,63 @@ void main() {
         );
         expect(http503Outcome?.diagnostic.statusCode, 503);
         expect(http503Outcome?.diagnostic.apiCode, isNull);
+
+        var thrownNonRetryableAttempts = 0;
+        var thrownRetryableAttempts = 0;
+        final thrownRepo = LyricsRepository(
+          sources: [
+            StubLyricsSource(
+              id: LyricSourceId.netease,
+              onSearch: (_, _) async {
+                thrownNonRetryableAttempts++;
+                throw const SourceApiException('blocked', code: '-460');
+              },
+            ),
+            StubLyricsSource(
+              id: LyricSourceId.qq,
+              onSearch: (_, _) async {
+                thrownRetryableAttempts++;
+                throw const SourceApiException(
+                  'busy',
+                  code: '503',
+                  retryable: true,
+                );
+              },
+            ),
+          ],
+          retryPolicy: RetryPolicy(
+            maxRetries: 2,
+            baseDelay: Duration.zero,
+            maxDelay: Duration.zero,
+            delay: (_) async {},
+          ),
+        );
+        addTearDown(thrownRepo.close);
+        final thrownNonRetryable = await thrownRepo.searchSource(
+          LyricSourceId.netease,
+          const LyricSearchQuery(title: '晴天'),
+        );
+        expect(thrownNonRetryableAttempts, 1);
+        expect(
+          thrownNonRetryable?.diagnostic.state,
+          LyricSourceHealthState.apiError,
+        );
+        expect(thrownNonRetryable?.diagnostic.statusCode, isNull);
+        expect(thrownNonRetryable?.diagnostic.apiCode, '-460');
+        expect(thrownNonRetryable?.diagnostic.errorMessage, 'blocked');
+
+        final thrownRetryable = await thrownRepo.searchSource(
+          LyricSourceId.qq,
+          const LyricSearchQuery(title: '晴天'),
+        );
+        expect(thrownRetryableAttempts, 3);
+        expect(
+          thrownRetryable?.diagnostic.state,
+          LyricSourceHealthState.apiError,
+        );
+        expect(thrownRetryable?.diagnostic.statusCode, isNull);
+        expect(thrownRetryable?.diagnostic.apiCode, '503');
+        expect(thrownRetryable?.diagnostic.errorMessage, 'busy');
       },
     );
   });

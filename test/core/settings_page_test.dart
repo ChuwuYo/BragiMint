@@ -1114,6 +1114,22 @@ void main() {
                 message: 'QQ Music search HTTP 503',
               ),
             ),
+            StubLyricsSource(
+              id: LyricSourceId.migu,
+              issue: LyricSourceHelpers.apiError(
+                'Migu long error',
+                code:
+                    'UPSTREAM_RATE_LIMIT_EXCEEDED_PLEASE_RETRY_LATER_0123456789\nDETAIL',
+              ),
+            ),
+            StubLyricsSource(
+              id: LyricSourceId.kuwo,
+              issue: const LyricSourceIssue(
+                state: LyricSourceHealthState.apiError,
+                apiCode: '   ',
+                message: 'Kuwo blank apiCode',
+              ),
+            ),
           ],
         ),
         ioService: FakeLyricsIoService(),
@@ -1123,6 +1139,8 @@ void main() {
         LyricSourceId.netease,
         LyricSourceId.qianqian,
         LyricSourceId.qq,
+        LyricSourceId.migu,
+        LyricSourceId.kuwo,
       ]);
       await lyricsProvider.checkSourcesHealth();
 
@@ -1134,17 +1152,49 @@ void main() {
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             home: Scaffold(
-              body: SingleChildScrollView(child: LyricsSettings()),
+              body: SizedBox(
+                width: 520,
+                child: SingleChildScrollView(child: LyricsSettings()),
+              ),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
+      expect(tester.takeException(), isNull);
       expect(find.text('API -460'), findsOneWidget);
       expect(find.text('HTTP -460'), findsNothing);
-      expect(find.text('接口异常'), findsOneWidget);
+      expect(find.text('接口异常'), findsNWidgets(2));
       expect(find.text('HTTP 503'), findsOneWidget);
+      expect(
+        find.text(
+          'API UPSTREAM_RATE_LIMIT_EXCEEDED_PLEASE_RETRY_LATER_0123456789 DETAIL',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.getSize(find.text('咪咕音乐')).width, greaterThan(0));
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<LyricsProvider>.value(
+          value: lyricsProvider,
+          child: const MaterialApp(
+            locale: Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SizedBox(
+                width: 520,
+                child: SingleChildScrollView(child: LyricsSettings()),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('API error'), findsNWidgets(2));
     },
   );
 }

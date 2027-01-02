@@ -35,15 +35,18 @@ class RetryPolicy {
   bool isRetryableStatusCode(int statusCode) =>
       retryStatusCodes.contains(statusCode);
 
+  bool isRetryableApiCode(String? code) {
+    final parsedCode = int.tryParse(code?.trim() ?? '');
+    return parsedCode != null && isRetryableStatusCode(parsedCode);
+  }
+
   /// Returns whether [error] represents a transient transport or gateway error.
   bool isTransientError(Object error) {
     if (error is SourceHttpException) {
       return isRetryableStatusCode(error.statusCode);
     }
     if (error is SourceApiException) {
-      if (!error.retryable) return false;
-      final parsedCode = int.tryParse(error.code ?? '');
-      return parsedCode != null && isRetryableStatusCode(parsedCode);
+      return error.retryable && isRetryableApiCode(error.code);
     }
     if (error is http.RequestAbortedException ||
         error is TimeoutException ||
