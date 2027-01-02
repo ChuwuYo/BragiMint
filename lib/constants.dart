@@ -736,7 +736,7 @@ class AppConstants {
     '/tmp/.mount_',
   ];
   static const String appName = 'BragiMint';
-  static const String appVersion = '0.4.1';
+  static const String appVersion = '0.4.0';
 
   /// 应用更新相关常量
   static const String githubRepositoryOwner = 'ChuwuYo';
@@ -769,8 +769,9 @@ class AppConstants {
   static const double sidebarBadgeSize = 8.0;
   static const double sidebarBadgeOuterSize =
       sidebarBadgeSize + spacingTiny * 2;
-  static const double sidebarBadgeTopOffset = -5.0;
-  static const double sidebarBadgeEndOffset = -6.0;
+  // 保持整个外圈（含镂空描边）位于齿轮齿尖轮廓之外，避免涂掉实心/描边图标边缘。
+  static const double sidebarBadgeTopOffset = -7.0;
+  static const double sidebarBadgeEndOffset = -8.0;
 
   /// 清空列表可用时常驻的浅主题色底不透明度（禁用时不叠加底色）。
   static const double clearListHighlightAlpha = 0.12;
