@@ -609,6 +609,7 @@ class _OnlineSourceSelector extends StatelessWidget {
     AppLocalizations l10n,
     ColorScheme scheme,
   ) {
+    final apiCode = diagnostic.apiCode?.trim();
     final (label, color) = switch (diagnostic.state) {
       LyricSourceHealthState.ok => (
         l10n.lyricsSourceHealthOk(diagnostic.latencyMs),
@@ -620,6 +621,12 @@ class _OnlineSourceSelector extends StatelessWidget {
       ),
       LyricSourceHealthState.httpError => (
         l10n.lyricsSourceHealthHttpError(diagnostic.statusCode ?? 0),
+        scheme.error,
+      ),
+      LyricSourceHealthState.apiError => (
+        apiCode != null && apiCode.isNotEmpty
+            ? l10n.lyricsSourceHealthApiErrorWithCode(apiCode)
+            : l10n.lyricsSourceHealthApiError,
         scheme.error,
       ),
       LyricSourceHealthState.timeout => (

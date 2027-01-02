@@ -200,6 +200,7 @@ enum LyricSourceHealthState {
   ok,
   empty,
   httpError,
+  apiError,
   timeout,
   networkError,
   parseError,
@@ -210,6 +211,7 @@ class LyricSourceIssue {
   const LyricSourceIssue({
     required this.state,
     this.statusCode,
+    this.apiCode,
     this.message,
     this.retryAfterHeader,
     this.uri,
@@ -218,6 +220,7 @@ class LyricSourceIssue {
 
   final LyricSourceHealthState state;
   final int? statusCode;
+  final String? apiCode;
   final String? message;
   final String? retryAfterHeader;
   final Uri? uri;
@@ -230,6 +233,7 @@ class LyricSourceDiagnostic {
     required this.sourceId,
     required this.state,
     required this.statusCode,
+    this.apiCode,
     required this.latencyMs,
     required this.candidateCount,
     required this.errorMessage,
@@ -239,6 +243,7 @@ class LyricSourceDiagnostic {
   final LyricSourceId sourceId;
   final LyricSourceHealthState state;
   final int? statusCode;
+  final String? apiCode;
   final int latencyMs;
   final int candidateCount;
   final String? errorMessage;
@@ -337,6 +342,24 @@ class LyricSourceHelpers {
     retryable: false,
   );
 
+  static LyricSourceIssue apiError(
+    String message, {
+    Object? code,
+    String? retryAfterHeader,
+    Uri? uri,
+    bool retryable = false,
+  }) {
+    final normalized = code == null ? null : '$code'.trim();
+    return LyricSourceIssue(
+      state: LyricSourceHealthState.apiError,
+      apiCode: (normalized == null || normalized.isEmpty) ? null : normalized,
+      message: message,
+      retryAfterHeader: retryAfterHeader,
+      uri: uri,
+      retryable: retryable,
+    );
+  }
+
   static bool isZeroCount(Object? value) {
     if (value is num) return value == 0;
     if (value is String) return num.tryParse(value.trim()) == 0;
@@ -346,6 +369,7 @@ class LyricSourceHelpers {
   static void throwSearchIssue(
     LyricSourceIssue? issue, {
     bool includeParseError = false,
+    bool includeApiError = true,
     bool includeNetworkError = false,
     bool includeUnknown = false,
   }) {
@@ -361,6 +385,21 @@ class LyricSourceHelpers {
         issue.uri,
         issue.retryAfterHeader,
       );
+    }
+    if (issue.state == LyricSourceHealthState.apiError) {
+      if (includeApiError) {
+        throw SourceApiException(
+          issue.message ??
+              (issue.apiCode != null
+                  ? 'API error ${issue.apiCode}'
+                  : 'API error'),
+          code: issue.apiCode,
+          uri: issue.uri,
+          retryAfterHeader: issue.retryAfterHeader,
+          retryable: issue.retryable,
+        );
+      }
+      return;
     }
     if (issue.state == LyricSourceHealthState.timeout) {
       throw TimeoutException(issue.message ?? 'Search timed out');
@@ -391,6 +430,15 @@ class LyricSourceHelpers {
         retryAfterHeader: error.retryAfterHeader,
         uri: error.uri,
         retryable: AppConstants.httpRetryStatusCodes.contains(error.statusCode),
+      );
+    }
+    if (error is SourceApiException) {
+      return apiError(
+        error.message,
+        code: error.code,
+        retryAfterHeader: error.retryAfterHeader,
+        uri: error.uri,
+        retryable: error.retryable,
       );
     }
     if (error is TimeoutException) {
@@ -428,6 +476,11 @@ class LyricSourceHelpers {
     if (issue == null || !issue.retryable) return false;
     if (issue.statusCode != null) {
       return AppConstants.httpRetryStatusCodes.contains(issue.statusCode);
+    }
+    if (issue.state == LyricSourceHealthState.apiError) {
+      final parsedCode = int.tryParse(issue.apiCode ?? '');
+      return parsedCode != null &&
+          AppConstants.httpRetryStatusCodes.contains(parsedCode);
     }
     return issue.state == LyricSourceHealthState.networkError;
   }

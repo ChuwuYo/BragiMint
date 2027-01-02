@@ -299,8 +299,23 @@ void main() {
         );
         expect(parseErr.issue?.state, LyricSourceHealthState.parseError);
 
+        final miguApiErr = MiguLyricsSource(
+          client: MockClient(
+            (_) async =>
+                jsonHttpResponse({'code': '100001', 'info': 'rate limited'}),
+          ),
+        );
+        addTearDown(miguApiErr.close);
+        final miguApiRes = await miguApiErr.searchWithDiagnostics(
+          const LyricSearchQuery(title: '晴天'),
+        );
+        expect(miguApiRes.candidates, isEmpty);
+        expect(miguApiRes.issue?.state, LyricSourceHealthState.apiError);
+        expect(miguApiRes.issue?.statusCode, isNull);
+        expect(miguApiRes.issue?.apiCode, '100001');
+        expect(miguApiRes.issue?.retryable, isFalse);
+
         for (final body in <Map<String, dynamic>>[
-          {'code': '100001', 'info': 'rate limited'},
           {'code': '000000'},
           {'code': '000000', 'songResultData': 'bad'},
           {'code': '000000', 'songResultData': <String, dynamic>{}},
@@ -514,7 +529,10 @@ void main() {
         final apiIssue = (await apiErrSource.searchWithDiagnostics(
           const LyricSearchQuery(title: '稻香'),
         )).issue;
-        expect(apiIssue?.state, LyricSourceHealthState.parseError);
+        expect(apiIssue?.state, LyricSourceHealthState.apiError);
+        expect(apiIssue?.statusCode, isNull);
+        expect(apiIssue?.apiCode, '22001');
+        expect(apiIssue?.retryable, isFalse);
         expect(apiIssue?.message, contains('bad sign'));
 
         final stateFalseSource = QianqianLyricsSource(
@@ -536,7 +554,9 @@ void main() {
           const LyricSearchQuery(title: '稻香'),
         );
         expect(stateFalseRes.candidates, isEmpty);
-        expect(stateFalseRes.issue?.state, LyricSourceHealthState.parseError);
+        expect(stateFalseRes.issue?.state, LyricSourceHealthState.apiError);
+        expect(stateFalseRes.issue?.statusCode, isNull);
+        expect(stateFalseRes.issue?.apiCode, isNull);
         expect(stateFalseRes.issue?.retryable, isFalse);
         expect(stateFalseRes.issue?.message, contains('state false'));
 
@@ -801,7 +821,10 @@ void main() {
         final apiIssue = (await apiErrSource.searchWithDiagnostics(
           const LyricSearchQuery(title: '晴天'),
         )).issue;
-        expect(apiIssue?.state, LyricSourceHealthState.parseError);
+        expect(apiIssue?.state, LyricSourceHealthState.apiError);
+        expect(apiIssue?.statusCode, isNull);
+        expect(apiIssue?.apiCode, '-100');
+        expect(apiIssue?.retryable, isFalse);
         expect(apiIssue?.message, contains('geo blocked'));
 
         final errorCodeSource = JooxLyricsSource(
@@ -817,7 +840,10 @@ void main() {
         final errorCodeIssue = (await errorCodeSource.searchWithDiagnostics(
           const LyricSearchQuery(title: '晴天'),
         )).issue;
-        expect(errorCodeIssue?.state, LyricSourceHealthState.parseError);
+        expect(errorCodeIssue?.state, LyricSourceHealthState.apiError);
+        expect(errorCodeIssue?.statusCode, isNull);
+        expect(errorCodeIssue?.apiCode, '1001');
+        expect(errorCodeIssue?.retryable, isFalse);
         expect(errorCodeIssue?.message, contains('rate limited'));
 
         for (final body in <Map<String, dynamic>>[

@@ -8,7 +8,9 @@ import 'package:bragimint/services/http_source_support.dart';
 import 'package:bragimint/services/lyrics/amll_ttml_db_source.dart';
 import 'package:bragimint/services/lyrics/lyrics_repository.dart';
 import 'package:bragimint/services/lyrics/lyrics_source.dart';
+import 'package:bragimint/services/lyrics/netease_lyrics_source.dart';
 import 'package:bragimint/services/metadata/itunes_metadata_source.dart';
+import 'package:bragimint/services/metadata/lyric_backed_metadata_source.dart';
 import 'package:bragimint/services/metadata/metadata_repository.dart';
 import 'package:bragimint/services/metadata/metadata_source.dart';
 import 'package:bragimint/services/metadata/musicbrainz_metadata_source.dart';
@@ -88,6 +90,9 @@ void main() {
         for (final error in <Object>[
           SourceHttpException(400, 'bad request'),
           SourceHttpException(404, 'not found'),
+          const SourceApiException('cheating', code: '-460', retryable: false),
+          const SourceApiException('busy', code: '503', retryable: false),
+          const SourceApiException('cheating', code: '-460', retryable: true),
           const FormatException('bad json'),
           TimeoutException('timed out'),
           http.RequestAbortedException(),
@@ -102,6 +107,48 @@ void main() {
           );
           expect(attempts, 1, reason: 'must not retry ${error.runtimeType}');
         }
+
+        final delays = <Duration>[];
+        var transientApiAttempts = 0;
+        final apiResult =
+            await RetryPolicy(
+              maxRetries: 1,
+              baseDelay: const Duration(milliseconds: 100),
+              maxDelay: const Duration(seconds: 3),
+              delay: (duration) async => delays.add(duration),
+            ).run<String>(() async {
+              transientApiAttempts++;
+              if (transientApiAttempts == 1) {
+                throw const SourceApiException(
+                  'busy',
+                  code: '503',
+                  retryAfterHeader: '1',
+                  retryable: true,
+                );
+              }
+              return 'recovered';
+            });
+        expect(apiResult, 'recovered');
+        expect(transientApiAttempts, 2);
+        expect(delays, const [Duration(seconds: 1)]);
+
+        var customAttempts = 0;
+        await expectLater(
+          RetryPolicy(
+            maxRetries: 2,
+            retryStatusCodes: const {429},
+            delay: (_) async {},
+          ).run<void>(() async {
+            customAttempts++;
+            throw const SourceApiException(
+              'busy',
+              code: '503',
+              retryable: true,
+            );
+          }),
+          throwsA(isA<SourceApiException>()),
+        );
+        expect(customAttempts, 1);
       },
     );
 
@@ -224,6 +271,98 @@ void main() {
           MetadataSourceId.itunes,
         });
         expect(delays, contains(const Duration(seconds: 1)));
+      },
+    );
+
+    test(
+      'MetadataRepository retries transient NetEase HTTP 200 API 503 and skips -460',
+      () async {
+        var transientAttempts = 0;
+        var blockedAttempts = 0;
+        final transientRepo = MetadataRepository(
+          retryPolicy: RetryPolicy(
+            maxRetries: 1,
+            baseDelay: Duration.zero,
+            maxDelay: Duration.zero,
+            delay: (_) async {},
+          ),
+          sources: [
+            LyricBackedMetadataSource(
+              id: MetadataSourceId.netease,
+              inner: NeteaseLyricsSource(
+                client: MockClient((_) async {
+                  transientAttempts++;
+                  if (transientAttempts == 1) {
+                    return http.Response(
+                      jsonEncode({'code': 503, 'msg': 'busy'}),
+                      200,
+                    );
+                  }
+                  return http.Response.bytes(
+                    utf8.encode(
+                      jsonEncode({
+                        'code': 200,
+                        'result': {
+                          'songs': [
+                            {
+                              'id': 1,
+                              'name': '晴天',
+                              'ar': [
+                                {'name': '周杰伦'},
+                              ],
+                            },
+                          ],
+                        },
+                      }),
+                    ),
+                    200,
+                  );
+                }),
+              ),
+            ),
+          ],
+        );
+        addTearDown(transientRepo.close);
+
+        final recovered = await transientRepo.searchAll(
+          const MetadataSearchQuery(title: '晴天', artists: ['周杰伦']),
+          enabledSources: const {MetadataSourceId.netease},
+        );
+        expect(transientAttempts, 2);
+        expect(recovered.failedSourceCount, 0);
+        expect(recovered.results, hasLength(1));
+
+        final blockedRepo = MetadataRepository(
+          retryPolicy: RetryPolicy(
+            maxRetries: 2,
+            baseDelay: Duration.zero,
+            maxDelay: Duration.zero,
+            delay: (_) async {},
+          ),
+          sources: [
+            LyricBackedMetadataSource(
+              id: MetadataSourceId.netease,
+              inner: NeteaseLyricsSource(
+                client: MockClient((_) async {
+                  blockedAttempts++;
+                  return http.Response(
+                    jsonEncode({'code': -460, 'msg': 'Cheating'}),
+                    200,
+                  );
+                }),
+              ),
+            ),
+          ],
+        );
+        addTearDown(blockedRepo.close);
+
+        final failed = await blockedRepo.searchAll(
+          const MetadataSearchQuery(title: '晴天', artists: ['周杰伦']),
+          enabledSources: const {MetadataSourceId.netease},
+        );
+        expect(blockedAttempts, 1);
+        expect(failed.failedSourceCount, 1);
+        expect(failed.results, isEmpty);
       },
     );
 

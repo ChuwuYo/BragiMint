@@ -145,6 +145,7 @@ class LyricsRepository {
     List<LyricCandidate> results = const [];
     LyricSourceHealthState state;
     int? statusCode;
+    String? apiCode;
     String? errorMessage;
     try {
       final result = allowRetry
@@ -162,10 +163,12 @@ class LyricsRepository {
       if (results.isNotEmpty) {
         state = LyricSourceHealthState.ok;
         statusCode = null;
+        apiCode = null;
         errorMessage = null;
       } else {
         state = issue?.state ?? LyricSourceHealthState.empty;
         statusCode = issue?.statusCode;
+        apiCode = issue?.apiCode;
         errorMessage = issue?.message;
       }
     } on Object catch (error) {
@@ -173,15 +176,24 @@ class LyricsRepository {
       final (
         resolvedState,
         resolvedStatusCode,
+        resolvedApiCode,
         resolvedMessage,
       ) = switch (error) {
         SourceHttpException e => (
           LyricSourceHealthState.httpError,
           e.statusCode,
+          null,
+          e.message,
+        ),
+        SourceApiException e => (
+          LyricSourceHealthState.apiError,
+          null,
+          e.code,
           e.message,
         ),
         TimeoutException _ => (
           LyricSourceHealthState.timeout,
+          null,
           null,
           error.toString(),
         ),
@@ -191,17 +203,20 @@ class LyricsRepository {
         http.ClientException _ => (
           LyricSourceHealthState.networkError,
           null,
+          null,
           error.toString(),
         ),
         FormatException _ => (
           LyricSourceHealthState.parseError,
           null,
+          null,
           error.toString(),
         ),
-        _ => (LyricSourceHealthState.unknown, null, error.toString()),
+        _ => (LyricSourceHealthState.unknown, null, null, error.toString()),
       };
       state = resolvedState;
       statusCode = resolvedStatusCode;
+      apiCode = resolvedApiCode;
       errorMessage = resolvedMessage;
     }
     stopwatch.stop();
@@ -209,6 +224,7 @@ class LyricsRepository {
       sourceId: source.id,
       state: state,
       statusCode: statusCode,
+      apiCode: apiCode,
       latencyMs: stopwatch.elapsedMilliseconds,
       candidateCount: results.length,
       errorMessage: errorMessage,
@@ -260,6 +276,11 @@ class LyricsRepository {
     if (issue == null || !issue.retryable) return false;
     if (issue.statusCode != null) {
       return _retryPolicy.isRetryableStatusCode(issue.statusCode!);
+    }
+    if (issue.state == LyricSourceHealthState.apiError) {
+      final parsedCode = int.tryParse(issue.apiCode ?? '');
+      return parsedCode != null &&
+          _retryPolicy.isRetryableStatusCode(parsedCode);
     }
     return issue.state == LyricSourceHealthState.networkError;
   }

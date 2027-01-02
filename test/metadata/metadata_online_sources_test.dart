@@ -348,7 +348,7 @@ void main() {
     );
 
     test(
-      'lyric-backed metadata throws StateError on non-retryable network/unknown issues and FormatException on real HTTP 200 API errors',
+      'lyric-backed metadata throws StateError on non-retryable network/unknown issues and SourceApiException on HTTP 200 API errors',
       () async {
         final nonRetryableNetworkSource = LyricBackedMetadataSource(
           id: MetadataSourceId.qq,
@@ -398,11 +398,33 @@ void main() {
         await expectLater(
           miguErr.search(_searchQuery),
           throwsA(
-            isA<FormatException>().having(
-              (e) => e.message,
-              'message',
-              contains('quota exceeded'),
+            isA<SourceApiException>()
+                .having((e) => e.code, 'code', '999999')
+                .having((e) => e.retryable, 'retryable', isFalse)
+                .having(
+                  (e) => e.message,
+                  'message',
+                  contains('quota exceeded'),
+                ),
+          ),
+        );
+
+        final neteaseTransientApi = LyricBackedMetadataSource(
+          id: MetadataSourceId.netease,
+          inner: NeteaseLyricsSource(
+            client: MockClient(
+              (_) async => jsonHttpResponse({'code': 503, 'msg': 'busy'}),
             ),
+          ),
+          ownsInner: true,
+        );
+        addTearDown(neteaseTransientApi.close);
+        await expectLater(
+          neteaseTransientApi.search(_searchQuery),
+          throwsA(
+            isA<SourceApiException>()
+                .having((e) => e.code, 'code', '503')
+                .having((e) => e.retryable, 'retryable', isTrue),
           ),
         );
 

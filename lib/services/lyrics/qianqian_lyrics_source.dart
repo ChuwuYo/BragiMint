@@ -75,14 +75,31 @@ class QianqianLyricsSource extends HttpLyricsSource {
         errno == null ||
         (errno is num && errno == 22000) ||
         (errno is String && errno.trim() == '22000');
-    if (!isSuccessErrno || decoded['state'] == false) {
+    if (!isSuccessErrno) {
+      final errmsg = LyricSourceHelpers.nonEmptyString(decoded['errmsg']);
+      final message = errmsg.isNotEmpty
+          ? 'Qianqian API error $errno: $errmsg'
+          : 'Qianqian API error $errno';
+      return (
+        candidates: const <LyricCandidate>[],
+        issue: (errno is num || errno is String)
+            ? LyricSourceHelpers.apiError(
+                message,
+                code: errno,
+                uri: response.request?.url ?? uri,
+              )
+            : LyricSourceHelpers.parseError(message),
+      );
+    }
+    if (decoded['state'] == false) {
       final errmsg = LyricSourceHelpers.nonEmptyString(decoded['errmsg']);
       return (
         candidates: const <LyricCandidate>[],
-        issue: LyricSourceHelpers.parseError(
+        issue: LyricSourceHelpers.apiError(
           errmsg.isNotEmpty
-              ? 'Qianqian API error $errno: $errmsg'
-              : 'Qianqian API error $errno',
+              ? 'Qianqian API error (state=false): $errmsg'
+              : 'Qianqian API error (state=false)',
+          uri: response.request?.url ?? uri,
         ),
       );
     }

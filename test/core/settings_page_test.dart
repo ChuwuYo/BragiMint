@@ -19,14 +19,18 @@ import 'package:bragimint/providers/update_provider.dart';
 import 'package:bragimint/screens/settings_page.dart';
 import 'package:bragimint/services/ffmpeg_binary_service.dart';
 import 'package:bragimint/services/ffmpeg_installer_service.dart';
+import 'package:bragimint/services/lyrics/lyrics_repository.dart';
+import 'package:bragimint/services/lyrics/lyrics_source.dart';
 import 'package:bragimint/services/update_service.dart';
 import 'package:bragimint/widgets/common/category_tab_bar.dart';
 import 'package:bragimint/widgets/common/selectable_card.dart';
 import 'package:bragimint/widgets/common/setting_item_header.dart';
 import 'package:bragimint/widgets/settings/ffmpeg_settings.dart';
 import 'package:bragimint/widgets/settings/font_scale_selector.dart';
+import 'package:bragimint/widgets/settings/lyrics_settings.dart';
 import 'package:bragimint/widgets/settings/theme_color_selector.dart';
 
+import '../support/lyrics_fakes.dart';
 import '../support/process_fakes.dart';
 
 Widget _buildTestApp({
@@ -1080,6 +1084,67 @@ void main() {
         'Download & install built-in FFmpeg',
       );
       expect(recordedPreferChina, [true, false]);
+    },
+  );
+
+  testWidgets(
+    'LyricsSettings renders API code badge for apiError separately from HTTP status badge',
+    (tester) async {
+      final lyricsProvider = LyricsProvider(
+        repository: LyricsRepository(
+          sources: [
+            StubLyricsSource(
+              id: LyricSourceId.netease,
+              issue: LyricSourceHelpers.apiError(
+                'NetEase search API error -460: Cheating',
+                code: -460,
+              ),
+            ),
+            StubLyricsSource(
+              id: LyricSourceId.qianqian,
+              issue: LyricSourceHelpers.apiError(
+                'Qianqian API error (state=false)',
+              ),
+            ),
+            StubLyricsSource(
+              id: LyricSourceId.qq,
+              issue: const LyricSourceIssue(
+                state: LyricSourceHealthState.httpError,
+                statusCode: 503,
+                message: 'QQ Music search HTTP 503',
+              ),
+            ),
+          ],
+        ),
+        ioService: FakeLyricsIoService(),
+      );
+      addTearDown(lyricsProvider.dispose);
+      lyricsProvider.setEnabledSources(const [
+        LyricSourceId.netease,
+        LyricSourceId.qianqian,
+        LyricSourceId.qq,
+      ]);
+      await lyricsProvider.checkSourcesHealth();
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<LyricsProvider>.value(
+          value: lyricsProvider,
+          child: const MaterialApp(
+            locale: Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SingleChildScrollView(child: LyricsSettings()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('API -460'), findsOneWidget);
+      expect(find.text('HTTP -460'), findsNothing);
+      expect(find.text('接口异常'), findsOneWidget);
+      expect(find.text('HTTP 503'), findsOneWidget);
     },
   );
 }

@@ -396,29 +396,46 @@ void main() {
       expect(nonObjectResult.issue?.statusCode, isNull);
     });
 
-    test('reports parseError when abslist is missing or not a list', () async {
-      for (final body in <Map<String, dynamic>>[
-        const {},
-        {'abslist': 'invalid'},
-        {'code': -1, 'msg': 'blocked'},
-      ]) {
-        final source = KuwoLyricsSource(
-          client: MockClient((_) async => jsonHttpResponse(body)),
-        );
-        addTearDown(source.close);
+    test(
+      'reports parseError on malformed abslist and apiError on business code',
+      () async {
+        for (final body in <Map<String, dynamic>>[
+          const {},
+          {'abslist': 'invalid'},
+        ]) {
+          final source = KuwoLyricsSource(
+            client: MockClient((_) async => jsonHttpResponse(body)),
+          );
+          addTearDown(source.close);
 
-        final result = await source.searchWithDiagnostics(
+          final result = await source.searchWithDiagnostics(
+            const LyricSearchQuery(title: '稻香'),
+          );
+          expect(result.candidates, isEmpty);
+          expect(
+            result.issue?.state,
+            LyricSourceHealthState.parseError,
+            reason: 'payload $body should report parseError',
+          );
+          expect(result.issue?.retryable, isFalse);
+        }
+
+        final apiErrSource = KuwoLyricsSource(
+          client: MockClient(
+            (_) async => jsonHttpResponse({'code': -1, 'msg': 'blocked'}),
+          ),
+        );
+        addTearDown(apiErrSource.close);
+        final apiErrResult = await apiErrSource.searchWithDiagnostics(
           const LyricSearchQuery(title: '稻香'),
         );
-        expect(result.candidates, isEmpty);
-        expect(
-          result.issue?.state,
-          LyricSourceHealthState.parseError,
-          reason: 'payload $body should report parseError',
-        );
-        expect(result.issue?.retryable, isFalse);
-      }
-    });
+        expect(apiErrResult.candidates, isEmpty);
+        expect(apiErrResult.issue?.state, LyricSourceHealthState.apiError);
+        expect(apiErrResult.issue?.statusCode, isNull);
+        expect(apiErrResult.issue?.apiCode, '-1');
+        expect(apiErrResult.issue?.retryable, isFalse);
+      },
+    );
 
     test(
       'does not leak a previous issue onto the next successful search',
@@ -457,7 +474,10 @@ void main() {
           const LyricSearchQuery(title: 'third'),
         );
         expect(errRes.candidates, isEmpty);
-        expect(errRes.issue?.state, LyricSourceHealthState.parseError);
+        expect(errRes.issue?.state, LyricSourceHealthState.apiError);
+        expect(errRes.issue?.statusCode, isNull);
+        expect(errRes.issue?.apiCode, '403');
+        expect(errRes.issue?.retryable, isFalse);
         expect(errRes.issue?.message, contains('blocked'));
       },
     );

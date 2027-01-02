@@ -52,21 +52,21 @@ class NeteaseLyricsSource extends HttpLyricsSource {
     }
     final code = decoded['code'];
     if (code is num && code != 200) {
+      final codeInt = code.toInt();
       final msg = LyricSourceHelpers.firstNonEmptyString(
         decoded['msg'],
         decoded['message'],
       );
       return (
         candidates: const <LyricCandidate>[],
-        issue: LyricSourceIssue(
-          state: LyricSourceHealthState.httpError,
-          statusCode: code.toInt(),
-          message: msg.isNotEmpty
+        issue: LyricSourceHelpers.apiError(
+          msg.isNotEmpty
               ? 'NetEase search API error $code: $msg'
               : 'NetEase search API error $code',
+          code: codeInt,
           retryAfterHeader: response.headers['retry-after'],
           uri: response.request?.url ?? _searchUri,
-          retryable: AppConstants.httpRetryStatusCodes.contains(code.toInt()),
+          retryable: AppConstants.httpRetryStatusCodes.contains(codeInt),
         ),
       );
     }

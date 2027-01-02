@@ -40,6 +40,11 @@ class RetryPolicy {
     if (error is SourceHttpException) {
       return isRetryableStatusCode(error.statusCode);
     }
+    if (error is SourceApiException) {
+      if (!error.retryable) return false;
+      final parsedCode = int.tryParse(error.code ?? '');
+      return parsedCode != null && isRetryableStatusCode(parsedCode);
+    }
     if (error is http.RequestAbortedException ||
         error is TimeoutException ||
         error is FormatException) {
@@ -52,8 +57,11 @@ class RetryPolicy {
   }
 
   /// Extracts a raw `Retry-After` header from supported HTTP exceptions.
-  static String? retryAfterHeaderFromError(Object error) =>
-      error is SourceHttpException ? error.retryAfterHeader : null;
+  static String? retryAfterHeaderFromError(Object error) => switch (error) {
+    SourceHttpException e => e.retryAfterHeader,
+    SourceApiException e => e.retryAfterHeader,
+    _ => null,
+  };
 
   /// Executes [action] with bounded exponential backoff and `Retry-After`
   /// handling under a single optional [totalTimeout] deadline.

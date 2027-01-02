@@ -26,36 +26,34 @@ class KuwoLyricsSource extends HttpLyricsSource {
     if (query.keyword.isEmpty || limit <= 0) {
       return (candidates: const <LyricCandidate>[], issue: null);
     }
+    final uri = _searchUri.replace(
+      queryParameters: {
+        'client': 'kt',
+        'all': query.keyword,
+        'pn': '0',
+        'rn': '$limit',
+        'uid': '794762570',
+        'ver': 'kwplayer_ar_9.2.2.1',
+        'vipver': '1',
+        'show_copyright_off': '1',
+        'newver': '1',
+        'ft': 'music',
+        'cluster': '0',
+        'strategy': '2012',
+        'encoding': 'utf8',
+        'rformat': 'json',
+        'vermerge': '1',
+        'mobi': '1',
+        'issubtitle': '1',
+      },
+    );
     final response = await client
-        .get(
-          _searchUri.replace(
-            queryParameters: {
-              'client': 'kt',
-              'all': query.keyword,
-              'pn': '0',
-              'rn': '$limit',
-              'uid': '794762570',
-              'ver': 'kwplayer_ar_9.2.2.1',
-              'vipver': '1',
-              'show_copyright_off': '1',
-              'newver': '1',
-              'ft': 'music',
-              'cluster': '0',
-              'strategy': '2012',
-              'encoding': 'utf8',
-              'rformat': 'json',
-              'vermerge': '1',
-              'mobi': '1',
-              'issubtitle': '1',
-            },
-          ),
-          headers: {'User-Agent': AppConstants.kuwoUserAgent},
-        )
+        .get(uri, headers: {'User-Agent': AppConstants.kuwoUserAgent})
         .timeout(timeout);
     final parsed = LyricSourceHelpers.decodeSearchJsonResponse(
       response,
       sourceLabel: 'Kuwo',
-      requestUri: _searchUri,
+      requestUri: uri,
     );
     final decoded = parsed.json;
     if (decoded == null) {
@@ -71,13 +69,18 @@ class KuwoLyricsSource extends HttpLyricsSource {
         decoded['msg'],
         decoded['message'],
       );
+      final message = msg.isNotEmpty
+          ? 'Kuwo search API error $code: $msg'
+          : 'Kuwo search API error $code';
       return (
         candidates: const <LyricCandidate>[],
-        issue: LyricSourceHelpers.parseError(
-          msg.isNotEmpty
-              ? 'Kuwo search API error $code: $msg'
-              : 'Kuwo search API error $code',
-        ),
+        issue: (code is num || code is String)
+            ? LyricSourceHelpers.apiError(
+                message,
+                code: code,
+                uri: response.request?.url ?? uri,
+              )
+            : LyricSourceHelpers.parseError(message),
       );
     }
     final abslist = decoded['abslist'];

@@ -423,11 +423,47 @@ void main() {
     );
 
     test(
-      'reports parseError on business error codes and malformed payloads',
+      'reports apiError on business error codes and parseError on malformed payloads',
       () async {
+        for (final entry in <(Map<String, dynamic>, String)>[
+          ({'status': 1, 'errcode': 500, 'error': 'denied'}, '500'),
+          ({'status': 0, 'errcode': 0}, '0'),
+        ]) {
+          final (primaryBody, expectedCode) = entry;
+          final withFallback = KugouLyricsSource(
+            client: MockClient((request) async {
+              if (request.url.host.contains('mobilecdn')) {
+                return jsonHttpResponse(primaryBody);
+              }
+              return jsonHttpResponse({'candidates': <Object?>[]});
+            }),
+          );
+          addTearDown(withFallback.close);
+          final res = await withFallback.searchWithDiagnostics(
+            const LyricSearchQuery(title: 'Hello'),
+          );
+          expect(res.candidates, isEmpty);
+          expect(res.issue?.state, LyricSourceHealthState.apiError);
+          expect(res.issue?.statusCode, isNull);
+          expect(res.issue?.apiCode, expectedCode);
+          expect(res.issue?.retryable, isFalse);
+
+          final withoutFallback = KugouLyricsSource(
+            allowLyricFallback: false,
+            client: MockClient((_) async => jsonHttpResponse(primaryBody)),
+          );
+          addTearDown(withoutFallback.close);
+          final directRes = await withoutFallback.searchWithDiagnostics(
+            const LyricSearchQuery(title: 'Hello'),
+          );
+          expect(directRes.candidates, isEmpty);
+          expect(directRes.issue?.state, LyricSourceHealthState.apiError);
+          expect(directRes.issue?.statusCode, isNull);
+          expect(directRes.issue?.apiCode, expectedCode);
+          expect(directRes.issue?.retryable, isFalse);
+        }
+
         for (final primaryBody in <Map<String, dynamic>>[
-          {'status': 1, 'errcode': 500, 'error': 'denied'},
-          {'status': 0, 'errcode': 0},
           {'status': 1, 'errcode': 0, 'data': 'bad'},
           {
             'status': 1,
@@ -481,7 +517,9 @@ void main() {
           const LyricSearchQuery(title: 'Hello'),
         );
         expect(fallbackRes.candidates, isEmpty);
-        expect(fallbackRes.issue?.state, LyricSourceHealthState.parseError);
+        expect(fallbackRes.issue?.state, LyricSourceHealthState.apiError);
+        expect(fallbackRes.issue?.statusCode, isNull);
+        expect(fallbackRes.issue?.apiCode, '400');
         expect(fallbackRes.issue?.retryable, isFalse);
         expect(fallbackRes.issue?.message, contains('bad query'));
 
@@ -531,8 +569,10 @@ void main() {
         expect(fallbackErrListRes.candidates, isEmpty);
         expect(
           fallbackErrListRes.issue?.state,
-          LyricSourceHealthState.parseError,
+          LyricSourceHealthState.apiError,
         );
+        expect(fallbackErrListRes.issue?.statusCode, isNull);
+        expect(fallbackErrListRes.issue?.apiCode, '403');
         expect(fallbackErrListRes.issue?.retryable, isFalse);
         expect(fallbackErrListRes.issue?.message, contains('forbidden'));
 
@@ -585,10 +625,9 @@ void main() {
         final fallbackStatusRes = await fallbackStatusErrorOnly
             .searchWithDiagnostics(const LyricSearchQuery(title: 'Hello'));
         expect(fallbackStatusRes.candidates, isEmpty);
-        expect(
-          fallbackStatusRes.issue?.state,
-          LyricSourceHealthState.parseError,
-        );
+        expect(fallbackStatusRes.issue?.state, LyricSourceHealthState.apiError);
+        expect(fallbackStatusRes.issue?.statusCode, isNull);
+        expect(fallbackStatusRes.issue?.apiCode, '403');
         expect(fallbackStatusRes.issue?.retryable, isFalse);
         expect(fallbackStatusRes.issue?.message, contains('status denied'));
 

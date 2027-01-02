@@ -1077,6 +1077,14 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get lyricsSourceHealthApiError => '接口异常';
+
+  @override
+  String lyricsSourceHealthApiErrorWithCode(String code) {
+    return 'API $code';
+  }
+
+  @override
   String get lyricsSourceHealthTimeout => '超时';
 
   @override
