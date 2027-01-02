@@ -342,6 +342,9 @@ class LyricSourceHelpers {
     retryable: false,
   );
 
+  static bool isApiErrorCode(Object? code) =>
+      code is num || (code is String && code.trim().isNotEmpty);
+
   static LyricSourceIssue apiError(
     String message, {
     Object? code,

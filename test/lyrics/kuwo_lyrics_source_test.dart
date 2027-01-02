@@ -401,6 +401,8 @@ void main() {
       () async {
         for (final body in <Map<String, dynamic>>[
           const {},
+          {'code': ''},
+          {'code': '   '},
           {'abslist': 'invalid'},
         ]) {
           final source = KuwoLyricsSource(

@@ -74,7 +74,7 @@ class KuwoLyricsSource extends HttpLyricsSource {
           : 'Kuwo search API error $code';
       return (
         candidates: const <LyricCandidate>[],
-        issue: (code is num || code is String)
+        issue: LyricSourceHelpers.isApiErrorCode(code)
             ? LyricSourceHelpers.apiError(
                 message,
                 code: code,

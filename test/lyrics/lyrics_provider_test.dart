@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:bragimint/constants.dart';
 import 'package:bragimint/models/lyric_document.dart';
@@ -699,6 +700,35 @@ void main() {
           const LyricSearchQuery(title: '晴天'),
         );
         expect(customPolicyRequests, 1);
+
+        var http503Requests = 0;
+        final neteaseHttp503 = NeteaseLyricsSource(
+          client: MockClient((_) async {
+            http503Requests++;
+            return http.Response('busy', 503);
+          }),
+        );
+        final http503Repo = LyricsRepository(
+          sources: [neteaseHttp503],
+          retryPolicy: RetryPolicy(
+            maxRetries: 2,
+            baseDelay: Duration.zero,
+            maxDelay: Duration.zero,
+            delay: (_) async {},
+          ),
+        );
+        addTearDown(http503Repo.close);
+        final http503Outcome = await http503Repo.searchSource(
+          LyricSourceId.netease,
+          const LyricSearchQuery(title: '晴天'),
+        );
+        expect(http503Requests, 3);
+        expect(
+          http503Outcome?.diagnostic.state,
+          LyricSourceHealthState.httpError,
+        );
+        expect(http503Outcome?.diagnostic.statusCode, 503);
+        expect(http503Outcome?.diagnostic.apiCode, isNull);
       },
     );
   });

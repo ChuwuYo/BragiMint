@@ -77,7 +77,7 @@ class MiguLyricsSource extends HttpLyricsSource {
           : 'Migu search API error $code';
       return (
         candidates: const <LyricCandidate>[],
-        issue: (code is num || code is String)
+        issue: LyricSourceHelpers.isApiErrorCode(code)
             ? LyricSourceHelpers.apiError(
                 message,
                 code: code,

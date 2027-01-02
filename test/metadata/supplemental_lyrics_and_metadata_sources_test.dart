@@ -316,6 +316,8 @@ void main() {
         expect(miguApiRes.issue?.retryable, isFalse);
 
         for (final body in <Map<String, dynamic>>[
+          {'code': ''},
+          {'code': '   '},
           {'code': '000000'},
           {'code': '000000', 'songResultData': 'bad'},
           {'code': '000000', 'songResultData': <String, dynamic>{}},
@@ -337,6 +339,7 @@ void main() {
             LyricSourceHealthState.parseError,
             reason: 'Migu payload $body should report parseError',
           );
+          expect(res.issue?.retryable, isFalse);
         }
 
         for (final body in <Map<String, dynamic>>[
@@ -561,6 +564,8 @@ void main() {
         expect(stateFalseRes.issue?.message, contains('state false'));
 
         for (final body in <Map<String, dynamic>>[
+          {'errno': ''},
+          {'errno': '   '},
           {'state': true, 'errno': 22000},
           {'state': true, 'errno': 22000, 'data': 'bad'},
           {
@@ -578,6 +583,7 @@ void main() {
           );
           expect(res.candidates, isEmpty);
           expect(res.issue?.state, LyricSourceHealthState.parseError);
+          expect(res.issue?.retryable, isFalse);
         }
 
         for (final body in <Map<String, dynamic>>[
@@ -848,6 +854,8 @@ void main() {
 
         for (final body in <Map<String, dynamic>>[
           const {},
+          {'error_code': ''},
+          {'code': '   '},
           {'code': 0, 'tracks': 'bad'},
         ]) {
           final malformed = JooxLyricsSource(
@@ -859,6 +867,7 @@ void main() {
           );
           expect(res.candidates, isEmpty);
           expect(res.issue?.state, LyricSourceHealthState.parseError);
+          expect(res.issue?.retryable, isFalse);
         }
 
         for (final emptyBody in <Map<String, dynamic>>[

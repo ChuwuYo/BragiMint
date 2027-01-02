@@ -82,7 +82,7 @@ class QianqianLyricsSource extends HttpLyricsSource {
           : 'Qianqian API error $errno';
       return (
         candidates: const <LyricCandidate>[],
-        issue: (errno is num || errno is String)
+        issue: LyricSourceHelpers.isApiErrorCode(errno)
             ? LyricSourceHelpers.apiError(
                 message,
                 code: errno,
